@@ -19,7 +19,7 @@ import { listAssets, listProjectReferences, listSceneReferences, type Asset } fr
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { checkThumbnail, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
+import { checkThumbnail, checkThumbnailText, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
 import {
@@ -613,17 +613,17 @@ const tools: ToolDef<any>[] = [
     writers: ["thumbnail"],
     input: z.object({
       code: z.string().min(20),
-      text: z.string().max(60).optional().describe("The words on the thumbnail, exactly as drawn. Empty when it has none"),
+      text: z.string().max(60).optional().describe("The words on the thumbnail, exactly as drawn: three at most, none of them a word in the upload title. Empty when it has none"),
       idea: z.string().max(400).optional().describe("The promise the thumbnail makes and why someone would click, in one or two sentences"),
+      angle: z.string().max(40).optional().describe("The angle this thumbnail takes on the video's promise, in one or two words: the paradox, the result, the object, the number"),
       others: z.array(z.string().max(300)).max(3).optional().describe("The concepts you considered and did not draw, a sentence each"),
     }),
     handler: async (ctx, input) => {
       scopeOf(ctx, ["thumbnail"]);
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
-      const words = (input.text ?? "").trim().split(/\s+/).filter(Boolean);
       const problems = await checkThumbnail(studio, project, input.code);
-      if (words.length > 5) problems.push(`The thumbnail has ${words.length} words. Four is the most that can be read at the size thumbnails are seen at; cut it down.`);
+      problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title));
       if (problems.length) return { saved: false, problems };
       const saved = await saveThumbnail(studio, ctx.projectId, input);
       const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE };
@@ -634,6 +634,7 @@ const tools: ToolDef<any>[] = [
         images: [
           { file: saved.image, caption: "The thumbnail at full size, 1280 by 720." },
           { file: saved.small, caption: "The same thumbnail at 320 by 180, the size most people see it at. Judge this one with the stamp test in the thumbnail guide." },
+          ...(saved.phone ? [{ file: saved.phone, caption: "The same thumbnail at 160 by 90, the size a phone shows it at. If you cannot say what it is about in one second, simplify it." }] : []),
         ],
       };
     },

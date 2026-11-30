@@ -1378,7 +1378,7 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
     <section className="card">
       <h3>Thumbnail</h3>
       <p className="muted">
-        Claude designs a thumbnail for the video, 1280 by 720, following the studio's guide for thumbnails that get clicked: one subject, at most four words, strong contrast, and a reason to be curious. It goes into every 16:9 export.
+        Claude designs a thumbnail for the video, 1280 by 720, following the studio's guide for thumbnails that get clicked: one subject, at most three words, strong contrast, and a reason to be curious. It goes into every 16:9 export.
       </p>
       {design?.url ? (
         <div className="thumbnail">
@@ -1398,7 +1398,8 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
             {design.idea && <p className="muted small">{design.idea}</p>}
             {design.others.length > 0 && (
               <div className="muted small">
-                Other ideas Claude considered. YouTube can test up to three thumbnails against each other, so one of these is worth asking for:
+                {design.angle ? `This one takes the angle "${design.angle}". ` : ""}YouTube can test up to three thumbnails against each other, and a test teaches most when they differ in idea. Angles Claude did not draw, to ask for
+                here or to make elsewhere:
                 <ul>
                   {design.others.map((o) => (
                     <li key={o}>{o}</li>
