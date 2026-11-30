@@ -10,6 +10,7 @@
     "setup:clone": "node scripts/setup-clone.mjs",
     "setup:chatterbox": "node scripts/setup-chatterbox.mjs",
     "setup:manim": "node scripts/setup-manim.mjs",
+    "setup:blender": "node scripts/setup-blender.mjs",
     "studio": "tsx packages/cli/src/studio.ts"
   },
   "repository": {

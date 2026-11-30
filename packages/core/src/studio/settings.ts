@@ -1,0 +1,341 @@
+/**
+ * The studio's settings as a person meets them: a catalogue of everything that can be set,
+ * what each value is at a level and where it comes from, and changing it. How the layers
+ * are stored and added up is in store/settingsLayers.ts.
+ */
+import { SCENE_TYPES, THREE_SCENE_TYPES, is3d, type SceneType } from "./model/scene.js";
+import { FONTS, LOOKS, PALETTE_KEYS, ProjectSettingsSchema, THREE_ENGINES, type ProjectSettings, type ThreeEngine } from "./model/project.js";
+import { blenderStatus } from "./renderers/blender.js";
+import { availableSceneTypes } from "./renderers/registry.js";
+import { getGroup } from "./store/groups.js";
+import { getProject, type Project } from "./store/projects.js";
+import { currentVersion, getScene, listScenes, setSceneStatus, updatePlan, type Scene } from "./store/scenes.js";
+import {
+  LEVELS,
+  deepMerge,
+  getPath,
+  layersFor,
+  originOf,
+  readLayer,
+  resolveLayers,
+  sceneSettings,
+  setPath,
+  targetOfScene,
+  unsetPath,
+  writeLayer,
+  type Level,
+  type Origin,
+  type SettingsTarget,
+  type Tree,
+} from "./store/settingsLayers.js";
+import type { Studio } from "./studio.js";
+import { VOICES } from "./voices.js";
+
+export { LEVELS, type Level, type Origin };
+
+export interface SettingDef {
+  /** Where the value lives in the settings, as a dotted path. */
+  key: string;
+  section: string;
+  label: string;
+  help: string;
+  kind: "choice" | "number" | "boolean" | "text" | "colour" | "list";
+  choices?: { value: string; label: string }[];
+  /** For text: values to offer, while any other may be typed. */
+  suggestions?: string[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** The most specific level this can be set at. One that only makes sense for a whole video cannot be set on a scene. */
+  lowest: Level;
+}
+
+const ENGINE_LABELS: Record<ThreeEngine, string> = { three: "three.js", "blender-eevee": "Blender Eevee", "blender-cycles": "Blender Cycles" };
+const TYPE_LABELS: Record<SceneType, string> = { "remotion-2d": "2D animation", r3f: "3D", blender: "3D", manim: "Maths (Manim)", illustration: "Images", footage: "Video clips" };
+
+const num = (key: string, section: string, label: string, help: string, lowest: Level, min: number, max: number, step = 1, unit?: string): SettingDef => ({ key, section, label, help, kind: "number", min, max, step, unit, lowest });
+const bool = (key: string, section: string, label: string, help: string, lowest: Level): SettingDef => ({ key, section, label, help, kind: "boolean", lowest });
+const text = (key: string, section: string, label: string, help: string, lowest: Level, suggestions?: string[]): SettingDef => ({ key, section, label, help, kind: "text", suggestions, lowest });
+const choice = (key: string, section: string, label: string, help: string, lowest: Level, choices: [string, string][]): SettingDef => ({ key, section, label, help, kind: "choice", choices: choices.map(([value, l]) => ({ value, label: l })), lowest });
+
+/** Everything that can be set, in the order the settings pages show it. */
+export const SETTINGS: SettingDef[] = [
+  choice("three.engine", "3D scenes", "3D engine", "What draws a scene that has 3D in it. three.js is fast and runs anywhere. Blender gives real light, shadow and materials: Eevee is quick and needs a graphics card, Cycles is the most realistic and the slowest. A scene already built for one family is built again when you switch to the other.", "scene", THREE_ENGINES.map((e) => [e, ENGINE_LABELS[e]])),
+  num("three.blender.cyclesSamples", "3D scenes", "Cycles samples, final video", "More samples give a cleaner picture and take longer. With denoising on, 128 is plenty for most scenes.", "scene", 1, 4096),
+  num("three.blender.cyclesPreviewSamples", "3D scenes", "Cycles samples, previews", "For previews and the still frames Claude checks. Low on purpose, so a preview is quick.", "scene", 1, 1024),
+  num("three.blender.eeveeSamples", "3D scenes", "Eevee samples, final video", "More samples give smoother edges and softer shadows.", "scene", 1, 1024),
+  num("three.blender.eeveePreviewSamples", "3D scenes", "Eevee samples, previews", "For previews and still frames.", "scene", 1, 256),
+  bool("three.blender.denoise", "3D scenes", "Denoise (Cycles)", "Cleans up the grain that few samples leave. Leave on unless a picture looks smeared.", "scene"),
+  choice("three.blender.device", "3D scenes", "Render on (Cycles)", "Auto uses the graphics card when Blender finds one and the processor when it does not. Graphics card stops with an error instead of falling back.", "scene", [["auto", "Auto"], ["gpu", "Graphics card"], ["cpu", "Processor"]]),
+  num("three.blender.resolutionPercent", "3D scenes", "Blender picture size", "Final frames are rendered at this share of the video's size and scaled up. 100 is full size; 75 renders almost twice as fast.", "scene", 25, 100, 5, "%"),
+  choice("three.blender.textureLimit", "3D scenes", "Largest texture", "Textures larger than this are scaled down while rendering, which saves graphics memory. 2048 suits a card with 8 GB.", "scene", [["off", "No limit"], ["1024", "1024 px"], ["2048", "2048 px"], ["4096", "4096 px"], ["8192", "8192 px"]]),
+  num("three.blender.tileSize", "3D scenes", "Tile size (Cycles)", "Cycles renders a frame in tiles of this size so it fits in graphics memory. Smaller uses less memory.", "scene", 128, 4096, 128, "px"),
+  num("three.blender.maxBounces", "3D scenes", "Light bounces (Cycles)", "How many times light bounces. Fewer is faster and flatter.", "scene", 0, 32),
+  bool("three.blender.motionBlur", "3D scenes", "Motion blur", "Blur what moves fast, as a camera would.", "scene"),
+  choice("three.blender.colour", "3D scenes", "Colour look", "Standard shows the video's colours exactly as chosen, so a Blender scene matches the scenes around it. AgX is Blender's filmic look.", "scene", [["standard", "Standard"], ["agx", "AgX (filmic)"]]),
+  num("three.blender.timeoutMin", "3D scenes", "Time limit for one scene", "Blender is stopped when one scene takes longer than this. The frames it finished are kept.", "scene", 1, 1440, 1, "min"),
+
+  text("voice.kokoroVoice", "Voice", "Narrator", "A Kokoro voice such as af_heart or bm_george, or clone.<name> for a voice you cloned.", "scene", VOICES.map((v) => v.id)),
+  choice("voice.pace", "Voice", "Pace", "How fast the narrator speaks.", "scene", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]]),
+  num("voice.speed", "Voice", "Base speed", "1.0 is the voice's normal speed. The pace multiplies it.", "scene", 0.5, 2, 0.05),
+  num("voice.padBeforeSec", "Voice", "Pause before", "Silence before each scene's narration.", "scene", 0, 5, 0.05, "s"),
+  num("voice.padAfterSec", "Voice", "Pause after", "Silence after each scene's narration.", "scene", 0, 5, 0.05, "s"),
+
+  bool("captions", "Captions", "Show captions", "Burn the narration into the picture as captions.", "scene"),
+  num("captionStyle.fontSize", "Captions", "Size", "The caption text's size in a 1080p frame.", "scene", 16, 160, 1, "px"),
+  choice("captionStyle.position", "Captions", "Position", "Where captions sit in the frame.", "scene", [["bottom", "Bottom"], ["top", "Top"]]),
+  text("captionStyle.highlight", "Captions", "Spoken-word colour", "The colour of the word being spoken: one of the video's colours by name (accent, primary, secondary, text) or a hex colour.", "scene", ["accent", "primary", "secondary", "text"]),
+  num("captionStyle.combineWithinMs", "Captions", "Words per line", "Words spoken within this many milliseconds share a caption line. Higher gives longer lines.", "scene", 200, 5000, 100, "ms"),
+
+  choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
+  text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another.", "video", [...FONTS]),
+  ...PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" })),
+  text("theme.visualStyle", "Look", "Visual style", "One sentence on how scenes are drawn.", "video"),
+  text("theme.iconStyle", "Look", "Icon style", "One sentence on how icons are drawn.", "video"),
+  num("transitionSec", "Look", "Scene entrance", "How long each scene takes to come in.", "scene", 0, 2, 0.05, "s"),
+
+  text("tone", "Writing", "Tone", "How the narration sounds.", "video"),
+  text("audience", "Writing", "Audience", "Who the video is written for.", "video"),
+
+  num("music.volume", "Sound", "Music volume under the voice", "From 0 to 1.", "video", 0, 1, 0.01),
+  bool("music.duck", "Sound", "Lower music under the voice", "Bring the music up in pauses and down while the narrator speaks.", "video"),
+  num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01),
+  bool("sfx.enabled", "Sound", "Sound effects", "Play the sound effects scenes name.", "video"),
+  num("sfx.volume", "Sound", "Sound effects volume", "1 is as scenes set them.", "video", 0, 2, 0.05),
+
+  { key: "sceneTypes", section: "Scenes", label: "Scene types Claude may use", help: "The kinds of scene the planner chooses from. 3D covers both three.js and Blender: the 3D engine above decides which.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t] })), lowest: "video" },
+  bool("images.enabled", "Scenes", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"),
+  num("images.maxPerVideo", "Scenes", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000),
+
+  num("quality.crf", "Quality", "Final video quality (CRF)", "Lower is better and bigger. 18 is visually lossless for most pictures.", "video", 0, 51),
+  num("quality.previewCrf", "Quality", "Preview quality (CRF)", "Lower is better and bigger.", "video", 0, 51),
+  num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size.", "video", 0.1, 1, 0.05),
+  num("quality.stillScale", "Quality", "Still frame size", "Still frames for review are rendered at this share of full size.", "video", 0.1, 1, 0.05),
+  num("quality.stillsPerScene", "Quality", "Still frames per check", "How many frames Claude looks at when it checks a scene.", "video", 1, 8),
+
+  num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
+  num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
+
+  bool("checks.answerGate", "Checks", "Hold scenes back after a failed answer check", "When the answer check finds that the video does not deliver its promise, ask before scenes are built.", "video"),
+  bool("checks.stallPhrases", "Checks", "Report stalling phrases", "Greetings, \"in this video\", recaps and calls to subscribe.", "video"),
+  num("checks.longSceneWords", "Checks", "Long scene, in words", "A scene with more words than this over one picture is reported. 0 switches the rule off.", "video", 0, 400, 5),
+  num("checks.thumbnailMaxWords", "Checks", "Most words on a thumbnail", "A thumbnail with more words is refused.", "video", 0, 10),
+  bool("checks.thumbnailNoTitleWords", "Checks", "Thumbnail may not repeat the title", "Refuse a thumbnail that repeats a word of the upload title.", "video"),
+];
+
+const DEF = new Map(SETTINGS.map((d) => [d.key, d]));
+const rank = (level: Level) => LEVELS.indexOf(level);
+
+/** A level and what it is the level of. The studio needs no id. */
+export interface SettingsScope {
+  level: Level;
+  /** A project's, video's or scene's id. A project or video may also be named by its slug. */
+  id?: string;
+}
+
+interface Resolved {
+  scope: Required<SettingsScope>;
+  target: SettingsTarget;
+  /** What the person calls it. */
+  name: string;
+}
+
+function resolveScope(studio: Studio, scope: SettingsScope): Resolved {
+  if (scope.level === "studio") return { scope: { level: "studio", id: "" }, target: {}, name: "the studio" };
+  if (!scope.id) throw new Error(`Say which ${scope.level} the settings are for.`);
+  if (scope.level === "project") {
+    const group = getGroup(studio, scope.id);
+    return { scope: { level: "project", id: group.id }, target: { groupId: group.id }, name: `the project "${group.name}"` };
+  }
+  if (scope.level === "video") {
+    const project = getProject(studio, scope.id);
+    return { scope: { level: "video", id: project.id }, target: { groupId: project.groupId, projectId: project.id }, name: `the video "${project.title}"` };
+  }
+  const scene = getScene(studio, scope.id);
+  return { scope: { level: "scene", id: scene.id }, target: targetOfScene(studio, scene.id), name: `the scene "${scene.title}"` };
+}
+
+export interface SettingValue extends SettingDef {
+  /** The value that applies here. */
+  value: unknown;
+  /** The level it comes from. */
+  origin: Origin;
+  /** True when it is set at this very level. */
+  own: boolean;
+  /** What it would be without this level's own value: what "use inherited" goes back to. */
+  inherited: unknown;
+  inheritedFrom: Origin;
+}
+
+export interface SettingsView {
+  level: Level;
+  id: string;
+  name: string;
+  settings: SettingValue[];
+  /** The levels above this one, nearest first, for showing where values come from. */
+  parents: { level: Level; id: string; name: string }[];
+  blender: BlenderView;
+}
+
+export interface BlenderView {
+  available: boolean;
+  version: string | null;
+  cards: string[];
+  why: string | null;
+  /** How to install it. */
+  setup: string;
+}
+
+export function blenderView(studio: Studio): BlenderView {
+  const s = blenderStatus(studio.config);
+  return { available: s.available, version: s.version, cards: s.cards.map((c) => `${c.name} (${c.kind})`), why: s.why, setup: "npm run setup:blender" };
+}
+
+/** Every setting that can be set at a level, with its value there and where the value comes from. */
+export function describeSettings(studio: Studio, scope: SettingsScope): SettingsView {
+  const r = resolveScope(studio, scope);
+  const layers = layersFor(studio, r.target);
+  const above = layers.slice(0, -1);
+  const own = layers[layers.length - 1]!.values;
+  const all = resolveLayers(layers) as unknown as Tree;
+  const without = resolveLayers(above) as unknown as Tree;
+  const settings = SETTINGS.filter((d) => rank(d.lowest) >= rank(r.scope.level)).map((d): SettingValue => {
+    const isOwn = getPath(own, d.key) !== undefined;
+    return { ...d, value: getPath(all, d.key), origin: originOf(layers, d.key), own: isOwn, inherited: getPath(without, d.key), inheritedFrom: originOf(above, d.key) };
+  });
+  const parents: SettingsView["parents"] = [];
+  if (r.scope.level === "scene" && r.target.projectId) parents.push({ level: "video", id: r.target.projectId, name: getProject(studio, r.target.projectId).title });
+  if ((r.scope.level === "scene" || r.scope.level === "video") && r.target.groupId) parents.push({ level: "project", id: r.target.groupId, name: getGroup(studio, r.target.groupId).name });
+  if (r.scope.level !== "studio") parents.push({ level: "studio", id: "", name: "Studio" });
+  return { level: r.scope.level, id: r.scope.id, name: r.name, settings, parents, blender: blenderView(studio) };
+}
+
+// ---------- 3D engine and scene types ----------
+
+/**
+ * The scene type a 3D scene is written as under an engine: "blender" for the two Blender
+ * engines when Blender is installed here, "r3f" otherwise, so a video can still be built
+ * on a machine without Blender.
+ */
+export function threeTypeFor(studio: Studio, engine: ThreeEngine): SceneType {
+  return engine !== "three" && availableSceneTypes(studio).includes("blender") ? "blender" : "r3f";
+}
+
+/** The scene types the planner may choose from in a video: the ones allowed and buildable here, with one type for 3D. */
+export function allowedSceneTypes(studio: Studio, project: Pick<Project, "settings">): SceneType[] {
+  const available = availableSceneTypes(studio);
+  const wanted = project.settings.sceneTypes;
+  const three = wanted.some(is3d) ? threeTypeFor(studio, project.settings.three.engine) : undefined;
+  return available.filter((t) => (is3d(t) ? t === three : wanted.includes(t)));
+}
+
+/** For a 3D scene written for the other family of engine than its settings now ask for: the type it should become. */
+export function engineSwitch(studio: Studio, scene: Pick<Scene, "id" | "type">): SceneType | undefined {
+  if (!is3d(scene.type)) return undefined;
+  const wanted = threeTypeFor(studio, sceneSettings(studio, scene.id).three.engine);
+  return wanted === scene.type ? undefined : wanted;
+}
+
+// ---------- Changing ----------
+
+export interface SettingsChange {
+  /** Values to set at this level, by key. */
+  set?: Record<string, unknown>;
+  /** Keys to stop setting at this level, so they are inherited again. */
+  clear?: string[];
+}
+
+export interface ChangeResult {
+  view: SettingsView;
+  /** Scenes whose picture the change made out of date. They are rendered again from the video's page. */
+  stale: string[];
+  /** 3D scenes that have to be built again because the engine family changed. */
+  rebuild: string[];
+}
+
+/** What of a scene's settings reaches its picture. Two scenes with the same fingerprint draw the same. */
+function pictureOf(s: ProjectSettings, blender: boolean): string {
+  const { locked: _locked, ...theme } = s.theme;
+  return JSON.stringify([theme, s.captions, s.captions ? s.captionStyle : null, s.transitionSec, blender ? [s.three.engine, { ...s.three.blender, device: null, timeoutMin: null }] : null]);
+}
+
+function scenesUnder(studio: Studio, r: Resolved): Scene[] {
+  if (r.scope.level === "scene") return [getScene(studio, r.scope.id)];
+  const videos =
+    r.scope.level === "video"
+      ? [r.scope.id]
+      : studio.db.all<{ id: string }>(`SELECT id FROM projects WHERE kind = 'video'${r.scope.level === "project" ? " AND group_id = ?" : ""}`, r.scope.level === "project" ? [r.scope.id] : []).map((v) => v.id);
+  return videos.flatMap((id) => listScenes(studio, id));
+}
+
+const NEEDS_LOCK = (key: string) => key.startsWith("theme.palette.") || key === "theme.fontFamily";
+
+/**
+ * Change settings at one level. Values are checked against what the setting allows; a
+ * change that would leave the settings invalid changes nothing. Scenes whose picture the
+ * change affects are marked out of date, and 3D scenes that now belong to the other family
+ * of engine are marked for building again.
+ */
+export function changeSettings(studio: Studio, scope: SettingsScope, change: SettingsChange): ChangeResult {
+  const r = resolveScope(studio, scope);
+  const check = (key: string) => {
+    const def = DEF.get(key);
+    if (!def) throw new Error(`There is no setting called "${key}".`);
+    if (rank(def.lowest) < rank(r.scope.level)) throw new Error(`"${def.label}" is set for a whole ${def.lowest}, not for one ${r.scope.level}.`);
+    return def;
+  };
+  let own = readLayer(studio, r.scope.level, r.scope.id);
+  for (const key of change.clear ?? []) {
+    check(key);
+    own = unsetPath(own, key);
+  }
+  for (const [key, value] of Object.entries(change.set ?? {})) {
+    const def = check(key);
+    if (value === undefined || value === null) throw new Error(`"${def.label}" needs a value. To go back to the inherited one, clear it.`);
+    own = setPath(own, key, def.kind === "colour" && typeof value === "string" ? value.toUpperCase() : value);
+  }
+  // Colours and a font chosen by a person are kept by Claude when it writes the bible.
+  const chosen = ["theme.fontFamily", ...PALETTE_KEYS.map((k) => `theme.palette.${k}`)].some((k) => getPath(own, k) !== undefined);
+  if (Object.keys(change.set ?? {}).some(NEEDS_LOCK)) own = setPath(own, "theme.locked", true);
+  else if (!chosen && (change.clear ?? []).some(NEEDS_LOCK)) own = unsetPath(own, "theme.locked");
+
+  const above = layersFor(studio, r.target).slice(0, -1);
+  const merged = above.reduce<Tree>((tree, layer) => deepMerge(tree, layer.values), {});
+  const parsed = ProjectSettingsSchema.safeParse(deepMerge(merged, own));
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const key = issue.path.join(".");
+    throw new Error(`${DEF.get(key)?.label ?? key}: ${issue.message}`);
+  }
+  if (!parsed.data.sceneTypes.length) throw new Error("At least one scene type has to stay allowed.");
+
+  const scenes = scenesUnder(studio, r);
+  const before = new Map(scenes.map((s) => [s.id, pictureOf(sceneSettings(studio, s.id), s.type === "blender")]));
+  writeLayer(studio, r.scope.level, r.scope.id, own);
+
+  const stale: string[] = [];
+  const rebuild: string[] = [];
+  for (const scene of scenes) {
+    const switchTo = engineSwitch(studio, scene);
+    if (switchTo) {
+      if (!currentVersion(studio, scene)) {
+        // Nothing is built yet, so the plan simply names the other type.
+        updatePlan(studio, scene.id, { type: switchTo });
+        continue;
+      }
+      if (scene.status === "in_production") continue;
+      setSceneStatus(studio, scene.id, "stale", `The 3D engine is now ${ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine]}. Build this scene again to draw it there.`);
+      rebuild.push(scene.id);
+      continue;
+    }
+    if (pictureOf(sceneSettings(studio, scene.id), scene.type === "blender") === before.get(scene.id)) continue;
+    if (!["rendered", "needs_review", "approved"].includes(scene.status)) continue;
+    setSceneStatus(studio, scene.id, "stale", "Settings that change this scene's picture were changed.");
+    stale.push(scene.id);
+  }
+  studio.emit("settings.changed", { projectId: r.target.projectId ?? null, targetId: r.scope.id || null, data: { level: r.scope.level } });
+  return { view: describeSettings(studio, r.scope), stale, rebuild };
+}
+
+export { THREE_SCENE_TYPES, ENGINE_LABELS };

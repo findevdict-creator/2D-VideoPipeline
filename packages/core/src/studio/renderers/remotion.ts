@@ -347,7 +347,7 @@ registerRoot(makeSceneRoot(Demo));
   const composition = await selectComposition({ serveUrl, id: "Scene", inputProps, browserExecutable, logLevel: "error" });
   fs.mkdirSync(path.dirname(output), { recursive: true });
   // Two seconds in, entrances have finished.
-  await renderStill({ composition, serveUrl, inputProps, frame: fps * 2, output, scale: studio.config.render.stillScale, browserExecutable, logLevel: "error" });
+  await renderStill({ composition, serveUrl, inputProps, frame: fps * 2, output, scale: project.settings.quality.stillScale, browserExecutable, logLevel: "error" });
 }
 
 /** Type-check one scene file against the library. Returns error lines, shortened to start at the file name. */

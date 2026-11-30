@@ -13,6 +13,7 @@ npm install
 npm run setup:voice     # once: installs Kokoro for the narration
 npm run setup:clone     # once, optional: adds voice cloning, to narrate in your own voice
 npm run setup:manim     # once, optional: installs Manim for mathematical scenes
+npm run setup:blender   # once, optional: installs Blender as a Python module, to render 3D scenes with it
 npm run studio          # opens the studio at http://localhost:4600
 ```
 
@@ -104,6 +105,7 @@ Each scene has a type, which decides how it is made.
 |---|---|---|
 | `remotion-2d` | A 2D animation written as code with [Remotion](https://www.remotion.dev) and the library in [`packages/lib/`](packages/lib/): shapes, icons, labels and motion timed to the narration | Most scenes. The default |
 | `r3f` | A 3D scene written as code with [react-three-fiber](https://r3f.docs.pmnd.rs), drawn frame by frame inside Remotion. The camera, lights and every movement are computed from the frame number | Depth, rotation, and real objects seen from a moving camera |
+| `blender` | A 3D scene written as a Python script and rendered by [Blender](https://www.blender.org), with Eevee or Cycles. Needs `npm run setup:blender`. Used in place of `r3f` when the 3D engine is set to Blender | Real light, shadow, reflections and materials |
 | `manim` | A mathematical animation written in Python with [Manim](https://www.manim.community/). Needs `npm run setup:manim` | Equations, graphs and geometry that transform step by step |
 | `illustration` | One or more of your images with a slow camera move, and labels and arrows that appear on cue | A picture you already have |
 | `footage` | One of your video clips, fitted to the narration by trimming, holding the last frame, slowing down or looping, with labels on top | A clip you already have, including an AI-generated one |
@@ -123,6 +125,26 @@ To use something you modelled in Blender, such as a camera for a video about how
 3. Claude sees the same list and pictures. In a 3D scene it places your model, moves, hides or recolours its named parts on cue, and plays the animations you made in Blender at the moments the narration calls for them.
 
 The model is yours and stays as you made it; Claude arranges and animates it, and builds the rest of the scene around it.
+
+### Rendering 3D with Blender
+
+3D scenes are drawn with three.js unless you choose otherwise. Under **Settings**, **3D engine** offers three choices: **three.js** (the default, fast, runs anywhere), **Blender Eevee** (quick, needs a graphics card) and **Blender Cycles** (the most realistic and the slowest). Like every setting, it can be chosen for the whole studio, one project, one video or one scene.
+
+With a Blender engine the whole 3D scene is rendered in Blender. Claude writes the scene as a Python script, `scene.py`, against the helper in [`python/blender/`](python/blender/README.md), and the studio runs it without opening a window. The studio still records the narration and decides the timing, and it draws its own labels, arrows, callouts and captions on top of Blender's frames, so a Blender scene sits next to the others in a video like any other. Your `.glb` models load directly, and so do `.blend` files: drop one under **Assets** and Blender scenes use it as it is.
+
+Blender is installed as a Python module, not as the application:
+
+```bash
+npm run setup:blender
+```
+
+This needs **Python 3.13 exactly**, creates `.venv-blender/`, downloads Blender (250 to 450 MB), says which graphics cards it can render on, and renders a test frame. It works on Windows, on Linux with an Intel or AMD processor, and on Macs with Apple silicon. Without it the studio works as before and 3D scenes stay three.js.
+
+The same Settings section holds the render choices: samples for final video and for previews, denoising, graphics card or processor, picture size, largest texture, tile size, light bounces, motion blur and a time limit. The defaults fit a graphics card with 8 GB of memory: 128 samples with denoising, textures scaled to 2048 px, tiles of 1024 px. Frames already rendered are kept, so a render that was stopped continues where it was.
+
+Switching a scene between three.js and Blender means its code is written again, because the two share none. The studio marks such scenes as out of date and Claude builds them again, in a new version, with the narration and cues kept; other scenes are left alone. Switching between Eevee and Cycles only renders again.
+
+What a Blender scene cannot do yet: show the video's shared characters and shared parts, which are drawn by the 2D engine.
 
 ### Manim scenes
 
@@ -511,7 +533,22 @@ Some settings belong to a project and are changed in the GUI or with the command
 
 The GUI's server listens on your own computer only (`127.0.0.1`) and refuses requests that come from other websites.
 
-### Studio settings
+### Settings at four levels
+
+Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, colours, font and look, writing guidance, music and sound effects, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
+
+A setting can be set at four levels, and the most specific one wins:
+
+1. **Studio**: the starting point for everything. **Studio settings**, top right.
+2. **Project**: for every video in a project. The project's **Settings** tab.
+3. **Video**: the video's **Settings** tab.
+4. **Scene**: under **Settings for this scene** when a scene is open. A scene can set its 3D engine and Blender choices, its voice, its captions and its entrance.
+
+Each level stores only what it sets itself. Everything else is inherited, and each setting says where its value comes from, with a button to go back to the inherited one. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again; nothing else is.
+
+Defaults for a whole computer can also be given in `pipeline.config.json` under `settings`, with the same names the levels use, for example `{ "settings": { "three": { "engine": "blender-cycles" } } }`. They sit below the studio level.
+
+### Machine settings
 
 In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and render settings described below apply to the studio too.
 
@@ -529,6 +566,7 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `render.gl` | empty | Pins how Chrome draws. Empty follows `render.gpu`: the graphics card (`angle`), with software (`swangle`) as the fallback for 3D scenes. Also `REMOTION_GL` |
 | `render.concurrency` | empty | Frames drawn at once inside one render. Empty is half your processor threads, up to 8 |
 | `render.manim.python` | empty | Python to run Manim with. Empty means the one `setup:manim` installed. Also `MANIM_PYTHON` |
+| `render.blender.python` | empty | Python to run Blender with. Empty means the one `setup:blender` installed. Also `BLENDER_PYTHON` |
 | `render.manim.timeoutSec` | `600` | How long Manim may take to draw one scene before it is stopped |
 | `render.manim.latex` | `auto` | `off` shows equations as plain text even when LaTeX is installed |
 | `runner` | `claude-cli` | `mock` writes fixed samples instead of calling Claude. Also `--runner` or `PIPELINE_RUNNER` |

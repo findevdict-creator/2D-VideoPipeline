@@ -197,7 +197,7 @@ async function sceneClip(studio: Studio, ctx: RenderContext, captions: boolean, 
     const { clip, cached } = await renderSceneClip(studio, ctx.scene.id, "final", () => {}, log, ctx.version.id);
     return { file: p.abs(clip.path), key: clip.cacheKey, frames: clip.durationFrames, cached };
   }
-  const q = qualitySettings(studio, "final");
+  const q = qualitySettings(studio, "final", ctx.project);
   const changed = await withCaptions(studio, ctx, captions);
   const data = changed.data;
   const key = await clipCacheKey(changed, q);
@@ -241,10 +241,10 @@ export async function reframedClip(
   const base = await sceneContext(studio, scene.id, log, versionId);
   const { zoom, fit, captions = base.data.captions.enabled } = typeof framing === "number" ? ({ zoom: framing, fit: "whole" } as Framing) : framing;
   const p = projectPaths(studio, base.project);
-  const q = qualitySettings(studio, "final");
+  const q = qualitySettings(studio, "final", base.project);
   const clean = await sceneClip(studio, base, false, log);
   const ctx = await withCaptions(studio, base, captions);
-  const layout = reframeLayout(ctx.project, target, { zoom, fit, captions, fontSize: studio.config.render.captions.fontSize });
+  const layout = reframeLayout(ctx.project, target, { zoom, fit, captions, fontSize: ctx.project.settings.captionStyle.fontSize });
   const data: VideoData = {
     ...ctx.data,
     width: target.width,
@@ -339,10 +339,10 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   const asked = opts.zoom ?? 1;
   if (!(asked >= 1 && asked <= MAX_ZOOM)) throw new Error(`The zoom is a number from 1 (the whole picture) to ${MAX_ZOOM}.`);
   if (opts.fit && !(FITS as readonly string[]).includes(opts.fit)) throw new Error(`The fit is one of: ${FITS.join(", ")}.`);
-  const ownCaptions = project.settings.captions && studio.config.render.captions.enabled;
+  const ownCaptions = project.settings.captions;
   const captions = opts.captions ?? ownCaptions;
   const fit: Fit = opts.fit ?? (opts.zoom === undefined ? "fill" : "whole");
-  const layout = asBuilt ? undefined : reframeLayout(project, size, { zoom: asked, fit, captions, fontSize: studio.config.render.captions.fontSize });
+  const layout = asBuilt ? undefined : reframeLayout(project, size, { zoom: asked, fit, captions, fontSize: project.settings.captionStyle.fontSize });
   if (layout && fit === "fill") {
     notes.push(`The picture fills the frame, which shows the middle ${Math.round(layout.shown * 100)}% of it and crops the rest. To show all of it, export with "The whole picture".`);
   } else if (layout && asked > layout.zoom + 0.001) {

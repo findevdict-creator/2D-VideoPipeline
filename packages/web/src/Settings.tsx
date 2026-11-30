@@ -1,0 +1,209 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { listen, settingsApi, type SettingsLevel, type SettingsView, type SettingValue } from "./api";
+import { Chip, useAction, useToast } from "./ui";
+
+const LEVEL_NAME: Record<string, string> = { studio: "the studio", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
+const HERE: Record<SettingsLevel, string> = { studio: "Set for the studio", project: "Set for this project", video: "Set for this video", scene: "Set for this scene" };
+
+const show = (s: SettingValue, value: unknown): string => {
+  if (s.kind === "boolean") return value ? "On" : "Off";
+  if (s.kind === "choice") return s.choices?.find((c) => c.value === value)?.label ?? String(value);
+  if (s.kind === "list") return (Array.isArray(value) ? value : []).map((v) => s.choices?.find((c) => c.value === v)?.label ?? String(v)).join(", ");
+  return `${String(value ?? "")}${s.unit && value !== "" ? ` ${s.unit}` : ""}`;
+};
+
+/**
+ * Every setting that can be changed at one level. A value nobody set here is inherited and
+ * says where from; changing it sets it at this level, and "Use inherited" takes that back.
+ */
+export function SettingsForm({ level, id, open, onChanged }: { level: SettingsLevel; id?: string; open?: string[]; onChanged?: () => void }) {
+  const [view, setView] = useState<SettingsView>();
+  const [failed, setFailed] = useState<string>();
+  const [busy, act] = useAction();
+  const toast = useToast();
+  const load = useCallback(() => settingsApi.get(level, id).then(setView, (err) => setFailed(err instanceof Error ? err.message : String(err))), [level, id]);
+  useEffect(() => {
+    void load();
+    // A change made at a level above shows up here as a new inherited value.
+    return listen((event) => event.kind === "settings.changed" && void load());
+  }, [load]);
+
+  const change = (body: { set?: Record<string, unknown>; clear?: string[] }) =>
+    act(async () => {
+      const result = await settingsApi.change(level, id, body);
+      setView(result.view);
+      const notes = [
+        result.rebuild.length ? `${result.rebuild.length === 1 ? "1 3D scene has" : `${result.rebuild.length} 3D scenes have`} to be built again for the new engine` : "",
+        result.stale.length ? `${result.stale.length === 1 ? "1 scene is" : `${result.stale.length} scenes are`} now out of date` : "",
+      ].filter(Boolean);
+      toast(notes.length ? `Saved. ${notes.join(", and ")}. Bring them up to date on the video's Scenes tab.` : "Saved", "good");
+      onChanged?.();
+    });
+
+  if (failed) return <p className="notice notice-bad">{failed}</p>;
+  if (!view) return <p className="muted">Loading…</p>;
+  const sections = [...new Set(view.settings.map((s) => s.section))];
+  const blenderChosen = String(view.settings.find((s) => s.key === "three.engine")?.value ?? "").startsWith("blender");
+  return (
+    <div className="settings">
+      <p className="muted small settings-lead">
+        {level === "studio"
+          ? "These apply to every project and video unless one sets its own."
+          : `Anything not set here follows ${view.parents.map((p) => (p.level === "studio" ? "the studio" : `${p.level === "project" ? "the project" : "the video"} “${p.name}”`)).join(", then ")}.`}
+      </p>
+      {sections.map((section) => {
+        const rows = view.settings.filter((s) => s.section === section);
+        const own = rows.filter((s) => s.own).length;
+        return (
+          <details key={section} className="card fold-card settings-section" open={open?.includes(section)}>
+            <summary>
+              <strong>{section}</strong>
+              {own > 0 && <Chip tone="busy">{own} set here</Chip>}
+            </summary>
+            {section === "3D scenes" && <BlenderStatus view={view} chosen={blenderChosen} onChecked={load} />}
+            {rows.map((s) => {
+              // Blender's own settings only matter once Blender is the engine.
+              const idle = s.key.startsWith("three.blender.") && !blenderChosen;
+              return <Row key={s.key} s={s} level={level} busy={busy} idle={idle} onSet={(value) => change({ set: { [s.key]: value } })} onClear={() => change({ clear: [s.key] })} />;
+            })}
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
+function BlenderStatus({ view, chosen, onChecked }: { view: SettingsView; chosen: boolean; onChecked: () => void }) {
+  const [busy, act] = useAction();
+  const b = view.blender;
+  if (b.available) {
+    return (
+      <p className="notice notice-good small">
+        Blender {b.version} is installed. {b.cards.length ? `Cycles can render on: ${b.cards.join(", ")}.` : "It found no graphics card it can use, so Cycles renders on the processor, which is slow, and Eevee scenes are rendered with Cycles."}
+      </p>
+    );
+  }
+  return (
+    <div className={`notice small ${chosen ? "notice-bad" : ""}`}>
+      Blender is not installed on this computer{chosen ? ", so 3D scenes are drawn with three.js until it is" : ""}. To install it, run <code>{b.setup}</code> in the studio's folder. It downloads Blender as a Python module (a few hundred megabytes) and needs Python 3.13.{" "}
+      <button className="btn btn-small" disabled={busy} onClick={() => act(async () => (await settingsApi.recheckBlender(), onChecked()))}>
+        Check again
+      </button>
+    </div>
+  );
+}
+
+function Row({ s, level, busy, idle, onSet, onClear }: { s: SettingValue; level: SettingsLevel; busy: boolean; idle: boolean; onSet: (value: unknown) => void; onClear: () => void }) {
+  return (
+    <div className={`setting ${idle ? "setting-idle" : ""}`}>
+      <div className="setting-name">
+        <label htmlFor={`set-${s.key}`}>{s.label}</label>
+        <p className="muted small">{s.help}</p>
+      </div>
+      <div className="setting-value">
+        <Control s={s} busy={busy} onSet={onSet} />
+        <div className="setting-from small">
+          {s.own ? (
+            <>
+              <Chip tone="busy">{HERE[level]}</Chip>
+              {level !== "studio" || s.inheritedFrom !== "default" || JSON.stringify(s.inherited) !== JSON.stringify(s.value) ? (
+                <button className="btn btn-small btn-quiet" disabled={busy} onClick={onClear} title={`Go back to ${show(s, s.inherited)}, from ${LEVEL_NAME[s.inheritedFrom]}`}>
+                  {level === "studio" ? "Reset" : "Use inherited"} ({show(s, s.inherited)})
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <span className="muted">From {LEVEL_NAME[s.origin]}</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One control per kind of setting. Text and numbers are saved when the field is left or Enter is pressed. */
+function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (value: unknown) => void }) {
+  const id = `set-${s.key}`;
+  const [draft, setDraft] = useState<string>();
+  useEffect(() => setDraft(undefined), [s.value]);
+  if (s.kind === "boolean") {
+    return (
+      <label className="switch">
+        <input id={id} type="checkbox" checked={Boolean(s.value)} disabled={busy} onChange={(e) => onSet(e.target.checked)} /> {s.value ? "On" : "Off"}
+      </label>
+    );
+  }
+  if (s.kind === "choice") {
+    return (
+      <select id={id} value={String(s.value)} disabled={busy} onChange={(e) => onSet(e.target.value)}>
+        {s.choices!.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (s.kind === "list") {
+    const on = new Set(Array.isArray(s.value) ? (s.value as string[]) : []);
+    // 3D is one box, whichever of its two types the list holds.
+    const has = (v: string) => on.has(v) || (v === "r3f" && on.has("blender"));
+    const toggle = (v: string) => {
+      const next = s.choices!.map((c) => c.value).filter((c) => (c === v ? !has(c) : has(c)));
+      if (next.length) onSet(next);
+    };
+    return (
+      <div className="setting-list">
+        {s.choices!.map((c) => (
+          <label key={c.value} className="switch">
+            <input type="checkbox" checked={has(c.value)} disabled={busy} onChange={() => toggle(c.value)} /> {c.label}
+          </label>
+        ))}
+      </div>
+    );
+  }
+  if (s.kind === "colour") {
+    return (
+      <span className="row">
+        <input id={id} type="color" value={String(s.value)} disabled={busy} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft !== undefined && draft.toUpperCase() !== String(s.value).toUpperCase() && onSet(draft)} />
+        <code>{String(draft ?? s.value).toUpperCase()}</code>
+      </span>
+    );
+  }
+  const text = draft ?? String(s.value ?? "");
+  const commit = () => {
+    if (draft === undefined || draft === String(s.value ?? "")) return;
+    if (s.kind === "number") {
+      const n = Number(draft);
+      if (draft.trim() === "" || !Number.isFinite(n)) return setDraft(undefined);
+      onSet(n);
+    } else if (draft.trim()) onSet(draft.trim());
+    else setDraft(undefined);
+  };
+  return (
+    <span className="row">
+      <input
+        id={id}
+        className={s.kind === "number" ? "input-number" : "input-text"}
+        type={s.kind === "number" ? "number" : "text"}
+        min={s.min}
+        max={s.max}
+        step={s.step}
+        list={s.suggestions ? `${id}-list` : undefined}
+        value={text}
+        disabled={busy}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      />
+      {s.unit && <span className="muted small">{s.unit}</span>}
+      {s.suggestions && (
+        <datalist id={`${id}-list`}>
+          {s.suggestions.map((v) => (
+            <option key={v} value={v} />
+          ))}
+        </datalist>
+      )}
+    </span>
+  );
+}

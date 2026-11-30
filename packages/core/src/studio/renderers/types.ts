@@ -2,6 +2,7 @@ import type { VideoData } from "@pipeline/lib/types";
 import type { SceneType } from "../model/scene.js";
 import type { Studio } from "../studio.js";
 import type { ClipQuality } from "../store/clips.js";
+import type { ProjectSettings } from "../model/project.js";
 import type { Project } from "../store/projects.js";
 import type { Scene, SceneVersion } from "../store/scenes.js";
 import type { VoiceTrack } from "../voice.js";
@@ -15,6 +16,8 @@ export interface RenderContext {
   track: VoiceTrack;
   /** The scene as the Remotion library sees it: one scene, timed in frames. */
   data: VideoData;
+  /** The settings that apply to this scene: its own on top of its video's, its project's and the studio's. */
+  settings: ProjectSettings;
   /** Full path of the scene's code file, for scene types that have one. */
   sourceFile: string | null;
   /** A scratch folder for this scene's bundles and generated files. */

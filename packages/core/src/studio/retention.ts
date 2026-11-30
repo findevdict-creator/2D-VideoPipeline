@@ -37,6 +37,8 @@ export interface RetentionMeasures {
   phrases: { phrase: string; where: string }[];
   /** Scenes with more narration than a single picture holds attention for. */
   longScenes: string[];
+  /** The number of words past which a scene counts as long, when the rule is on. */
+  longSceneWords?: number;
 }
 
 export interface RetentionCheck {
@@ -114,11 +116,11 @@ export function scriptLines(studio: Studio, projectId: string): Line[] {
 }
 
 /** What can be said about a script by counting: how it opens, what stalls, what runs long. */
-export function measureScript(lines: Line[]): RetentionMeasures {
+export function measureScript(lines: Line[], rules: { stallPhrases: boolean; longSceneWords: number } = { stallPhrases: true, longSceneWords: 60 }): RetentionMeasures {
   const all = wordsOf(lines.map((l) => l.narration).join(" "));
   const first = lines[0]?.narration ?? "";
   const phrases: RetentionMeasures["phrases"] = [];
-  for (const line of lines) for (const [pattern, phrase] of STALLS) if (pattern.test(line.narration)) phrases.push({ phrase, where: line.where });
+  if (rules.stallPhrases) for (const line of lines) for (const [pattern, phrase] of STALLS) if (pattern.test(line.narration)) phrases.push({ phrase, where: line.where });
   return {
     words: all.length,
     scenes: lines.length,
@@ -126,7 +128,8 @@ export function measureScript(lines: Line[]): RetentionMeasures {
     opening: all.slice(0, OPENING_WORDS).join(" "),
     phrases,
     // About 25 seconds of one picture: past that, a scene needs splitting or a change on screen.
-    longScenes: lines.filter((l) => wordsOf(l.narration).length > 60).map((l) => l.where),
+    longScenes: rules.longSceneWords > 0 ? lines.filter((l) => wordsOf(l.narration).length > rules.longSceneWords).map((l) => l.where) : [],
+    longSceneWords: rules.longSceneWords,
   };
 }
 
@@ -145,7 +148,7 @@ export function measuredFindings(measures: RetentionMeasures, lines: Line[]): Re
       severity: opening || ending ? "high" : "low",
     });
   }
-  for (const where of measures.longScenes) findings.push({ where, problem: "More than 60 words over one picture, which is about 25 seconds.", fix: "Split it into two scenes, or give the picture a change on a cue halfway.", severity: "low" });
+  for (const where of measures.longScenes) findings.push({ where, problem: `More than ${measures.longSceneWords ?? 60} words over one picture, which is about ${Math.round(((measures.longSceneWords ?? 60) / 144) * 12) * 5} seconds.`, fix: "Split it into two scenes, or give the picture a change on a cue halfway.", severity: "low" });
   return findings;
 }
 
@@ -248,7 +251,7 @@ export async function writeRetentionCheck(studio: Studio, projectId: string, opt
   const project = getProject(studio, projectId);
   const lines = scriptLines(studio, projectId);
   if (!lines.length) throw new Error("There is no narration to check yet. The check reads the scene lists, so run it once the chapters are written.");
-  const measures = measureScript(lines);
+  const measures = measureScript(lines, project.settings.checks);
   const counted = measuredFindings(measures, lines);
   const check =
     studio.config.runner === "mock"

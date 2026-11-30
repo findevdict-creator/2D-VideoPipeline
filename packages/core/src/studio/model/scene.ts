@@ -1,11 +1,15 @@
 import { z } from "zod";
 import { SOUNDS } from "../sound/builtin.js";
 
-export const SCENE_TYPES = ["remotion-2d", "r3f", "manim", "illustration", "footage"] as const;
+export const SCENE_TYPES = ["remotion-2d", "r3f", "blender", "manim", "illustration", "footage"] as const;
 export type SceneType = (typeof SCENE_TYPES)[number];
 
 /** Types whose source is a code file the agent writes. The others are data only. */
-export const CODE_SCENE_TYPES: SceneType[] = ["remotion-2d", "r3f", "manim"];
+export const CODE_SCENE_TYPES: SceneType[] = ["remotion-2d", "r3f", "blender", "manim"];
+
+/** The two ways a 3D scene is written: for three.js, or for Blender. Which one a scene uses follows the 3D engine setting. */
+export const THREE_SCENE_TYPES: SceneType[] = ["r3f", "blender"];
+export const is3d = (type: string): boolean => (THREE_SCENE_TYPES as string[]).includes(type);
 
 export const SCENE_STATUSES = [
   "planned", // in the scene list, no spec yet
@@ -96,7 +100,7 @@ const base = {
   assets: z
     .array(z.string())
     .default([])
-    .describe("Ids of project files the scene's code loads: 3D models for <Model>, images for textures. Illustration and footage scenes name their files in their own fields instead"),
+    .describe("Ids of project files the scene's code loads: 3D models for <Model> or s.model(), images for textures. Illustration and footage scenes name their files in their own fields instead"),
 };
 
 /** A point of interest in an image and how far the camera is zoomed in on it. */
@@ -134,6 +138,7 @@ export const FootageSchema = z.object({
 export const SceneSpecSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("remotion-2d"), ...base }),
   z.object({ type: z.literal("r3f"), ...base }),
+  z.object({ type: z.literal("blender"), ...base }),
   z.object({ type: z.literal("manim"), ...base }),
   z.object({ type: z.literal("illustration"), ...base, illustration: IllustrationSchema }),
   z.object({ type: z.literal("footage"), ...base, footage: FootageSchema }),

@@ -7,4 +7,5 @@ voice-auditions/
 __pycache__/
 
 .venv-manim/
+.venv-blender/
 .venv-chatterbox/

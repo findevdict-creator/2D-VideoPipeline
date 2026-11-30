@@ -1,0 +1,3 @@
+# Blender as a Python module, for scenes of type "blender". Installed by: npm run setup:blender
+# Each release of bpy needs one exact Python version (bpy 5.x needs Python 3.13).
+bpy>=5.0,<6

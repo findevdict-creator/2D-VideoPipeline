@@ -26,3 +26,7 @@ export const PYTHON_DIR = path.join(REPO_ROOT, "python");
 export const MANIM_DIR = path.join(PYTHON_DIR, "manim");
 export const MANIM_README = path.join(MANIM_DIR, "README.md");
 export const MANIM_EXAMPLE = path.join(MANIM_DIR, "example_scene.py");
+/** What Blender scenes build on, and the program that runs them. */
+export const BLENDER_DIR = path.join(PYTHON_DIR, "blender");
+export const BLENDER_README = path.join(BLENDER_DIR, "README.md");
+export const BLENDER_EXAMPLE = path.join(BLENDER_DIR, "example_scene.py");

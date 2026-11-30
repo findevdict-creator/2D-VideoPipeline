@@ -56,6 +56,7 @@ export const RUN_KIND: Record<string, string> = {
 export const TYPE_NAME: Record<string, string> = {
   "remotion-2d": "2D animation",
   r3f: "3D",
+  blender: "3D (Blender)",
   manim: "Manim",
   illustration: "Image",
   footage: "Video clip",

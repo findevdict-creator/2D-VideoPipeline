@@ -1,4 +1,4 @@
-import type { SceneSpec } from "../model/scene.js";
+import { is3d, type SceneSpec } from "../model/scene.js";
 import type { Studio } from "../studio.js";
 import { findAsset } from "../store/assets.js";
 
@@ -25,7 +25,7 @@ export function checkSpecAssets(studio: Studio, projectId: string, spec: SceneSp
   });
   spec.assets.forEach((assetId, i) => {
     const asset = need(assetId, ["model", "image"], `assets.${i}`);
-    if (asset?.kind === "model" && spec.type !== "r3f") problems.push(`assets.${i}: "${asset.label}" is a 3D model, which only a scene of type r3f can show`);
+    if (asset?.kind === "model" && !is3d(spec.type)) problems.push(`assets.${i}: "${asset.label}" is a 3D model, which only a 3D scene (type r3f or blender) can show`);
     if (spec.type === "manim") problems.push(`assets.${i}: a Manim scene draws everything itself and cannot load project files. Remove "assets", or use another scene type for this file`);
   });
 

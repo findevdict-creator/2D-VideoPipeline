@@ -52,7 +52,7 @@ export interface SceneVersion {
 
 export const hashText = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 16);
 
-export const sourceFileName = (type: SceneType) => (type === "manim" ? "scene.py" : CODE_SCENE_TYPES.includes(type) ? "scene.tsx" : null);
+export const sourceFileName = (type: SceneType) => (type === "manim" || type === "blender" ? "scene.py" : CODE_SCENE_TYPES.includes(type) ? "scene.tsx" : null);
 
 // ---------- Scenes ----------
 

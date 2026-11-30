@@ -10,7 +10,8 @@ import type { QualitySettings, RenderContext } from "../renderers/types.js";
 import type { Studio } from "../studio.js";
 import { getClip, saveClip, type Clip, type ClipQuality } from "../store/clips.js";
 import { fromRow } from "../store/mapping.js";
-import { getProject, projectPaths } from "../store/projects.js";
+import { getProject, projectPaths, type Project } from "../store/projects.js";
+import { sceneSettings, settingsFor } from "../store/settingsLayers.js";
 import { currentVersion, getScene, getVersion, hashText, setSceneStatus, setSpecUses, updateVersion, versionPaths, type SceneVersion, type Still } from "../store/scenes.js";
 import { listShared, type SharedAsset } from "../store/shared.js";
 import { ensureVoice } from "../voice.js";
@@ -19,9 +20,10 @@ import { checkSpecAssets } from "./validate.js";
 type Log = (message: string) => void;
 const quiet: Log = () => {};
 
-export function qualitySettings(studio: Studio, quality: ClipQuality): QualitySettings {
-  const rc = studio.config.render;
-  return quality === "final" ? { quality, scale: 1, crf: rc.crf } : { quality, scale: rc.previewScale, crf: rc.previewCrf };
+/** How a clip is rendered at a quality. With a video, its own settings; without, the studio's. */
+export function qualitySettings(studio: Studio, quality: ClipQuality, project?: Pick<Project, "settings">): QualitySettings {
+  const q = (project?.settings ?? settingsFor(studio)).quality;
+  return quality === "final" ? { quality, scale: 1, crf: q.crf } : { quality, scale: q.previewScale, crf: q.previewCrf };
 }
 
 /**
@@ -55,6 +57,7 @@ export async function sceneContext(studio: Studio, sceneId: string, log: Log = q
     version,
     track,
     data,
+    settings: sceneSettings(studio, sceneId),
     sourceFile: paths.source,
     workDir: path.join(projectPaths(studio, project).work, sceneId),
     log,
@@ -117,12 +120,12 @@ export async function renderSceneStills(studio: Studio, sceneId: string, opts: {
     if (!cue) throw new Error(`There is no cue with the id "${id}" in this scene.`);
     frames.push(Math.min(last, cue.startFrame + Math.round(ctx.project.fps * 0.7)));
   }
-  if (!frames.length) frames = framesToCheck(sceneData, ctx.project.fps, studio.config.animator.stillsPerScene);
+  if (!frames.length) frames = framesToCheck(sceneData, ctx.project.fps, ctx.project.settings.quality.stillsPerScene);
   frames = [...new Set(frames)].sort((a, b) => a - b);
 
   const paths = versionPaths(studio, ctx.project, ctx.version);
   const data = { ...ctx.data, assetBase: await studio.assetBase(ctx.project.slug) };
-  const files = await rendererFor(ctx.version.spec.type).stills({ ...ctx, data }, frames, paths.stills, studio.config.render.stillScale);
+  const files = await rendererFor(ctx.version.spec.type).stills({ ...ctx, data }, frames, paths.stills, ctx.project.settings.quality.stillScale);
   const p = projectPaths(studio, ctx.project);
   const stills = files.map((file, i) => ({ file: p.rel(file), frame: frames[i]! }));
   updateVersion(studio, ctx.version.id, { stills });
@@ -158,7 +161,7 @@ export async function renderSceneClip(
   versionId?: string,
 ): Promise<RenderedClip> {
   const ctx = await sceneContext(studio, sceneId, log, versionId);
-  const q = qualitySettings(studio, quality);
+  const q = qualitySettings(studio, quality, ctx.project);
   const key = await clipCacheKey(ctx, q);
   const p = projectPaths(studio, ctx.project);
   const output = versionPaths(studio, ctx.project, ctx.version).clip(quality);

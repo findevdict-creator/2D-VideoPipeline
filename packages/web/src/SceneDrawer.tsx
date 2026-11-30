@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, type Keyframes, type SceneDetail, type Snapshot } from "./api";
+import { api, settingsApi, type Keyframes, type SceneDetail, type Snapshot } from "./api";
+import { SettingsForm } from "./Settings";
 import { RunLog } from "./RunLog";
 import { VersionCompare } from "./VersionCompare";
 import { ago, Chip, closedMidRun, duration, NotesBox, RUN_STATUS, SCENE_STATUS, TYPE_NAME, useAction } from "./ui";
@@ -98,10 +99,16 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
                 {closedMidRun(run) ? "Continue building" : "Build it again"}
               </button>
             )}
-            {(scene.status === "stale" || scene.status === "rendered") && (
-              <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.renderScene(scene.id))}>
-                Render it again
+            {scene.engineSwitch && scene.status !== "in_production" ? (
+              <button className="btn btn-primary" disabled={busy} onClick={() => act(() => settingsApi.switchEngine(scene.id), `Claude is building this scene again for ${scene.engineSwitch}`)}>
+                Build it again for {scene.engineSwitch}
               </button>
+            ) : (
+              (scene.status === "stale" || scene.status === "rendered") && (
+                <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.renderScene(scene.id))}>
+                  Render it again
+                </button>
+              )
             )}
             {(scene.status === "stale" || scene.status === "failed") && scene.current?.hasClip && !asking && (
               <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
@@ -298,6 +305,12 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
             <RunLog runId={run.id} live={run.status === "queued" || run.status === "running"} />
           </>
         )}
+
+        <details>
+          <summary>Settings for this scene{scene.engine ? ` · drawn with ${scene.engine}` : ""}</summary>
+          <p className="muted small">A scene can have its own 3D engine, Blender quality, voice, captions and entrance. Whatever is not set here follows the video.</p>
+          <SettingsForm level="scene" id={scene.id} open={scene.engine ? ["3D scenes"] : []} onChanged={load} />
+        </details>
 
         {scene.code && (
           <details>

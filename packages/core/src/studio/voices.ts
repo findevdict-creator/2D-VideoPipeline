@@ -96,7 +96,7 @@ export async function previewVoice(studio: Studio, projectId: string, choice: { 
   const line = choice.text?.trim().replace(/\s+/g, " ");
   if (line && line.length > SAMPLE_MAX) throw new Error(`The test line is ${line.length} characters long. Keep it under ${SAMPLE_MAX}.`);
   const v = studio.config.voice;
-  const speed = Math.round(v.speed * v.paceSpeed[pace] * 1000) / 1000;
+  const speed = Math.round(project.settings.voice.speed * v.paceSpeed[pace] * 1000) / 1000;
   // A clone's sample is tied to its clip, the voice it starts from and the line, so changing any of them records a new one.
   const mark = [narrator.clone ? `${narrator.clone.voice.clipHash}${narrator.kokoroVoice}` : "", line ?? ""].join("|");
   const suffix = mark === "|" ? "" : `-${createHash("sha1").update(mark).digest("hex").slice(0, 10)}`;

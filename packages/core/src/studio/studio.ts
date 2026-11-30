@@ -4,6 +4,7 @@ import { loadConfig, type PipelineConfig } from "../config.js";
 import { Db } from "./db/connection.js";
 import { FileServer } from "./media/fileServer.js";
 import { nowIso } from "./ids.js";
+import { migrateVideoSettings } from "./store/settingsLayers.js";
 
 export interface StudioEvent {
   id: number;
@@ -29,6 +30,7 @@ export class Studio {
   ) {
     this.workspaceDir = resolveWorkspace(workspaceDir ?? config.studio.workspace, config.rootDir);
     this.db = new Db(path.join(this.workspaceDir, "studio.db"));
+    migrateVideoSettings(this);
   }
 
   static open(overrides: Parameters<typeof loadConfig>[0] = {}, workspaceDir?: string): Studio {

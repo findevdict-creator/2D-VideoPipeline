@@ -15,6 +15,9 @@ import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
+import { is3d } from "@studio/core/studio/model/scene";
+import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
+import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, projectPaths, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
 import { getScene, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
@@ -142,6 +145,9 @@ export async function sceneDetail(studio: Studio, sceneId: string) {
     reviews: listReviews(studio, "scene", scene.id).reverse(),
     runs: listRuns(studio, project.id, { targetId: scene.id, limit: 20 }),
     references: await sceneReferences(studio, project, scene.id),
+    /** For a 3D scene written for the other family of engine than its settings now ask for: the engine to build it again for. */
+    engineSwitch: engineSwitch(studio, scene) ? ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine] : null,
+    engine: is3d(scene.type) ? ENGINE_LABELS[scene.type === "r3f" ? "three" : sceneSettings(studio, scene.id).three.engine === "blender-eevee" ? "blender-eevee" : "blender-cycles"] : null,
   };
 }
 
@@ -287,9 +293,10 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     },
     /** What the look editor offers: ready-made colour schemes, fonts, and what each colour is for. */
     colours: { schemes: PALETTES, fonts: FONTS, use: PALETTE_USE, warnings: paletteWarnings(project.settings.theme.palette) },
-    sceneTypes: availableSceneTypes(studio).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
+    // 3D is one choice: which of its two types is offered follows the video's 3D engine.
+    sceneTypes: availableSceneTypes(studio).filter((t) => !is3d(t) || t === threeTypeFor(studio, project.settings.three.engine)).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
     /** Scene types this machine cannot build until something is installed. */
-    missingSceneTypes: unavailableSceneTypes(studio).map((t) => ({ ...t, about: SCENE_TYPE_GUIDE[t.type] })),
+    missingSceneTypes: unavailableSceneTypes(studio).filter((t) => t.type !== "blender" || project.settings.three.engine !== "three").map((t) => ({ ...t, about: SCENE_TYPE_GUIDE[t.type] })),
     documents: { outline: latest("outline"), bible: latest("bible") },
     chapters: listChapters(studio, project.id).map((c) => {
       // The newest video made of this chapter alone, and whether its scenes have changed since.

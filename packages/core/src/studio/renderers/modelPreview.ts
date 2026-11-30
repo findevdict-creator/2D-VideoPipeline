@@ -74,7 +74,7 @@ registerRoot(makeModelPreviewRoot());
         kind: "code",
         assets: {
           model: {
-            src: asset.path,
+            src: typeof asset.meta.glb === "string" ? asset.meta.glb : asset.path,
             kind: "model",
             label: asset.label,
             width: null,

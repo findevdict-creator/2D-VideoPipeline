@@ -149,7 +149,7 @@ test("a model is read when it is added: parts, animations and size, with warning
   // A model belongs in a 3D scene, and a scene must list what it loads.
   const refused = await callTool(ctx, "scene_save_spec", { spec: { ...SAMPLE_SPEC, title: "Flat", assets: [camera.id, "as_missing"] } });
   assert.equal((refused.output as any).saved, false);
-  assert.match(JSON.stringify(refused.output), /3D model, which only a scene of type r3f can show/);
+  assert.match(JSON.stringify(refused.output), /3D model, which only a 3D scene \(type r3f or blender\) can show/);
   assert.match(JSON.stringify(refused.output), /no asset with the id \\"as_missing\\"/);
   studio.close();
 });
