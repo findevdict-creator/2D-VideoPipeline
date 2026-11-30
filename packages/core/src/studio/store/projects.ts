@@ -19,6 +19,14 @@ export interface Project {
   targetDurationSec: number;
   stage: ProjectStage;
   settings: ProjectSettings;
+  /** The project this video is grouped under, if any. "Project" there is the person's word: see store/groups.ts. */
+  groupId: string | null;
+  /** "library" for the hidden row that holds a group's shared assets. */
+  kind: "video" | "library";
+  /** For a Short planned from another video: that video's id. */
+  shortOf: string | null;
+  /** For a Short: the angle it was planned around. */
+  shortIdea: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,8 +55,16 @@ export function projectPaths(studio: Studio, project: Pick<Project, "slug">) {
   };
 }
 
-export function createProject(studio: Studio, input: NewProject): Project {
+export interface NewProjectExtras {
+  kind?: Project["kind"];
+  shortOf?: string;
+  shortIdea?: string;
+}
+
+export function createProject(studio: Studio, input: NewProject, extras: NewProjectExtras = {}): Project {
   const data = NewProjectSchema.parse(input);
+  const group = data.groupId ? studio.db.get<{ id: string }>("SELECT id FROM project_groups WHERE id = ? OR slug = ?", [data.groupId, data.groupId]) : undefined;
+  if (data.groupId && !group) throw new Error(`No project called "${data.groupId}"`);
   const title = data.title ?? titleFrom(data.description);
   const base = slugify(title, 6);
   let slug = base;
@@ -65,9 +81,25 @@ export function createProject(studio: Studio, input: NewProject): Project {
   const id = newId("prj");
   const stamp = nowIso();
   studio.db.run(
-    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, created_at, updated_at)
-     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :stamp, :stamp)`,
-    { id, slug, title, description: data.description.trim(), aspect: data.aspect, width, height, fps, target: data.targetDurationSec, settings: JSON.stringify(settings), stamp },
+    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, created_at, updated_at)
+     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :stamp, :stamp)`,
+    {
+      id,
+      slug,
+      title,
+      description: data.description.trim(),
+      aspect: data.aspect,
+      width,
+      height,
+      fps,
+      target: data.targetDurationSec,
+      settings: JSON.stringify(settings),
+      group: group?.id ?? null,
+      kind: extras.kind ?? "video",
+      shortOf: extras.shortOf ?? null,
+      shortIdea: extras.shortIdea ?? "",
+      stamp,
+    },
   );
   const project = getProject(studio, id);
   const p = projectPaths(studio, project);
@@ -82,8 +114,9 @@ export function getProject(studio: Studio, idOrSlug: string): Project {
   return withDefaults(fromRow<Project>(row)!);
 }
 
+/** The videos, newest first. The hidden rows that hold shared assets are not videos and are left out. */
 export function listProjects(studio: Studio): Project[] {
-  return fromRows<Project>(studio.db.all("SELECT * FROM projects ORDER BY created_at DESC")).map(withDefaults);
+  return fromRows<Project>(studio.db.all("SELECT * FROM projects WHERE kind = 'video' ORDER BY created_at DESC, rowid DESC")).map(withDefaults);
 }
 
 export function updateProject(

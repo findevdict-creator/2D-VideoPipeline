@@ -27,6 +27,8 @@ import { modelThumbnail } from "@studio/core/studio/renderers/modelPreview";
 import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/renderers/registry";
 import { SCENE_TYPE_GUIDE } from "@studio/core/studio/tools/index";
 import type { Orchestrator } from "@studio/core/studio/workflow";
+import { assetSources, getGroup, groupLibrary, groupVideos, listGroups, type Group } from "@studio/core/studio/store/groups";
+import { SHORT_MAX_SEC, SHORT_MIN_SEC, SHORTS_MAX_COUNT, shortsOf } from "@studio/core/studio/shorts";
 
 /** Turns a path inside a project folder into the URL the GUI loads it from. The time stamp defeats stale caches. */
 export function fileUrl(studio: Studio, project: Project, relative: string | null | undefined): string | null {
@@ -155,21 +157,75 @@ export function sceneComparison(studio: Studio, sceneId: string, a: number, b: n
   };
 }
 
+/** A video as a list shows it. */
+function videoSummary(studio: Studio, p: Project) {
+  const scenes = listScenes(studio, p.id);
+  return {
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    description: p.description,
+    stage: p.stage,
+    aspect: p.aspect,
+    targetDurationSec: p.targetDurationSec,
+    updatedAt: p.updatedAt,
+    groupId: p.groupId,
+    /** For a Short: the video it was planned from, and the angle it takes. */
+    shortOf: p.shortOf,
+    shortIdea: p.shortIdea,
+    scenes: scenes.length,
+    approved: scenes.filter((s) => s.status === "approved").length,
+    /** Scenes rendered and waiting for the person. */
+    toReview: scenes.filter((s) => s.status === "needs_review").length,
+    /** False while nothing has been written or asked for yet: the video waits for its files and a first start. */
+    started: p.stage !== "outline" || listDocuments(studio, p.id).length > 0 || listRuns(studio, p.id, { limit: 1 }).length > 0,
+  };
+}
+
 export function projectList(studio: Studio) {
-  return listProjects(studio).map((p) => {
-    const scenes = listScenes(studio, p.id);
-    return {
-      id: p.id,
-      slug: p.slug,
-      title: p.title,
-      description: p.description,
-      stage: p.stage,
-      targetDurationSec: p.targetDurationSec,
-      updatedAt: p.updatedAt,
-      scenes: scenes.length,
-      approved: scenes.filter((s) => s.status === "approved").length,
-    };
-  });
+  return listProjects(studio).map((p) => videoSummary(studio, p));
+}
+
+function groupSummary(studio: Studio, group: Group) {
+  const videos = groupVideos(studio, group.id);
+  const library = studio.db.get<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'library'", [group.id]);
+  return {
+    ...group,
+    videos: videos.length,
+    shorts: videos.filter((v) => v.shortOf).length,
+    sharedAssets: library ? listAssets(studio, library.id).length : 0,
+    updatedAt: [group.updatedAt, ...videos.map((v) => v.updatedAt)].sort().at(-1)!,
+  };
+}
+
+/** The projects, each with how much is in it. */
+export function groupList(studio: Studio) {
+  return listGroups(studio).map((g) => groupSummary(studio, g));
+}
+
+/** One project: its videos, and where its shared assets are kept. */
+export function groupSnapshot(studio: Studio, idOrSlug: string) {
+  const group = getGroup(studio, idOrSlug);
+  return {
+    group: groupSummary(studio, group),
+    /** The slug its shared assets are added under, with the same requests as a video's own files. */
+    librarySlug: groupLibrary(studio, group.id).slug,
+    videos: groupVideos(studio, group.id).map((v) => videoSummary(studio, v)),
+    runner: studio.config.runner,
+    shortLimits: { maxCount: SHORTS_MAX_COUNT, minSec: SHORT_MIN_SEC, maxSec: SHORT_MAX_SEC },
+  };
+}
+
+/** Where a video can take files from, each with the files it does not hold yet. */
+export function sourceList(studio: Studio, idOrSlug: string) {
+  return assetSources(studio, getProject(studio, idOrSlug).id).map((s) => ({
+    slug: s.project.slug,
+    name: s.name,
+    group: s.group,
+    shared: s.project.kind === "library",
+    near: s.near,
+    assets: s.assets.map((a) => ({ id: a.id, label: a.label, kind: a.kind, url: a.kind === "image" ? fileUrl(studio, s.project, a.path) : null })),
+  }));
 }
 
 /** One project, whole: what the GUI redraws from whenever something changes. */
@@ -184,8 +240,25 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
   };
   const scenes = listScenes(studio, project.id);
   const renders = listRenders(studio, project.id);
+  const shared = new Set(
+    studio.db
+      .all<{ asset_id: string | null }>("SELECT c.asset_id FROM asset_copies c JOIN assets a ON a.id = c.source_asset_id JOIN projects p ON p.id = a.project_id WHERE c.project_id = ? AND p.kind = 'library'", [project.id])
+      .map((r) => r.asset_id),
+  );
+  const group = project.groupId ? getGroup(studio, project.groupId) : null;
+  const shortOf = project.shortOf ? listProjects(studio).find((p) => p.id === project.shortOf) : undefined;
   return {
     project,
+    /** The project this video is grouped under, and the projects it could be moved to. */
+    group: group ? { id: group.id, slug: group.slug, name: group.name } : null,
+    groups: listGroups(studio).map((g) => ({ id: g.id, slug: g.slug, name: g.name })),
+    /** For a Short: the video it was planned from. */
+    shortOf: shortOf ? { slug: shortOf.slug, title: shortOf.title } : null,
+    /** The Shorts planned from this video. */
+    shorts: shortsOf(studio, project.id).map((p) => videoSummary(studio, p)),
+    shortLimits: { maxCount: SHORTS_MAX_COUNT, minSec: SHORT_MIN_SEC, maxSec: SHORT_MAX_SEC },
+    /** False while nothing has been written or asked for yet. */
+    started: videoSummary(studio, project).started,
     stage: orchestrator.stageStatus(project.id),
     /** Set while work is on hold for Claude's usage limit. */
     usage: orchestrator.usagePause(),
@@ -240,6 +313,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
         previewUrl: thumb ? fileUrl(studio, project, projectPaths(studio, project).rel(thumb)) : null,
         model: (a.meta.model as ModelInfo | undefined) ?? null,
         reference: refs.get(a.id) ?? null,
+        /** True for a copy of one of the project's shared assets. */
+        fromShared: shared.has(a.id),
         /** For a report or other document: how long it is and whether its text can be read. */
         document: documentInfo(a) ?? null,
         /** For a document: whether the video is about it ("source") or should be like it ("model"). */

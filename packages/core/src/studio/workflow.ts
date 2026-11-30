@@ -643,6 +643,18 @@ export class Orchestrator {
   }
 
   /**
+   * Approve every scene of a chapter that is rendered and waiting for review, in one go.
+   * Scenes still being built, failed or out of date are left for the person to look at.
+   */
+  approveChapterScenes(chapterId: string): Scene[] {
+    const { studio } = this;
+    const chapter = getChapter(studio, chapterId);
+    const waiting = listScenes(studio, chapter.projectId, chapterId).filter((s) => s.status === "needs_review" || s.status === "rendered");
+    if (!waiting.length) throw new Error("No scene of this chapter is waiting for your review.");
+    return waiting.map((s) => approveScene(studio, s.id, "Approved with the rest of the chapter."));
+  }
+
+  /**
    * Render a scene's clip and the review copy with narration, and put the scene up for
    * review. Also what brings a stale scene up to date after a shared component changed.
    */

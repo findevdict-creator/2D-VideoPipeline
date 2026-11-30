@@ -43,6 +43,30 @@ A project moves through six stages. Claude does the work of a stage, then the st
 
 Shared parts come before any scene on purpose. A camera, a character or a recurring diagram is drawn once, so ten scenes built at the same time all show the same camera. The scene lists name the parts where they belong, and both 2D and 3D scenes are told to draw with them. Which parts a scene uses is read from the imports in its code, not from what the scene says about itself. If a scene's plan names a shared part and its code does not import it, the scene's review says so under **Worth knowing**: the scene may have drawn its own version.
 
+### Projects, and the assets they share
+
+A **project** holds the videos that belong together, such as a channel or a series. The first page lists your projects and the videos that are in none; a video's own page has a **Project** box at the top that moves it into one or takes it out.
+
+Each project has **Shared assets**: files that every video in it can use. Add a logo, a character sheet, a style reference or a report there once, with the same notes and reference marks a video's own files take. Every video in the project is given a copy, straight away and when a new video is created, so a video's folder stays complete in itself. A video can remove its copy and it stays removed, and what you write about a shared file is written in every video that holds one.
+
+A file can also be taken from anywhere else: **Assets → Add from another video or project** lists what other videos and other projects' shared assets hold, and copies what you choose.
+
+### Files first, then the outline
+
+"Start with the outline" has Claude plan straight away. **Add files first** creates the video, opens its Assets tab and waits: add the documents, images, clips and links the video should rest on, then press "Start the outline". A video made in a project already holds the project's shared assets at that point.
+
+### Shorts from the same description
+
+Tick **Also make Shorts from this description** when you create a video, and choose how many (1 to 10) and how long each is (15 to 180 seconds). Claude plans each Short around a different angle of the description, such as one fact, one mistake or one question, so no two tell the same thing. Each becomes a 9:16 video of its own next to the long one, with the same voice and files, and goes through the same six stages. Shorts can also be planned later, from **Plan → Shorts** on the video's page, where the outline is used as well. They start with the video, or wait with it when you chose "Add files first".
+
+### Finding your way in a video
+
+The tabs follow the order of the work: **Plan**, **Assets**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
+
+- **Plan** is shown a part at a time: Outline, Bible, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
+- **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. Scenes still being built, failed or out of date are left for you to look at.
+- **Script checks** holds the two readings of the script. Each shows its verdict in a line and its findings on a click.
+
 ### Long videos, chapter by chapter
 
 A video can be any length from 10 seconds to an hour. When you start one, pick a length from the list, or choose "Another length…" and type the minutes and seconds, for example 7 minutes. If you are not sure, press **Let Claude recommend a length**: Claude reads your description, fills in a length and says why in a sentence or two. It only fills the field. You can change it before you press "Start with the outline", and nothing is created until you do.
@@ -105,6 +129,8 @@ A Manim scene may import only `manim`, `numpy`, `math` and the studio's helper, 
 ### Your own files, and references
 
 Under **Assets**, drop in images, video clips, sounds and 3D models. Claude can see them and use them in `illustration`, `footage` and `r3f` scenes, so a scene that is hard to draw in code can use a clip you made elsewhere, including an AI-generated one.
+
+Your images and clips are shown as they are. Claude is told to put no credit, source line, watermark or "AI-generated" tag on them and not to filter or recolour them, and the studio refuses a scene whose overlay does so. Labels and arrows are for explaining what the picture shows. If you do want a credit on a scene, say so in a review note on that scene.
 
 Any image or clip can also be marked as a **reference** for style, layout or motion, with a note on what to take from it. A reference is a direction, not a target: Claude looks at it and follows the note, and does not try to reproduce it.
 
@@ -320,7 +346,7 @@ npm run studio -- youtube <project> --notes "Aim it at high-school students"
 
 The studio plans and writes every video to `packages/lib/guides/retention.md`, its guide for a video people click and keep watching. The outline starts with a **Promise** section (the viewer, the question, a working title, a thumbnail idea and the opening line), the chapters are ordered as a chain of questions, the first sentence delivers on the title, and the video ends on its answer with no recap. The title and the thumbnail are made from the same promise and each is shown the other, so neither repeats the other's words.
 
-"Will people keep watching?" on the **Video** tab has Claude read the script against that guide and say what would make a viewer leave: the place, the problem and the change to make. It changes nothing; send a finding as a review note on the chapter or scene it names. Run it when the scene lists are written and before the scenes are built. "Add analytics numbers" takes what YouTube Studio shows for this or an earlier video, and the check starts from those. It also names the chapter that would work best as a Short and the line to open it on, which a 9:16 export repeats in its notes.
+"Will people keep watching?" on the **Script checks** tab has Claude read the script against that guide and say what would make a viewer leave: the place, the problem and the change to make. It changes nothing; send a finding as a review note on the chapter or scene it names. Run it when the scene lists are written and before the scenes are built. "Add analytics numbers" takes what YouTube Studio shows for this or an earlier video, and the check starts from those. It also names the chapter that would work best as a Short and the line to open it on, which a 9:16 export repeats in its notes.
 
 ```bash
 npm run studio -- retention <project>
@@ -329,7 +355,7 @@ npm run studio -- retention <project> --notes "38% still watching at 0:30, a dro
 
 ### Is the answer good?
 
-A hook gets a viewer past the first seconds; the answer decides whether they stay and are glad they did. "Check the answer" on the **Scenes** and **Video** tabs has Claude read the whole script and report five things. It runs only when you ask, never by itself, and is best run once every chapter has its scene list:
+A hook gets a viewer past the first seconds; the answer decides whether they stay and are glad they did. "Check the answer" on the **Script checks** tab has Claude read the whole script and report five things. It runs only when you ask, never by itself, and is best run once every chapter has its scene list:
 
 - **Payoff**: the promise the title makes and the answer the script gives, a sentence each, rated kept, partly kept or not kept.
 - **The reveal**: the one moment a viewer could not have guessed, and the scene it is in.
@@ -464,7 +490,7 @@ Projects live in a **workspace** folder outside the repository: `~/VideoStudio` 
 <workspace>/
   studio.db                      SQLite: projects, chapters, scenes and their versions, assets, runs, reviews, clips, renders, exports
   voices/<name>/                 your cloned voices: reference.wav, the recording, and voice.json
-  projects/<project>/
+  projects/<video>/               one folder per video. A project's shared assets have a folder of the same kind
     assets/                      your images, clips and sounds, stored once by content
     shared/components/           the current shared parts and characters, imported by scenes as "@shared/<Name>"
     shared/versions/, previews/  every saved version of each shared part, and its preview picture

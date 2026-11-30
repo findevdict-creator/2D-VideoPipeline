@@ -12,7 +12,7 @@ import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from ".
 import { availableSceneTypes } from "../renderers/registry.js";
 import { renderSharedPreview, typecheckScene } from "../renderers/remotion.js";
 import { checkScene, renderSceneStills } from "../scenes/render.js";
-import { checkSpecAssets } from "../scenes/validate.js";
+import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
 import { SOUND_GUIDE } from "../sound/builtin.js";
 import type { ModelInfo } from "../assets/gltf.js";
 import { listAssets, listProjectReferences, listSceneReferences, type Asset } from "../store/assets.js";
@@ -286,7 +286,9 @@ const tools: ToolDef<any>[] = [
           durationSec: a.durationSec,
           note: a.sourceNote,
           ...(documentInfo(a) ? { document: documentInfo(a) } : {}),
+          // What a generated picture was asked to show helps to choose it. It is never something to put on screen.
           ...(generatedInfo(a) ? { generated: { prompt: generatedInfo(a)!.prompt, by: generatedInfo(a)!.by } } : {}),
+          ...(a.kind === "image" || a.kind === "video" ? { showAsItIs: "Show this file as it is: no credit, source line, watermark or \"AI-generated\" tag on it, and no filter or recolouring." } : {}),
           reference: refs.get(a.id) ? { role: refs.get(a.id)!.role, note: refs.get(a.id)!.note } : null,
           ...(a.meta.model ? { model: modelSummary(a.meta.model as ModelInfo) } : {}),
         })),
@@ -699,7 +701,7 @@ const tools: ToolDef<any>[] = [
       const scene = sceneOf(ctx, undefined, true);
       const approved = sceneNarration(studio, scene);
       const result = saveSpec(studio, scene.id, spec, run.agent, (s) => {
-        const problems = checkSpecAssets(studio, ctx.projectId, s);
+        const problems = [...checkSpecAssets(studio, ctx.projectId, s), ...checkNoCredits(s, run.payload.notes ?? "")];
         if (s.type !== scene.type) problems.push(`type: this scene is planned as "${scene.type}". You may not change its type.`);
         if (run.task !== "revise" && s.narration.trim() !== approved.trim()) {
           problems.push("narration: the person approved this scene's narration. Use it word for word; do not rewrite it.");

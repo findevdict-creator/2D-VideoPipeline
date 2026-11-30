@@ -32,7 +32,10 @@ import { closeSharedRequest } from "@studio/core/studio/store/shared";
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { FITS, type Fit, exportFormat, MAX_ZOOM } from "@studio/core/studio/export";
 import { recommendLength } from "@studio/core/studio/length";
-import { assetKeyframes, projectList, projectSnapshot, sceneComparison, sceneDetail } from "./snapshot.js";
+import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
+import { checkShortsRequest, createShorts } from "@studio/core/studio/shorts";
+import type { Asset } from "@studio/core/studio/store/assets";
+import { assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
 const WEB_DIR = path.join(REPO_ROOT, "packages", "web");
 const MAX_JSON = 2 * 1024 * 1024;
@@ -72,15 +75,90 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   const background = (work: Promise<unknown>) => void work.catch(() => undefined);
   const notes = (body: any) => (typeof body?.notes === "string" ? body.notes.trim() : "");
 
-  // ---------- Projects ----------
-  route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, projects: projectList(studio) }));
-  route("POST", "/api/projects", ({ body }) => {
+  /**
+   * What follows an asset arriving in a video, however it got there: a model's pictures and a
+   * document's text are made ready in the background.
+   */
+  const prepare = (asset: Asset) => {
+    // A model's pictures take a browser to draw. The stand-in runner goes without unless a browser is set.
+    if (asset.kind === "model" && (studio.config.runner !== "mock" || studio.config.render.browserExecutable)) {
+      background(
+        o.lanes
+          .run("renders", () => assetPreview(studio, asset.id))
+          .then(() => studio.emit("asset.changed", { projectId: asset.projectId, targetId: asset.id })),
+      );
+    }
+    if (asset.kind === "document") {
+      background(
+        o.lanes
+          .run("light", () => prepareDocument(studio, asset))
+          .then(() => studio.emit("asset.changed", { projectId: asset.projectId, targetId: asset.id })),
+      );
+    }
+  };
+  /** After something was added to a project's shared assets: every video of the project gets its copy. */
+  const share = async (projectId: string) => {
+    for (const copy of await shareWithGroup(studio, projectId)) prepare(copy);
+  };
+  const refuse = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  };
+
+  // ---------- Projects, which group videos ----------
+  route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, groups: groupList(studio), projects: projectList(studio) }));
+  route("POST", "/api/groups", ({ body }) => refuse(() => ({ slug: createGroup(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined }).slug })));
+  route("GET", "/api/groups/:group", ({ params }) => groupSnapshot(studio, params.group!));
+  route("PATCH", "/api/groups/:group", ({ params, body }) =>
+    refuse(() => ({ slug: updateGroup(studio, params.group!, { name: typeof body?.name === "string" ? body.name : undefined, description: typeof body?.description === "string" ? body.description : undefined }).slug })),
+  );
+  route("DELETE", "/api/groups/:group", ({ params }) => {
+    deleteGroup(studio, params.group!);
+    return { ok: true };
+  });
+  route("POST", "/api/projects/:project/move", ({ params, body }) =>
+    refuse(async () => {
+      const group = body?.group ? getGroup(studio, String(body.group)) : null;
+      for (const copy of await moveVideo(studio, getProject(studio, params.project!).id, group?.id ?? null)) prepare(copy);
+      return { group: group?.slug ?? null };
+    }),
+  );
+
+  // ---------- Videos ----------
+  route("POST", "/api/projects", async ({ body }) => {
     const parsed = NewProjectSchema.safeParse(body);
     if (!parsed.success) throw new Refused(parsed.error.issues.map((i) => i.message).join(". "));
-    const project = createProject(studio, parsed.data);
-    o.startStage(project.id);
-    return { slug: project.slug };
+    // Shorts asked for with the video are checked first, so a mistake there does not leave a video behind.
+    const shorts = body?.shorts ? await refuse(() => checkShortsRequest(body.shorts)) : undefined;
+    const project = await refuse(() => createProject(studio, parsed.data));
+    for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);
+    // "start: false" leaves the outline unwritten, so files and links can be added first.
+    const start = body?.start !== false;
+    if (start) o.startStage(project.id);
+    let made: string[] = [];
+    let shortsError: string | undefined;
+    if (shorts) {
+      try {
+        made = await makeShorts(project.id, shorts, start);
+      } catch (err) {
+        // The video itself exists and is under way. The Shorts can be asked for again from its page.
+        shortsError = (err as Error).message;
+      }
+    }
+    return { slug: project.slug, shorts: made, ...(shortsError ? { shortsError } : {}) };
   });
+  /** Plan Shorts from a video and make each as a video of its own. With `start`, their outlines are written straight away. */
+  const makeShorts = async (projectId: string, request: { count: number; lengthSec: number }, start: boolean) => {
+    const shorts = await createShorts(studio, projectId, request);
+    for (const short of shorts) if (start) o.startStage(short.id);
+    return shorts.map((s) => s.slug);
+  };
+  route("POST", "/api/projects/:project/shorts", ({ params, body }) =>
+    refuse(async () => ({ shorts: await makeShorts(getProject(studio, params.project!).id, checkShortsRequest(body ?? {}), body?.start !== false) })),
+  );
   // Asked before a project exists: Claude suggests a length, and the person accepts or changes it in the form.
   route("POST", "/api/recommend-length", async ({ body }) => {
     try {
@@ -260,6 +338,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const chapter = o.approveChapter(params.chapter!);
     return { status: chapter.status, stage: getProject(studio, chapter.projectId).stage };
   });
+  // Every rendered scene of the chapter that waits for review, approved in one go.
+  route("POST", "/api/chapters/:chapter/approve-scenes", ({ params }) => refuse(() => ({ approved: o.approveChapterScenes(getChapter(studio, params.chapter!).id).length })));
   route("POST", "/api/chapters/:chapter/build", ({ params }) => {
     o.buildChapter(params.chapter!);
     return { started: true };
@@ -335,21 +415,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
         req.pipe(out);
       });
       const asset = await importAsset(studio, project.id, tmp, { originalName: name });
-      // A model's pictures take a browser to draw, so they follow in the background. The stand-in runner goes without unless a browser is set.
-      if (asset.kind === "model" && (studio.config.runner !== "mock" || studio.config.render.browserExecutable)) {
-        background(
-          o.lanes
-            .run("renders", () => assetPreview(studio, asset.id))
-            .then(() => studio.emit("asset.changed", { projectId: project.id, targetId: asset.id })),
-        );
-      }
-      if (asset.kind === "document") {
-        background(
-          o.lanes
-            .run("light", () => prepareDocument(studio, asset))
-            .then(() => studio.emit("asset.changed", { projectId: project.id, targetId: asset.id })),
-        );
-      }
+      prepare(asset);
+      await share(project.id);
       return { id: asset.id, kind: asset.kind, warnings: (asset.meta.model as ModelInfo | undefined)?.warnings ?? [] };
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -360,6 +427,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const use = body?.use === "source" || body?.use === "model" ? body.use : undefined;
     try {
       const added = await addLink(studio, project.id, { url: String(body?.url ?? ""), use, note: typeof body?.note === "string" ? body.note : undefined });
+      await share(project.id);
       return { id: added.asset.id, label: added.asset.label, thumbnailId: added.thumbnail?.id ?? null, warnings: added.warnings };
     } catch (err) {
       throw new Refused((err as Error).message);
@@ -381,8 +449,24 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       setProjectReference(studio, asset.projectId, role === null ? { assetId: asset.id, role: null } : { assetId: asset.id, role, note: String(body.reference.note ?? "") });
       studio.emit("asset.changed", { projectId: asset.projectId, targetId: asset.id });
     }
+    // What is said about a shared asset is said in every video that holds a copy of it.
+    pushSharedDetails(studio, asset.id);
     return { ok: true };
   });
+  // Files this video can take from the project's shared assets, from other projects and from other videos.
+  route("GET", "/api/projects/:project/sources", ({ params }) => ({ sources: sourceList(studio, params.project!) }));
+  route("POST", "/api/projects/:project/assets/copy", ({ params, body }) =>
+    refuse(async () => {
+      const project = getProject(studio, params.project!);
+      const ids: string[] = Array.isArray(body?.assetIds) ? body.assetIds.map(String) : [];
+      if (!ids.length) throw new Error("Say which files: assetIds.");
+      const copies = [];
+      for (const id of ids) copies.push(await copyAsset(studio, getAsset(studio, id).id, project.id));
+      for (const copy of copies) prepare(copy);
+      await share(project.id);
+      return { added: copies.map((c) => c.id) };
+    }),
+  );
   // ---------- Generated images ----------
   route("POST", "/api/projects/:project/images", ({ params, body }) => {
     if (typeof body?.enabled !== "boolean") throw new Refused("Say whether generated images are allowed: enabled true or false.");
@@ -393,6 +477,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const project = getProject(studio, params.project!);
     try {
       const { asset } = await generateImage(studio, project.id, { prompt: String(body?.prompt ?? ""), label: typeof body?.label === "string" ? body.label : undefined, aspect: typeof body?.aspect === "string" ? body.aspect : undefined, by: "you" });
+      await share(project.id);
       return { id: asset.id };
     } catch (err) {
       throw new Refused((err as Error).message);
@@ -518,7 +603,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       const refused = err instanceof Refused;
       // Problems a person can fix, such as approving too early, are thrown as plain errors by the studio.
       const message = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ") : err instanceof Error ? err.message : String(err);
-      if (!res.headersSent) json(res, refused ? err.status : /^No (project|scene|chapter|run|asset)\b/.test(message) ? 404 : 400, { error: message });
+      if (!res.headersSent) json(res, refused ? err.status : /^No (project|video|scene|chapter|run|asset)\b/.test(message) ? 404 : 400, { error: message });
       else res.end();
     }
   });
