@@ -64,8 +64,12 @@ Tick **Also make Shorts from this description** when you create a video, and cho
 The tabs follow the order of the work: **Plan**, **Assets**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
 
 - **Plan** is shown a part at a time: Outline, Bible, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
-- **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. Scenes still being built, failed or out of date are left for you to look at.
-- **Script checks** holds the two readings of the script. Each shows its verdict in a line and its findings on a click.
+- **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. The same button above the chapters does it for the whole video. Scenes still being built, failed or out of date are left for you to look at.
+- **Script checks** holds the two readings of the script. Each shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click: a scene that is already built is built again and comes back for your review, and one that is only planned is changed through its chapter's scene list. A finding whose place cannot be matched to a scene or chapter has no button.
+
+### Putting a video away, or deleting it
+
+At the top of a video's page, **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the home page, where each can be restored. **Delete** removes the video for good, with its plan, scenes, renders, exports and files, and asks first. Shorts planned from a deleted video stay. Neither works while Claude or a render is busy with the video.
 
 ### Long videos, chapter by chapter
 
@@ -346,7 +350,7 @@ npm run studio -- youtube <project> --notes "Aim it at high-school students"
 
 The studio plans and writes every video to `packages/lib/guides/retention.md`, its guide for a video people click and keep watching. The outline starts with a **Promise** section (the viewer, the question, a working title, a thumbnail idea and the opening line), the chapters are ordered as a chain of questions, the first sentence delivers on the title, and the video ends on its answer with no recap. The title and the thumbnail are made from the same promise and each is shown the other, so neither repeats the other's words.
 
-"Will people keep watching?" on the **Script checks** tab has Claude read the script against that guide and say what would make a viewer leave: the place, the problem and the change to make. It changes nothing; send a finding as a review note on the chapter or scene it names. Run it when the scene lists are written and before the scenes are built. "Add analytics numbers" takes what YouTube Studio shows for this or an earlier video, and the check starts from those. It also names the chapter that would work best as a Short and the line to open it on, which a 9:16 export repeats in its notes.
+"Will people keep watching?" on the **Script checks** tab has Claude read the script against that guide and say what would make a viewer leave: the place, the problem and the change to make. It changes nothing by itself; "Send to…" beside a finding hands it to the scene or chapter it names as a review note. Run it when the scene lists are written and before the scenes are built. "Add analytics numbers" takes what YouTube Studio shows for this or an earlier video, and the check starts from those. It also names the chapter that would work best as a Short and the line to open it on, which a 9:16 export repeats in its notes.
 
 ```bash
 npm run studio -- retention <project>

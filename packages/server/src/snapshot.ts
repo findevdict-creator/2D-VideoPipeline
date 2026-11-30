@@ -173,6 +173,7 @@ function videoSummary(studio: Studio, p: Project) {
     /** For a Short: the video it was planned from, and the angle it takes. */
     shortOf: p.shortOf,
     shortIdea: p.shortIdea,
+    archivedAt: p.archivedAt,
     scenes: scenes.length,
     approved: scenes.filter((s) => s.status === "approved").length,
     /** Scenes rendered and waiting for the person. */
@@ -182,8 +183,9 @@ function videoSummary(studio: Studio, p: Project) {
   };
 }
 
-export function projectList(studio: Studio) {
-  return listProjects(studio).map((p) => videoSummary(studio, p));
+/** The videos, or with `archived` the ones that were put away. */
+export function projectList(studio: Studio, archived = false) {
+  return listProjects(studio, { archived }).map((p) => videoSummary(studio, p));
 }
 
 function groupSummary(studio: Studio, group: Group) {

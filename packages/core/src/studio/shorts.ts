@@ -138,5 +138,5 @@ export async function createShorts(studio: Studio, projectId: string, request: S
 
 /** The Shorts planned from a video, oldest first. */
 export function shortsOf(studio: Studio, projectId: string): Project[] {
-  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of = ? ORDER BY created_at, rowid", [projectId]).map((r) => getProject(studio, r.id));
+  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of = ? AND archived_at IS NULL ORDER BY created_at, rowid", [projectId]).map((r) => getProject(studio, r.id));
 }

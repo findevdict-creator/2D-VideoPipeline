@@ -73,7 +73,7 @@ export function deleteGroup(studio: Studio, idOrSlug: string): void {
 
 /** The videos of a project, newest first. */
 export function groupVideos(studio: Studio, groupId: string): Project[] {
-  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'video' ORDER BY created_at DESC, rowid DESC", [groupId]).map((r) => getProject(studio, r.id));
+  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'video' AND archived_at IS NULL ORDER BY created_at DESC, rowid DESC", [groupId]).map((r) => getProject(studio, r.id));
 }
 
 function findLibrary(studio: Studio, groupId: string): Project | undefined {

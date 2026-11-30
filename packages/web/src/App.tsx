@@ -118,7 +118,40 @@ function HomePage() {
         </>
       )}
       {data && !data.projects.length && <p className="muted">No videos yet. They are kept in {data.workspace}.</p>}
+      {data && data.archived.length > 0 && <Archived videos={data.archived} onChanged={refresh} />}
     </main>
+  );
+}
+
+/** The videos that were put away: each can come back, or go for good. */
+function Archived({ videos, onChanged }: { videos: ProjectSummary[]; onChanged: () => void }) {
+  const [busy, act] = useAction();
+  return (
+    <details className="archived">
+      <summary>
+        Archived videos <span className="count count-quiet">{videos.length}</span>
+      </summary>
+      <ul className="archived-list">
+        {videos.map((v) => (
+          <li key={v.id} className="row">
+            <Link to={`/p/${encodeURIComponent(v.slug)}`} className="grow">
+              {v.title}
+            </Link>
+            <span className="muted small">archived {v.archivedAt ? ago(v.archivedAt) : ""}</span>
+            <button className="btn btn-small" disabled={busy} onClick={() => act(async () => (await api.archiveVideo(v.slug, false), onChanged()), "Restored")}>
+              Restore
+            </button>
+            <button
+              className="btn btn-small btn-quiet btn-danger"
+              disabled={busy}
+              onClick={() => confirm(`Delete “${v.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone.`) && act(async () => (await api.deleteVideo(v.slug), onChanged()), "Video deleted")}
+            >
+              Delete
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

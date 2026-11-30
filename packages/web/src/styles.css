@@ -400,3 +400,12 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .new-actions { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 0 !important; }
 .new-actions > .grow { min-width: 240px; }
 .shorts-start { margin-top: 10px; }
+
+/* Archive and delete, and sending a finding on */
+.video-remove { gap: 4px; align-self: flex-start; }
+.archived { margin-top: 28px; }
+.archived > summary { cursor: pointer; font-weight: 600; }
+.archived-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.archived-list li { gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.finding-send { margin-top: 6px; }
+.btn-small { padding: 4px 10px; font-size: 13px; }

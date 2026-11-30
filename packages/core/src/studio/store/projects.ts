@@ -27,6 +27,8 @@ export interface Project {
   shortOf: string | null;
   /** For a Short: the angle it was planned around. */
   shortIdea: string;
+  /** Set while the video is archived: kept whole, and left out of the lists. */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -114,9 +116,36 @@ export function getProject(studio: Studio, idOrSlug: string): Project {
   return withDefaults(fromRow<Project>(row)!);
 }
 
-/** The videos, newest first. The hidden rows that hold shared assets are not videos and are left out. */
-export function listProjects(studio: Studio): Project[] {
-  return fromRows<Project>(studio.db.all("SELECT * FROM projects WHERE kind = 'video' ORDER BY created_at DESC, rowid DESC")).map(withDefaults);
+/** The videos, newest first. The hidden rows that hold shared assets are not videos and are left out, and so are archived videos unless asked for. */
+export function listProjects(studio: Studio, opts: { archived?: boolean } = {}): Project[] {
+  return fromRows<Project>(studio.db.all(`SELECT * FROM projects WHERE kind = 'video' AND archived_at IS ${opts.archived ? "NOT NULL" : "NULL"} ORDER BY created_at DESC, rowid DESC`)).map(withDefaults);
+}
+
+const busyWith = (studio: Studio, id: string) =>
+  studio.db.get<{ n: number }>("SELECT (SELECT COUNT(*) FROM agent_runs WHERE project_id = :p AND status IN ('queued', 'running')) + (SELECT COUNT(*) FROM jobs WHERE project_id = :p AND status IN ('queued', 'running')) AS n", { p: id })!.n;
+
+/** Put a video away, or bring it back. Nothing of it is removed. */
+export function archiveProject(studio: Studio, id: string, archived: boolean): Project {
+  const project = getProject(studio, id);
+  if (project.kind !== "video") throw new Error("Only a video can be archived.");
+  if (archived && busyWith(studio, project.id)) throw new Error("Claude or a render is still working on this video. Wait for it to finish, or stop it under Activity, before archiving.");
+  studio.db.run("UPDATE projects SET archived_at = ? WHERE id = ?", [archived ? (project.archivedAt ?? nowIso()) : null, project.id]);
+  studio.emit("project.updated", { projectId: project.id });
+  return getProject(studio, project.id);
+}
+
+/** Remove a video for good: its plan, scenes, clips, renders, exports and files. This cannot be undone. */
+export function deleteProject(studio: Studio, id: string): void {
+  const project = getProject(studio, id);
+  if (project.kind !== "video") throw new Error("Only a video can be deleted.");
+  if (busyWith(studio, project.id)) throw new Error("Claude or a render is still working on this video. Wait for it to finish, or stop it under Activity, before deleting.");
+  studio.db.tx(() => {
+    // Shorts planned from it stay, as videos of their own.
+    studio.db.run("UPDATE projects SET short_of = NULL WHERE short_of = ?", [project.id]);
+    studio.db.run("DELETE FROM projects WHERE id = ?", [project.id]);
+  });
+  fs.rmSync(studio.projectDir(project.slug), { recursive: true, force: true });
+  studio.emit("project.deleted", { targetId: project.id });
 }
 
 export function updateProject(

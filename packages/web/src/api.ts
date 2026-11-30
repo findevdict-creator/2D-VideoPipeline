@@ -45,11 +45,15 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
 }
 
 export const api = {
-  projects: () => request<{ workspace: string; runner: string; groups: GroupSummary[]; projects: ProjectSummary[] }>("GET", "/api/projects"),
+  projects: () => request<{ workspace: string; runner: string; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
   group: (slug: string) => request<GroupSnapshot>("GET", `/api/groups/${encodeURIComponent(slug)}`),
   createGroup: (input: { name: string; description?: string }) => request<{ slug: string }>("POST", "/api/groups", input),
   updateGroup: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/groups/${encodeURIComponent(slug)}`, patch),
   deleteGroup: (slug: string) => request("DELETE", `/api/groups/${encodeURIComponent(slug)}`),
+  archiveVideo: (slug: string, archived: boolean) => request("POST", `/api/projects/${encodeURIComponent(slug)}/archive`, { archived }),
+  deleteVideo: (slug: string) => request("DELETE", `/api/projects/${encodeURIComponent(slug)}`),
+  approveWaitingScenes: (slug: string) => request<{ approved: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/approve-scenes`, {}),
+  sendFinding: (slug: string, finding: { sceneId?: string; chapterId?: string; notes: string }) => request<{ sent: "scene" | "chapter" }>("POST", `/api/projects/${encodeURIComponent(slug)}/findings/send`, finding),
   moveVideo: (slug: string, group: string | null) => request("POST", `/api/projects/${encodeURIComponent(slug)}/move`, { group }),
   planShorts: (slug: string, input: { count: number; lengthSec: number; start?: boolean }) => request<{ shorts: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts`, input),
   assetSources: (slug: string) => request<{ sources: AssetSource[] }>("GET", `/api/projects/${encodeURIComponent(slug)}/sources`),

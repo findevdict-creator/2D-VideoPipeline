@@ -95,7 +95,18 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
           </p>
         </div>
         <MoveVideo snap={snap} onMoved={load} />
+        <RemoveVideo snap={snap} onChanged={load} />
       </div>
+      {snap.project.archivedAt && (
+        <section className="notice notice-warn usage">
+          <div>
+            <strong>This video is archived.</strong> It is kept whole and left out of your lists. Restore it to work on it again.
+          </div>
+          <button className="btn" onClick={() => void api.archiveVideo(slug, false).then(load)}>
+            Restore
+          </button>
+        </section>
+      )}
       {snap.usage && <UsageBanner usage={snap.usage} />}
       <StageBar
         snap={snap}
@@ -144,6 +155,34 @@ function MoveVideo({ snap, onMoved }: { snap: Snapshot; onMoved: () => void }) {
         ))}
       </select>
     </label>
+  );
+}
+
+/** Put the video away, or remove it for good. Archiving can be undone; deleting cannot. */
+function RemoveVideo({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
+  const { go } = useRoute();
+  const [busy, act] = useAction();
+  const { project } = snap;
+  const back = snap.group ? `/g/${encodeURIComponent(snap.group.slug)}` : "/";
+  const remove = () => {
+    if (!confirm(`Delete “${project.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone. To only put it away, use Archive.`)) return;
+    void act(async () => (await api.deleteVideo(project.slug), go(back)), "Video deleted");
+  };
+  return (
+    <div className="row video-remove">
+      {project.archivedAt ? (
+        <button className="btn btn-quiet" disabled={busy} onClick={() => act(async () => (await api.archiveVideo(project.slug, false), onChanged()), "Restored")}>
+          Restore
+        </button>
+      ) : (
+        <button className="btn btn-quiet" disabled={busy} title="Keep the video whole, and leave it out of your lists. You can restore it from the home page." onClick={() => act(async () => (await api.archiveVideo(project.slug, true), go(back)), "Archived. You can restore it from the home page.")}>
+          Archive
+        </button>
+      )}
+      <button className="btn btn-quiet btn-danger" disabled={busy} onClick={remove}>
+        Delete
+      </button>
+    </div>
   );
 }
 
@@ -949,6 +988,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
   const jobs = snap.jobs as { id: string; kind: string; targetId: string | null; status: string; progress: number }[];
   const many = snap.chapters.length > 2;
   const stale = snap.scenes.filter((s) => s.status === "stale");
+  const waiting = snap.scenes.filter((s) => s.status === "needs_review" || s.status === "rendered").length;
   return (
     <>
       {planning && (
@@ -984,6 +1024,19 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
         </section>
       )}
       <div className="row wrap centred board-tools">
+        {waiting > 0 && (
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            title="Approve every rendered scene in every chapter. Look through them first: an approved scene is locked, though you can still ask for changes to it."
+            onClick={() =>
+              confirm(`Approve ${waiting === 1 ? "the 1 scene" : `all ${waiting} scenes`} waiting for your review, across the whole video? An approved scene is locked; you can still ask for changes to it afterwards.`) &&
+              act(() => api.approveWaitingScenes(snap.project.slug), waiting === 1 ? "Scene approved" : `${waiting} scenes approved`)
+            }
+          >
+            {waiting === 1 ? "Approve the 1 scene waiting for review" : `Approve all ${waiting} scenes waiting for review`}
+          </button>
+        )}
         {many && (
           <nav className="chapter-strip">
             {snap.chapters.map((c) => {

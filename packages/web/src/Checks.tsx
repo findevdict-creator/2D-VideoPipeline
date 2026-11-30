@@ -1,6 +1,34 @@
 import React, { useState } from "react";
 import { api, type Snapshot } from "./api";
+import { findingNote, findingPlace } from "./findings";
 import { ago, Chip, NotesBox, useAction } from "./ui";
+
+/**
+ * One click hands a finding to the scene or chapter it names, as a review note Claude acts on.
+ * A place the check named too loosely to find gets no button.
+ */
+function SendFinding({ snap, slug, where, problem, fix }: { snap: Snapshot; slug: string; where: string; problem: string; fix?: string }) {
+  const [busy, act] = useAction();
+  const [sent, setSent] = useState<string>();
+  const place = findingPlace(where, snap.scenes, snap.chapters);
+  if (!place) return null;
+  if (sent) return <Chip tone="good">{sent}</Chip>;
+  return (
+    <button
+      className="btn btn-small finding-send"
+      disabled={busy}
+      title="Claude gets this finding as a review note and changes the script. A scene that is already built is built again and comes back for your review."
+      onClick={() =>
+        act(async () => {
+          const { sent: to } = await api.sendFinding(slug, { sceneId: place.sceneId, chapterId: place.chapterId, notes: findingNote(where, problem, fix) });
+          setSent(to === "scene" ? `Sent to ${place.name}` : `Sent to the scene list of chapter ${snap.chapters.find((c) => c.id === place.chapterId)?.position ?? ""}`.trim());
+        }, "Sent as a review note")
+      }
+    >
+      {busy ? "Sending…" : `Send to ${place.name}`}
+    </button>
+  );
+}
 
 /**
  * The two readings of the script, between the scene lists and the video: is the answer
@@ -12,7 +40,7 @@ export function ChecksTab({ snap, slug }: { snap: Snapshot; slug: string }) {
   return (
     <>
       <p className="muted lead">
-        Two readings of the script, for after the scene lists are written and before the scenes are built. Neither starts by itself, and neither changes anything: send a finding as a note on the chapter or scene it names.
+        Two readings of the script, for after the scene lists are written and before the scenes are built. Neither starts by itself, and neither changes anything: press “Send to…” beside a finding to hand it to the scene or chapter it names as a review note.
         {!hasScript && " Both read the scene lists, which are not written yet."}
       </p>
       <AnswerCard snap={snap} slug={slug} />
@@ -117,6 +145,7 @@ export function AnswerCard({ snap, slug }: { snap: Snapshot; slug: string }) {
                       <strong>{g.where}</strong> <Chip>{g.kind}</Chip>
                       <div>{g.problem}</div>
                       <div className="muted">Change: {g.fix}</div>
+                      <SendFinding snap={snap} slug={slug} where={g.where} problem={g.problem} fix={g.fix} />
                     </li>
                   ))}
                 </ul>
@@ -131,6 +160,7 @@ export function AnswerCard({ snap, slug }: { snap: Snapshot; slug: string }) {
                       <strong>{claim.where}</strong> <Chip>{claim.state}</Chip>
                       <div>{claim.claim}</div>
                       {claim.note && <div className="muted">{claim.note}</div>}
+                      <SendFinding snap={snap} slug={slug} where={claim.where} problem={`This claim needs a look (${claim.state}): “${claim.claim}”${claim.note ? ` ${claim.note}` : ""}`} fix="Correct the statement, or word it so that it claims only what is certain" />
                     </li>
                   ))}
                 </ul>
@@ -215,6 +245,7 @@ export function RetentionCard({ snap, slug }: { snap: Snapshot; slug: string }) 
                     <strong>{f.where}</strong> <Chip tone={SEVERITY_TONE[f.severity] ?? "quiet"}>{f.severity}</Chip>
                     <div>{f.problem}</div>
                     <div className="muted">Change: {f.fix}</div>
+                    <SendFinding snap={snap} slug={slug} where={f.where} problem={f.problem} fix={f.fix} />
                   </li>
                 ))}
               </ul>

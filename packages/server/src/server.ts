@@ -17,7 +17,7 @@ import { deleteAsset, getAsset, importAsset, setProjectReference, setSceneRefere
 import { assetPreview } from "@studio/core/studio/assets/preview";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { getChapter } from "@studio/core/studio/store/chapters";
-import { createProject, getProject, updateProject } from "@studio/core/studio/store/projects";
+import { archiveProject, createProject, deleteProject, getProject, updateProject } from "@studio/core/studio/store/projects";
 import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
 import { generateImage, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
@@ -109,7 +109,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   };
 
   // ---------- Projects, which group videos ----------
-  route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, groups: groupList(studio), projects: projectList(studio) }));
+  route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, groups: groupList(studio), projects: projectList(studio), archived: projectList(studio, true) }));
   route("POST", "/api/groups", ({ body }) => refuse(() => ({ slug: createGroup(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined }).slug })));
   route("GET", "/api/groups/:group", ({ params }) => groupSnapshot(studio, params.group!));
   route("PATCH", "/api/groups/:group", ({ params, body }) =>
@@ -128,6 +128,28 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   );
 
   // ---------- Videos ----------
+  // Archiving puts a video away whole and can be undone. Deleting removes it and its files for good.
+  route("POST", "/api/projects/:project/archive", ({ params, body }) => refuse(() => ({ archived: Boolean(archiveProject(studio, getProject(studio, params.project!).id, body?.archived !== false).archivedAt) })));
+  route("DELETE", "/api/projects/:project", ({ params }) =>
+    refuse(() => {
+      deleteProject(studio, getProject(studio, params.project!).id);
+      return { ok: true };
+    }),
+  );
+  // Every rendered scene of the video that waits for review, approved in one go.
+  route("POST", "/api/projects/:project/approve-scenes", ({ params }) => refuse(() => ({ approved: o.approveWaitingScenes(getProject(studio, params.project!).id).length })));
+  // A finding of a script check, sent to the scene or chapter it names as a review note.
+  route("POST", "/api/projects/:project/findings/send", ({ params, body }) =>
+    refuse(() => {
+      const project = getProject(studio, params.project!);
+      const sceneId = typeof body?.sceneId === "string" ? body.sceneId : undefined;
+      const chapterId = typeof body?.chapterId === "string" ? body.chapterId : undefined;
+      if (sceneId && getScene(studio, sceneId).projectId !== project.id) throw new Error("That scene is not part of this video.");
+      if (chapterId && getChapter(studio, chapterId).projectId !== project.id) throw new Error("That chapter is not part of this video.");
+      const { run, sent } = o.sendFinding({ sceneId, chapterId }, notes(body));
+      return { run: run.id, sent };
+    }),
+  );
   route("POST", "/api/projects", async ({ body }) => {
     const parsed = NewProjectSchema.safeParse(body);
     if (!parsed.success) throw new Refused(parsed.error.issues.map((i) => i.message).join(". "));
