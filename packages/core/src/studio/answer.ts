@@ -70,7 +70,8 @@ export function answerStatus(studio: Studio, projectId: string) {
 
 /**
  * Throws when the check of the script as it stands found something serious that the person
- * has not yet accepted. A check that is missing or out of date holds nothing back.
+ * has not yet accepted. The check runs only when the person asks for it, and one that is
+ * missing or out of date holds nothing back.
  */
 export function answerGate(studio: Studio, projectId: string): void {
   const { check, needsConfirm } = answerStatus(studio, projectId);

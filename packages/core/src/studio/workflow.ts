@@ -8,7 +8,7 @@ import { Lanes } from "./runs/lanes.js";
 import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
-import { answerGate, scriptFingerprint, getAnswerCheck, writeAnswerCheck } from "./answer.js";
+import { answerGate } from "./answer.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
 import { buildSoundtrack, mixArgs } from "./sound/mix.js";
@@ -78,8 +78,6 @@ export class Orchestrator {
   readonly runner: StudioRunner;
   private readonly aborts = new Map<string, AbortController>();
   private readonly background = new Set<Promise<unknown>>();
-  /** Projects whose script is being read by the answer check right now. */
-  private readonly answerChecks = new Set<string>();
   private pause?: { since: number; until: number; known: boolean; cause: "limit" | "busy"; wait: Promise<void>; open: () => void; timer?: ReturnType<typeof setTimeout> };
   /** Pauses in a row with no run finishing in between: each one waits longer. */
   private limitStreak = 0;
@@ -487,38 +485,14 @@ export class Orchestrator {
     const status: ChapterStatus = !written ? "planned" : run.status !== "done" && wasApproved ? before : "script_review";
     updateChapter(studio, chapterId, { status });
     syncChapterStatus(studio, chapterId);
-    if (run.status === "done" && written && !this.scriptNextChapter(run.projectId)) this.checkAnswer(run.projectId);
-  }
-
-  /** Whether the answer check is reading this project's script right now. */
-  answerChecking(projectId: string): boolean {
-    return this.answerChecks.has(projectId);
+    if (run.status === "done" && written) this.scriptNextChapter(run.projectId);
   }
 
   /**
-   * Once every chapter has its scene list, read the whole script for whether its answer is
-   * good. It runs by itself and never fails a stage: a check that cannot be made is reported
-   * and holds nothing back.
+   * Held back when the answer check, which only runs when the person asks for it, found
+   * something serious in the script as it stands that the person has not accepted.
    */
-  private checkAnswer(projectId: string) {
-    const { studio } = this;
-    const scenes = listScenes(studio, projectId);
-    if (!listChapters(studio, projectId).every((c) => scenes.some((s) => s.chapterId === c.id))) return;
-    if (this.answerChecks.has(projectId) || getAnswerCheck(studio, projectId)?.script === scriptFingerprint(studio, projectId)) return;
-    this.answerChecks.add(projectId);
-    studio.emit("project.updated", { projectId });
-    this.detach(
-      projectId,
-      writeAnswerCheck(studio, projectId).finally(() => {
-        this.answerChecks.delete(projectId);
-        studio.emit("project.updated", { projectId });
-      }),
-    );
-  }
-
-  /** Held back while the answer check reads the script, and when it found something the person has not accepted. */
   private holdForAnswer(projectId: string) {
-    if (this.answerChecks.has(projectId)) throw new Error("Claude is reading the whole script to check its answer, which takes a few minutes. Approve when it is done.");
     answerGate(this.studio, projectId);
   }
 

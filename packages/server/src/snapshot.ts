@@ -195,8 +195,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     youtube: getYouTubeDetails(studio, project.id) ?? null,
     /** The script read against the retention guide: what would make a viewer leave, once checked. */
     retention: getRetentionCheck(studio, project.id) ?? null,
-    /** The script read for whether its answer is good: whether it is being read now, is out of date, or waits for the person's confirmation. */
-    answer: { ...answerStatus(studio, project.id), checking: orchestrator.answerChecking(project.id) },
+    /** The script read for whether its answer is good, once the person asked for it: whether it is out of date, or waits for the person's confirmation. */
+    answer: answerStatus(studio, project.id),
     /** AI-generated images: whether this video allows them, and whether one can be made now. Never the key itself. */
     images: { ...imageStatus(studio, project.id), aspects: IMAGE_ASPECTS },
     /** Who can narrate. */
