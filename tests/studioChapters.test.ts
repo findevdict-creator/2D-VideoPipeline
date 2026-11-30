@@ -5,10 +5,10 @@ import { projectSnapshot } from "../packages/server/src/snapshot.js";
 import { probe } from "../packages/core/src/studio/media/ffmpeg.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import type { StudioRunRequest } from "../packages/core/src/studio/runs/runner.js";
-import { getChapter, listChapters } from "../packages/core/src/studio/store/chapters.js";
-import { createProject, getProject } from "../packages/core/src/studio/store/projects.js";
+import { getChapter, listChapters, updateChapter } from "../packages/core/src/studio/store/chapters.js";
+import { createProject, getProject, updateProject } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { currentVersion, listScenes } from "../packages/core/src/studio/store/scenes.js";
+import { addScene, currentVersion, listScenes } from "../packages/core/src/studio/store/scenes.js";
 import type { Studio } from "../packages/core/src/studio/studio.js";
 import { Orchestrator } from "../packages/core/src/studio/workflow.js";
 import { NoRenderOrchestrator } from "./helpers/orchestrator.js";
@@ -246,5 +246,47 @@ test("a chapter can be watched by itself while the next one is still waiting for
   await o.idle();
   const after = await o.previewChapter(one!.id);
   assert.equal(after.render.sceneVersions[0]!.version, 2);
+  studio.close();
+});
+
+test("a scene added after the video is rendered is built by itself", async () => {
+  const studio = await tempStudio();
+  const runner = new MockStudioRunner();
+  runner.scenesPerChapter = 2;
+  const o = new NoRenderOrchestrator(studio, runner);
+  const project = await upToSceneLists(studio, o, 120);
+  o.approveStage(project.id);
+  await o.idle();
+  o.approveStage(project.id);
+  await o.idle();
+  for (const scene of listScenes(studio, project.id)) o.approveScene(scene.id);
+  // The video was rendered and marked finished.
+  updateProject(studio, project.id, { stage: "done" });
+  const before = listScenes(studio, project.id);
+  const [one] = listChapters(studio, project.id);
+
+  // The first chapter's list comes back from a rewrite with one more scene at its start.
+  const added = addScene(studio, one!.id, { title: "A new opening", type: "remotion-2d", purpose: "Open on the question.", narration: "Why does silence need a microphone?", visualIdea: "A microphone inside an ear cup." }, 1);
+  updateChapter(studio, one!.id, { status: "script_review" });
+  o.rendered = [];
+
+  assert.equal(o.approveChapter(one!.id).status, "in_production");
+  assert.equal(getProject(studio, project.id).stage, "assembly", "the finished video waits for the new scene");
+  await o.idle();
+  assert.deepEqual(o.rendered, [added.id], "only the new scene is built");
+  const after = listScenes(studio, project.id);
+  assert.equal(after[0]!.id, added.id);
+  assert.equal(after[0]!.status, "needs_review");
+  for (const scene of before) {
+    const now = after.find((s) => s.id === scene.id)!;
+    assert.equal(now.status, "approved");
+    assert.equal(now.currentVersionId, scene.currentVersionId);
+  }
+  assert.match(o.stageStatus(project.id).waitingOn.join("\n"), /1 of \d+ scenes are not approved yet/);
+
+  // Before the bible and the shared components exist, a list still cannot be approved.
+  updateProject(studio, project.id, { stage: "bible" });
+  updateChapter(studio, one!.id, { status: "script_review" });
+  assert.throws(() => o.approveChapter(one!.id), /after the outline, the bible/);
   studio.close();
 });

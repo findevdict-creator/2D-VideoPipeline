@@ -392,6 +392,10 @@ export class Orchestrator {
       }
       case "assembly": {
         // A scene can still be sent back for changes here, and then the finished video is no longer the video.
+        for (const c of listChapters(studio, projectId)) {
+          if (c.status === "scripting") waitingOn.push(`The scene list of chapter ${c.position}, "${c.title}", is being rewritten.`);
+          if (c.status === "script_review") waitingOn.push(`The scene list of chapter ${c.position}, "${c.title}", is waiting for your approval.`);
+        }
         const open = scenes.filter((s) => s.status !== "approved");
         if (open.length) waitingOn.push(`${open.length} of ${scenes.length} scenes are not approved yet.`);
         const final = listRenders(studio, projectId).find((r) => r.kind === "final" && r.scope === "project");
@@ -509,7 +513,8 @@ export class Orchestrator {
     const { studio } = this;
     const chapter = getChapter(studio, chapterId);
     const project = getProject(studio, chapter.projectId);
-    if (project.stage !== "chapters" && project.stage !== "scenes") throw new Error("Scene lists are approved after the outline, the bible and the shared components.");
+    // A list can still change after the video is rendered: a scene added then is built by itself, and the scenes already built stay as they are.
+    if (project.stage === "outline" || project.stage === "bible" || project.stage === "foundation") throw new Error("Scene lists are approved after the outline, the bible and the shared components.");
     if (chapter.status === "in_production" || chapter.status === "done") throw new Error("This chapter's scene list is already approved.");
     if (listRuns(studio, project.id, { active: true }).some((r) => r.targetKind === "chapter" && r.targetId === chapterId)) throw new Error("This chapter's scene list is still being written.");
     if (!listScenes(studio, project.id, chapterId).length) throw new Error("This chapter has no scenes yet.");
@@ -519,6 +524,8 @@ export class Orchestrator {
     if (project.stage === "chapters" && listChapters(studio, project.id).every((c) => c.status === "in_production" || c.status === "done")) {
       updateProject(studio, project.id, { stage: "scenes" });
     }
+    // A finished video whose scene list changed is no longer finished: it waits for the new scenes and a new render.
+    if (project.stage === "done") updateProject(studio, project.id, { stage: "assembly" });
     this.detach(project.id, this.produce(project.id, chapterId));
     return syncChapterStatus(studio, chapterId);
   }
