@@ -7,7 +7,7 @@ import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { checkThumbnail, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
+import { checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src/studio/voices.js";
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
@@ -25,7 +25,7 @@ test("the design guides exist and the runs that draw are told to read them", () 
   const scene = fs.readFileSync(DESIGN_GUIDE, "utf8");
   for (const heading of ["## One idea, one focal point", "## Layout", "## Text", "## Colour", "## Motion", "## Before you hand the scene over"]) assert.ok(scene.includes(heading), heading);
   const thumbnail = fs.readFileSync(THUMBNAIL_GUIDE, "utf8");
-  for (const heading of ["## The three-element rule", "## Curiosity", "## Text", "## Colour and contrast", "## The stamp test"]) assert.ok(thumbnail.includes(heading), heading);
+  for (const heading of ["## The three-element rule", "## Curiosity", "## Text", "## Colour and contrast", "## Stand out from the feed", "## One style across videos", "## A second angle", "## The stamp test"]) assert.ok(thumbnail.includes(heading), heading);
   assert.ok(systemPrompt("scene").includes(DESIGN_GUIDE));
   assert.ok(systemPrompt("foundation").includes(DESIGN_GUIDE));
   assert.ok(systemPrompt("thumbnail").includes(THUMBNAIL_GUIDE));
@@ -291,8 +291,22 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   assert.match((await checkThumbnail(studio, project, THUMB.replace("t.palette.background", "t.palette.backdrop"))).join(" "), /backdrop/);
   const wordy = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "why does this happen to everyone always" })).output as any;
   assert.equal(wordy.saved, false);
-  assert.match(wordy.problems.join(" "), /has 7 words\. Four is the most/);
-  assert.equal(getThumbnail(studio, project.id)!.version, 2, "a refused design replaces nothing");
+  assert.match(wordy.problems.join(" "), /has 7 words\. Three is the most/);
+  // Four words are one too many, and a word the title already says is wasted.
+  assert.match(((await callTool(ctx, "thumbnail_save", { code: THUMB, text: "why does this happen" })).output as any).problems.join(" "), /has 4 words/);
+  assert.deepEqual(checkThumbnailText("IT'S WRONG", "Why your headphones cancel noise"), []);
+  assert.deepEqual(checkThumbnailText("1 ≠ 0.999?", null), []);
+  assert.match(checkThumbnailText("NOISE GONE", "Why your headphones cancel noise").join(" "), /repeats "noise" from the title/);
+  assert.deepEqual(checkThumbnailText("WHY?", "Why the sky is blue"), [], "a small word is not a repeat");
+  await writeYouTubeDetails(studio, project.id);
+  const title = getYouTubeDetails(studio, project.id)!.title;
+  const echo = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: title.split(" ").find((w) => w.length > 4)! })).output as any;
+  assert.equal(echo.saved, false);
+  assert.match(echo.problems.join(" "), /printed right under it/);
+  const angled = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "WHY?", angle: "the paradox", others: ["The real headphone, cut open, with the number 180."] })).output as any;
+  assert.equal(angled.saved, true);
+  assert.deepEqual([getThumbnail(studio, project.id)!.angle, getThumbnail(studio, project.id)!.others], ["the paradox", ["The real headphone, cut open, with the number 180."]]);
+  assert.equal(getThumbnail(studio, project.id)!.version, 3, "a refused design replaces nothing");
   o.stop();
   studio.close();
 });
@@ -314,7 +328,9 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     assert.deepEqual(saved.size, THUMBNAIL_SIZE);
     // Claude is shown both: the full picture, and the size it is judged at.
     const images = result.images!;
-    assert.equal(images.length, 2);
+    assert.equal(images.length, 3);
+    assert.deepEqual(pngSize(images[2]!.file), { width: 160, height: 90 });
+    assert.match(images[2]!.caption, /the size a phone shows it at/);
     assert.deepEqual(pngSize(images[0]!.file), { width: 1280, height: 720 });
     assert.deepEqual(pngSize(images[1]!.file), { width: 320, height: 180 });
     assert.match(images[1]!.caption, /Judge this one with the stamp test/);
@@ -330,7 +346,7 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     // A second save replaces the first and removes its pictures.
     const again = (await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB.replace("WHY?", "HOW?"), text: "HOW?" })).output as any;
     assert.equal(again.version, 2);
-    assert.deepEqual(fs.readdirSync(p.at("thumbnail")).sort(), ["thumbnail-v2-small.png", "thumbnail-v2.png", "thumbnail.json", "thumbnail.tsx"]);
+    assert.deepEqual(fs.readdirSync(p.at("thumbnail")).sort(), ["thumbnail-v2-phone.png", "thumbnail-v2-small.png", "thumbnail-v2.png", "thumbnail.json", "thumbnail.tsx"]);
   } finally {
     await server.close();
     o.stop();

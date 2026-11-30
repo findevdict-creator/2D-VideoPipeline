@@ -12,6 +12,10 @@ import { getProject, projectPaths, type Project } from "./store/projects.js";
 /** The size video sites ask for, and the size it is mostly seen at. */
 export const THUMBNAIL_SIZE = { width: 1280, height: 720 } as const;
 export const THUMBNAIL_SMALL = { width: 320, height: 180 } as const;
+/** The size a phone shows it at in a list. */
+export const THUMBNAIL_PHONE = { width: 160, height: 90 } as const;
+/** The most words a thumbnail can carry and still be read small. */
+export const THUMBNAIL_MAX_WORDS = 3;
 
 export interface Thumbnail {
   /** Counts up with every design saved. */
@@ -20,6 +24,8 @@ export interface Thumbnail {
   text: string;
   /** One or two sentences on the idea: what it promises and why someone would click. */
   idea: string;
+  /** The angle it takes on the video's promise, in a word or two: the paradox, the result, the object. */
+  angle?: string;
   /** Concepts the designer considered and did not draw, a sentence each: candidates for a second thumbnail to test. */
   others?: string[];
   /** Relative to the project folder. Missing when it has not been drawn (no browser). */
@@ -69,7 +75,7 @@ export async function checkThumbnail(studio: Studio, project: Project, code: str
 }
 
 /** Draw a thumbnail's code at full size and at the size it is seen at in a list. */
-export async function renderThumbnail(studio: Studio, project: Project, sourceFile: string, image: string, small: string): Promise<void> {
+export async function renderThumbnail(studio: Studio, project: Project, sourceFile: string, image: string, small: string, phone?: string): Promise<void> {
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
   const code = fs.readFileSync(sourceFile, "utf8");
@@ -91,6 +97,7 @@ registerRoot(makeSceneRoot(Thumbnail));
   fs.mkdirSync(path.dirname(image), { recursive: true });
   await renderStill({ composition, serveUrl, inputProps, frame: 0, output: image, scale: 1, browserExecutable, logLevel: "error" });
   await renderStill({ composition, serveUrl, inputProps, frame: 0, output: small, scale: THUMBNAIL_SMALL.width / THUMBNAIL_SIZE.width, browserExecutable, logLevel: "error" });
+  if (phone) await renderStill({ composition, serveUrl, inputProps, frame: 0, output: phone, scale: THUMBNAIL_PHONE.width / THUMBNAIL_SIZE.width, browserExecutable, logLevel: "error" });
 }
 
 export interface SavedThumbnail {
@@ -98,6 +105,8 @@ export interface SavedThumbnail {
   /** Full paths of the two pictures, when they were drawn. */
   image?: string;
   small?: string;
+  /** The picture at phone size. It is for judging the design and is not kept in the design's record. */
+  phone?: string;
   /** Why it could not be drawn, when the code is saved but no picture came out. */
   drawProblem?: string;
 }
@@ -106,7 +115,7 @@ export interface SavedThumbnail {
  * Save a thumbnail design and draw it. Each save replaces the design; the picture gets a
  * new file name, so a browser never shows the old one.
  */
-export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; others?: string[] }): Promise<SavedThumbnail> {
+export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; angle?: string; others?: string[] }): Promise<SavedThumbnail> {
   const project = getProject(studio, projectId);
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
@@ -115,12 +124,13 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
   fs.writeFileSync(t.source, input.code);
   const image = path.join(t.dir, `thumbnail-v${version}.png`);
   const small = path.join(t.dir, `thumbnail-v${version}-small.png`);
+  const phone = path.join(t.dir, `thumbnail-v${version}-phone.png`);
   let drawProblem: string | undefined;
   // The stand-in runner is for trying the flow without a browser, so it goes without pictures unless one is set.
   const draws = !(studio.config.runner === "mock" && !studio.config.render.browserExecutable);
   if (draws) {
     try {
-      await renderThumbnail(studio, project, t.source, image, small);
+      await renderThumbnail(studio, project, t.source, image, small, phone);
     } catch (err) {
       drawProblem = (err as Error).message.split("\n")[0];
     }
@@ -130,6 +140,7 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
     version,
     text: input.text?.trim() ?? "",
     idea: input.idea?.trim() ?? "",
+    angle: input.angle?.trim() || undefined,
     others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3),
     image: drawn ? p.rel(image) : null,
     small: drawn ? p.rel(small) : null,
@@ -138,10 +149,10 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
   };
   fs.writeFileSync(t.meta, JSON.stringify(thumbnail, null, 2) + "\n");
   if (drawn) {
-    for (const name of fs.readdirSync(t.dir)) if (/^thumbnail-v\d+(-small)?\.png$/.test(name) && !name.startsWith(`thumbnail-v${version}`)) fs.rmSync(path.join(t.dir, name), { force: true });
+    for (const name of fs.readdirSync(t.dir)) if (/^thumbnail-v\d+(-small|-phone)?\.png$/.test(name) && !name.startsWith(`thumbnail-v${version}`)) fs.rmSync(path.join(t.dir, name), { force: true });
   }
   studio.emit("project.updated", { projectId });
-  return { thumbnail, ...(drawn ? { image, small } : {}), ...(drawProblem ? { drawProblem } : {}) };
+  return { thumbnail, ...(drawn ? { image, small, phone } : {}), ...(drawProblem ? { drawProblem } : {}) };
 }
 
 /** The designed thumbnail as a JPEG at `output`, for an export package. False when there is none to copy. */
@@ -151,4 +162,25 @@ export async function copyThumbnail(studio: Studio, projectId: string, output: s
   const p = projectPaths(studio, getProject(studio, projectId));
   await ffmpeg(["-i", p.abs(thumbnail.image), "-frames:v", "1", "-q:v", "2", output]);
   return true;
+}
+
+/** Words too common to count as repeating the title. */
+const SMALL_WORDS = new Set(["the", "and", "for", "why", "how", "what", "with", "from", "that", "this", "your", "you", "are", "was", "not", "can", "did", "does", "has", "have", "its", "into", "than", "then", "who", "when", "one", "just"]);
+
+const wordsIn = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * What stops a thumbnail's words from doing their job: too many of them, or a word the
+ * title already says, since the title is printed right under the thumbnail.
+ */
+export function checkThumbnailText(text: string, title: string | null): string[] {
+  const problems: string[] = [];
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length > THUMBNAIL_MAX_WORDS) problems.push(`The thumbnail has ${words.length} words. Three is the most that can be read at the size thumbnails are seen at; cut it down.`);
+  if (title) {
+    const inTitle = new Set(wordsIn(title).filter((w) => w.length > 2 && !SMALL_WORDS.has(w)));
+    const repeated = [...new Set(wordsIn(text).filter((w) => inTitle.has(w)))];
+    if (repeated.length) problems.push(`The thumbnail repeats "${repeated.join('", "')}" from the title "${title}", which is printed right under it. Use words that add what the title does not say.`);
+  }
+  return problems;
 }

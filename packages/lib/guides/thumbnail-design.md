@@ -13,7 +13,11 @@ how the studio designs one. A thumbnail is not a frame of the video and not a ti
 3. The thumbnail and the title work as a pair. The title states the topic; the thumbnail
    adds the feeling, the stakes or the question. Never repeat the title's words in the
    thumbnail.
-4. The promise must be true. A thumbnail that the video does not pay off costs watch time,
+4. The thumbnail shows what the video opens on. The subject of the thumbnail is on screen
+   in the first seconds of the video, so a viewer who clicked sees at once that they are in
+   the right place. A thumbnail of something that only appears at minute six reads as a
+   broken promise at second five.
+5. The promise must be true. A thumbnail that the video does not pay off costs watch time,
    and watch time is what the click was for.
 
 ## The three-element rule
@@ -21,7 +25,7 @@ how the studio designs one. A thumbnail is not a frame of the video and not a ti
 A thumbnail has at most three elements:
 
 - **one subject**: the object, diagram or character the video is about, drawn large;
-- **one short text**: zero to four words;
+- **one short text**: zero to three words;
 - **one emphasis device**, if it helps: an arrow, a circle, a "vs", a big number.
 
 Everything else is removed. If you cannot delete an element without losing the idea, it
@@ -42,11 +46,18 @@ videos:
 - **A pointer at a small detail**: an arrow or circle on one spot says "look here, this is
   the secret" without giving it away.
 
+Show the unfinished moment: the instant before the answer. A proof with one line that does
+not follow, a graph just as it spikes, an equation with the question mark still on it, a
+machine a moment before it fails. The finished, tidy picture has nothing left to ask.
+
 Do not answer the question in the thumbnail.
 
 ## Text
 
-- Zero to four words. Three is the usual best. Under 20 characters in total.
+- Zero to three words. Under 20 characters in total. A formula such as "1 ≠ 0.999?" counts
+  as its parts.
+- Never a word that is in the title. The title is printed right under the thumbnail, so a
+  repeated word is wasted space. The text adds the tension the title does not have.
 - Words carry emotion or stakes, not description: "UNSOLVED", "$1M PRIZE", "IT'S WRONG",
   not "The Riemann Hypothesis Explained".
 - Set it huge: the capital letters at least 15 percent of the frame's height, which is 110
@@ -81,7 +92,9 @@ Do not answer the question in the thumbnail.
   so neither a white nor a black background separates on its own: use a saturated or a
   strongly graded background, or a dark one with a bright subject and rim.
 - Two or three colours in total, far apart: one for the background, one for the subject,
-  one bright one for the emphasis. Yellow, red, orange, cyan and bright green read best
+  and one bright accent used once, on the arrow, the circle or the word that carries the
+  stakes. No mid-tones and no soft gradients between similar colours: at stamp size they
+  turn to grey. Yellow, red, orange, cyan and bright green read best
   small. Start from the video's theme so the thumbnail belongs to the video, and push its
   colours brighter if they are muted.
 - The contrast between the text and what is behind it should be extreme, the kind you can
@@ -103,9 +116,45 @@ Do not answer the question in the thumbnail.
 - Arrows are thick (16 pixels or more), curved, in the bright colour, with a dark outline,
   and point at one precise spot.
 
+## Stand out from the feed
+
+A thumbnail is never seen alone. It sits in a row of others on the same subject.
+
+- Picture that row before you choose colours. Thumbnails on science, mathematics and
+  technology are mostly dark blue or black with white text and a glow.
+- Do the opposite of the row where the video's look allows it: a bright or warm background
+  among dark ones, one flat colour among busy ones, a large plain shape among detailed ones.
+- Different is not louder. One thing unlike its neighbours is enough.
+
+## One style across videos
+
+A viewer who liked one video should know the next one is from the same channel before they
+read a word.
+
+- Keep the same from video to video: the font and its weight, where the text sits, the
+  outline treatment, and the accent colour.
+- Change from video to video: the subject and the background colour.
+- The video's theme font and its accent colour are the starting point. Do not pick a new
+  display font for one thumbnail.
+
+## A second angle
+
+The person tests more than one thumbnail on a video, and makes the others elsewhere, often
+with an image generator. A test only teaches something when the thumbnails differ in idea,
+not in shade.
+
+- Name the angle you drew in one or two words: the paradox, the result, the object, the
+  number, the mistake, the comparison.
+- Name one or two other angles on the same promise, a sentence each, that would look
+  nothing like yours. If you drew the paradox as a diagram, the other might be the real
+  object, photographed, with the surprising number.
+- A drawn thumbnail is exact: clean shapes, a diagram that is true to the video, text that
+  is spelled right. Lean on that. Leave realism and texture to the generated one.
+
 ## The stamp test
 
-You are shown the thumbnail twice: full size and at 320 by 180. Judge the small one.
+You are shown the thumbnail three times: full size, at 320 by 180, and at 160 by 90, which
+is how it looks on a phone. Judge the two small ones.
 
 1. In one second, can you say what the video is about and why you would click?
 2. Can you read every word?
@@ -116,12 +165,16 @@ You are shown the thumbnail twice: full size and at 320 by 180. Judge the small 
 7. Is the bottom-right corner free of anything important?
 8. Would it stand out in a row of other thumbnails on the same topic, which are probably
    dark blue with white text?
+9. At 160 by 90, can you still say what it is about in one second?
+10. Is the question still open, with the answer not shown?
+11. Will the viewer see this subject in the first seconds of the video?
+12. Is the accent colour used once?
 
 If any answer is no, change the design and look again. Two or three rounds are normal.
 
 ## What not to do
 
-- No tiny text, no sentences, no bullet points, no logos, no channel name.
+- No more than three words, no word from the title, no tiny text, no sentences, no bullet points, no logos, no channel name.
 - No screenshot of the video with a caption on it.
 - No more than three colours, no rainbow gradients, no thin lines.
 - No promise the video does not keep, no fake "play" button, no red circle around nothing.
