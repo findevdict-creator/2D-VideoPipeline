@@ -41,7 +41,7 @@ A project moves through six stages. Claude does the work of a stage, then the st
 | 5. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
 | 6. Video | Joins the approved clips with the narration, and writes subtitles | The finished video |
 
-Shared parts come before any scene on purpose. A camera, a character or a recurring diagram is drawn once, so ten scenes built at the same time all show the same camera.
+Shared parts come before any scene on purpose. A camera, a character or a recurring diagram is drawn once, so ten scenes built at the same time all show the same camera. The scene lists name the parts where they belong, and both 2D and 3D scenes are told to draw with them. Which parts a scene uses is read from the imports in its code, not from what the scene says about itself. If a scene's plan names a shared part and its code does not import it, the scene's review says so under **Worth knowing**: the scene may have drawn its own version.
 
 ### Long videos, chapter by chapter
 

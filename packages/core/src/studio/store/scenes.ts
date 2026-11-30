@@ -450,6 +450,20 @@ export function saveSpec(studio: Studio, sceneId: string, raw: unknown, createdB
   return { ok: true, version: getVersion(studio, current.id) };
 }
 
+/**
+ * Record which shared assets a version's code really imports. The list is worked out from
+ * the code, so it can be corrected on any version without changing what the scene draws.
+ */
+export function setSpecUses(studio: Studio, versionId: string, uses: SceneSpec["uses"]): SceneVersion {
+  const v = getVersion(studio, versionId);
+  const spec = { ...v.spec, uses };
+  studio.db.run("UPDATE scene_versions SET spec_json = ? WHERE id = ?", [JSON.stringify(spec), versionId]);
+  const scene = getScene(studio, v.sceneId);
+  const file = path.join(projectPaths(studio, getProject(studio, scene.projectId)).versionDir(scene.id, v.version), "spec.json");
+  if (fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(spec, null, 2) + "\n");
+  return getVersion(studio, versionId);
+}
+
 export function updateVersion(
   studio: Studio,
   versionId: string,
