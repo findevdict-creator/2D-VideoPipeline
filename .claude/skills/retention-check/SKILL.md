@@ -38,6 +38,24 @@ Act on findings from the most severe down:
 Run the check again after the changes. Stop when the verdict is "ready"; do not chase low
 findings.
 
+## Check the answer
+
+A hook only gets a viewer past the first seconds. Whether they stay, and are glad they did,
+depends on the answer. The studio reads the whole script for that by itself once every
+chapter has its scene list, and again on request:
+
+```
+npm run studio -- answer <project>
+```
+
+It reports the payoff against the title's promise, the one reveal, what a viewer could
+repeat afterwards, skipped steps, and the claims to verify. A promise that is not kept or a
+missing reveal holds scene lists back until the script changes or the person accepts it
+with `--yes`. Never pass `--yes` yourself: that choice is the person's.
+
+Without documents in the project the check cannot confirm a fact. Tell the person which
+claims it marked, and that the rest were not verified.
+
 ## Read numbers from YouTube Studio
 
 Pass what the person reports with `--notes`, in their words:

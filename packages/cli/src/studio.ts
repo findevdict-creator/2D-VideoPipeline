@@ -11,6 +11,7 @@ import { PACES, setVoice, VOICES } from "@studio/core/studio/voices";
 import { cloneId, listClones } from "@studio/core/studio/clones";
 import { uploadSheet, writeYouTubeDetails } from "@studio/core/studio/youtube";
 import { retentionReport, writeRetentionCheck } from "@studio/core/studio/retention";
+import { answerReport, confirmAnswerCheck, writeAnswerCheck } from "@studio/core/studio/answer";
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { chooseColours, type ColourChoice, deleteScene, findScene, getScene, listReviews, listScenes, listVersions, moveScene, rollbackScene, sceneLabel, setTheme } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
@@ -69,6 +70,7 @@ Usage:
   npm run studio -- thumbnail <project>              have Claude design the thumbnail (--notes to ask for changes)
   npm run studio -- youtube <project>                have Claude write the title, description and tags for uploading (--notes)
   npm run studio -- retention <project>              have Claude read the script for what would make a viewer leave (--notes for numbers from YouTube's analytics)
+  npm run studio -- answer <project>                 have Claude read the script for whether its answer is good: payoff, reveal, clarity, claims (--yes to build anyway)
   npm run studio -- images <project> [on|off]        allow or forbid AI-generated images for one video (off unless you switch it on)
   npm run studio -- image <project> "<prompt>"       generate an image into the project's assets (--label; --again <asset id> to make that one again)
   npm run studio -- image-key <key>                  keep your Google AI Studio key in the workspace ("" forgets it)
@@ -526,6 +528,19 @@ async function run(
     const details = await writeYouTubeDetails(studio, project.id, { notes: flags.notes });
     console.log(`\n${uploadSheet(details, [])}`);
     console.log("Saved with the project. An export adds the chapter times and writes it all to youtube.txt in the export folder.");
+    return;
+  }
+  if (command === "answer") {
+    const project = getProject(studio, required(rest[0], "project"));
+    if (flags.yes) {
+      confirmAnswerCheck(studio, project.id);
+      console.log("Noted. The scene lists can be approved and built as they are.");
+      return;
+    }
+    console.log("Asking Claude to read the script for whether its answer is good...");
+    const check = await writeAnswerCheck(studio, project.id);
+    console.log(`\n${answerReport(check)}`);
+    if (check.confirm.length) console.log(`Change the script, or run "npm run studio -- answer ${project.slug} --yes" to build anyway.`);
     return;
   }
   if (command === "retention") {

@@ -13,6 +13,7 @@ import { documentInfo, documentUse, pageThumbnail } from "@studio/core/studio/do
 import { linkInfo } from "@studio/core/studio/links";
 import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
+import { answerStatus } from "@studio/core/studio/answer";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { getProject, listProjects, projectPaths, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
@@ -194,6 +195,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     youtube: getYouTubeDetails(studio, project.id) ?? null,
     /** The script read against the retention guide: what would make a viewer leave, once checked. */
     retention: getRetentionCheck(studio, project.id) ?? null,
+    /** The script read for whether its answer is good: whether it is being read now, is out of date, or waits for the person's confirmation. */
+    answer: { ...answerStatus(studio, project.id), checking: orchestrator.answerChecking(project.id) },
     /** AI-generated images: whether this video allows them, and whether one can be made now. Never the key itself. */
     images: { ...imageStatus(studio, project.id), aspects: IMAGE_ASPECTS },
     /** Who can narrate. */
