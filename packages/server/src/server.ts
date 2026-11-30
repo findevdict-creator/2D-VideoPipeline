@@ -32,6 +32,9 @@ import { closeSharedRequest } from "@studio/core/studio/store/shared";
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { FITS, type Fit, exportFormat, MAX_ZOOM } from "@studio/core/studio/export";
 import { recommendLength } from "@studio/core/studio/length";
+import { getLanguage } from "@studio/core/studio/model/language";
+import { saveTranslation } from "@studio/core/studio/translations";
+import { getVersion } from "@studio/core/studio/store/scenes";
 import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { checkShortsRequest, createShorts } from "@studio/core/studio/shorts";
 import { blenderView, changeSettings, describeSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
@@ -364,6 +367,30 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }));
     return { started: true };
   });
+
+  // Narration in more languages: made from the latest export, without rendering anything.
+  route("POST", "/api/projects/:project/languages", ({ params, body }) => {
+    const project = getProject(studio, params.project!);
+    let languages: string[] | undefined;
+    try {
+      languages = Array.isArray(body?.languages) ? body.languages.map((c: unknown) => getLanguage(String(c)).code) : undefined;
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+    background(o.languages(project.id, { languages, exportId: typeof body?.exportId === "string" ? body.exportId : undefined }).catch((err) => {
+      studio.emit("notice", { projectId: project.id, data: { level: "error", message: (err as Error).message } });
+    }));
+    return { started: true };
+  });
+  // A person's own wording of a scene's line in a language. An empty text gives the line back to Claude.
+  route("PUT", "/api/scenes/:scene/translations/:language", ({ params, body }) =>
+    refuse(() => {
+      const scene = getScene(studio, params.scene!);
+      const versionId = scene.approvedVersionId ?? scene.currentVersionId;
+      const english = (versionId ? getVersion(studio, versionId).spec.narration : scene.plan.narration).replace(/\s+/g, " ").trim();
+      return { translation: saveTranslation(studio, scene.id, params.language!, typeof body?.text === "string" ? body.text : "", english) ?? null };
+    }),
+  );
 
   route("POST", "/api/projects/:project/stale/rebuild", ({ params }) => ({ scenes: o.rebuildStale(getProject(studio, params.project!).id).length }));
   route("POST", "/api/usage/resume", () => {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assemble, listRenders, scenesChangedSince, type AssembleOptions, type AssembleResult } from "./assemble.js";
-import { exportVideo, type ExportOptions, type ExportResult } from "./export.js";
+import { addLanguages, exportVideo, type AddLanguagesOptions, type ExportOptions, type ExportResult } from "./export.js";
 import { newId, nowIso } from "./ids.js";
 import { ffmpeg } from "./media/ffmpeg.js";
 import { Lanes } from "./runs/lanes.js";
@@ -791,6 +791,11 @@ export class Orchestrator {
     return this.job(projectId, "export", opts.chapterId ?? null, (progress) =>
       exportVideo(this.studio, projectId, { ...opts, concurrency: this.studio.config.studio.lanes.renders, onProgress: (done, total) => progress(total ? done / total : 0) }),
     );
+  }
+
+  /** Add narration languages to the latest export, or to one named: nothing is rendered, the video is left as it is. */
+  languages(projectId: string, opts: Pick<AddLanguagesOptions, "exportId" | "languages"> = {}) {
+    return this.job(projectId, "languages", opts.exportId ?? null, (progress) => addLanguages(this.studio, projectId, { ...opts, onProgress: (done, total) => progress(total ? done / total : 0) }));
   }
 
   /** Run something in the render lane, with a row in the jobs table so the GUI can show it. */

@@ -29,6 +29,7 @@ import {
   type Tree,
 } from "./store/settingsLayers.js";
 import type { Studio } from "./studio.js";
+import { LANGUAGES } from "./model/language.js";
 import { VOICES } from "./voices.js";
 
 export { LEVELS, type Level, type Origin };
@@ -113,6 +114,15 @@ export const SETTINGS: SettingDef[] = [
   num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size.", "video", 0.1, 1, 0.05),
   num("quality.stillScale", "Quality", "Still frame size", "Still frames for review are rendered at this share of full size.", "video", 0.1, 1, 0.05),
   num("quality.stillsPerScene", "Quality", "Still frames per check", "How many frames Claude looks at when it checks a scene.", "video", 1, 8),
+
+  { key: "languages.codes", section: "Languages", label: "Narrate also in", help: "The video is rendered once. Each language ticked here gets its own audio file of the video's exact length, with the same music and sound effects, to add to the video on YouTube as another audio track.", kind: "list", choices: LANGUAGES.map((l) => ({ value: l.code, label: l.name })), lowest: "video" },
+  ...LANGUAGES.map((l) => text(`languages.voices.${l.code}`, "Languages", `${l.name} voice`, `Who speaks ${l.name}: a Kokoro voice of that language, or clone.<name> for a voice you cloned.`, "scene", l.voices)),
+  num("languages.maxSpeedUp", "Languages", "Fastest a line may be sped up", "A translated line that runs longer than its scene is first spoken faster, up to this much. 1.15 is hard to notice. Past it, Claude shortens the line instead.", "scene", 1, 1.5, 0.01, "x"),
+  text("languages.keepTerms", "Languages", "Words kept as they are", "Names, formulas and words the picture shows as text, separated by commas. They are said the same in every language.", "scene"),
+  text("languages.style", "Languages", "How translations should read", "One sentence for the translator, such as: everyday spoken Hindi, with common English technical words kept.", "scene"),
+  bool("languages.subtitles", "Languages", "Translated subtitles", "Write a subtitle file (.srt) for each language.", "video"),
+  bool("languages.uploadDetails", "Languages", "Translated title and description", "Translate the upload title and description for each language, when they have been written.", "video"),
+  choice("languages.format", "Languages", "Audio file", "M4A is small and is what YouTube takes. WAV is uncompressed.", "video", [["m4a", "M4A (AAC)"], ["mp3", "MP3"], ["wav", "WAV"]]),
 
   num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
   num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
@@ -306,7 +316,9 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     const key = issue.path.join(".");
-    throw new Error(`${DEF.get(key)?.label ?? key}: ${issue.message}`);
+    // A problem inside a list is named by the list's setting.
+    const def = DEF.get(key) ?? SETTINGS.find((d) => key.startsWith(`${d.key}.`));
+    throw new Error(`${def?.label ?? key}: ${issue.message}`);
   }
   if (!parsed.data.sceneTypes.length) throw new Error("At least one scene type has to stay allowed.");
 

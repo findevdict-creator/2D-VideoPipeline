@@ -431,3 +431,15 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 @media (max-width: 720px) {
   .setting { grid-template-columns: 1fr; }
 }
+
+/* Narration in other languages */
+.language { border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25)); margin-top: 12px; padding-top: 10px; }
+.language summary { cursor: pointer; }
+.language-line { padding: 10px 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.15)); }
+.language-line p { margin: 4px 0; }
+.language-line textarea { width: 100%; box-sizing: border-box; }
+.language-line audio { height: 30px; max-width: 260px; }
+.export .files li.muted { align-self: center; min-width: 5em; }
+.card > .setting-list { margin: 10px 0; }
+.card > .setting-list label.switch { display: inline-flex; flex-direction: row; width: auto; margin: 0; }
+.card > .setting-list label.switch input { width: auto; margin: 0; }

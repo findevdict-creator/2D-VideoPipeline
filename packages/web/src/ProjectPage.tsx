@@ -1,3 +1,4 @@
+import { LanguagesCard } from "./Languages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, listen, type Snapshot } from "./api";
 import { AssetsTab } from "./Assets";
@@ -1587,6 +1588,37 @@ function ExportCard({ snap, slug, ready }: { snap: Snapshot; slug: string; ready
                     </li>
                   )}
                 </ul>
+                {e.languages.map((l) => (
+                  <ul key={l.language} className="files">
+                    <li className="muted">{l.name}</li>
+                    {l.audioUrl && (
+                      <li>
+                        <a className="btn btn-quiet" href={l.audioUrl} download>
+                          Audio track
+                        </a>
+                      </li>
+                    )}
+                    {l.subtitlesUrl && (
+                      <li>
+                        <a className="btn btn-quiet" href={l.subtitlesUrl} download>
+                          Subtitles
+                        </a>
+                      </li>
+                    )}
+                    {l.youtubeUrl && (
+                      <li>
+                        <a className="btn btn-quiet" href={l.youtubeUrl} target="_blank" rel="noreferrer">
+                          Title and description
+                        </a>
+                      </li>
+                    )}
+                    {l.overLimit > 0 && (
+                      <li>
+                        <span className="chip chip-bad">{l.overLimit} too long</span>
+                      </li>
+                    )}
+                  </ul>
+                ))}
                 <div className="muted small">
                   All of it is in this folder: <code>{e.folderPath}</code>
                 </div>
@@ -1635,6 +1667,7 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
       </section>
       <ThumbnailCard snap={snap} slug={slug} />
       <UploadDetails snap={snap} slug={slug} />
+      <LanguagesCard snap={snap} slug={slug} />
       <ExportCard snap={snap} slug={slug} ready={allApproved} />
       {snap.renders.map((r, i) => (
         <section key={r.id} className="card render">
