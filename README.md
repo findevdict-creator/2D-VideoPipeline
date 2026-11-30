@@ -329,7 +329,7 @@ npm run studio -- retention <project> --notes "38% still watching at 0:30, a dro
 
 ### Is the answer good?
 
-A hook gets a viewer past the first seconds; the answer decides whether they stay and are glad they did. Once every chapter has its scene list, Claude reads the whole script by itself and reports five things, on the **Scenes** and **Video** tabs:
+A hook gets a viewer past the first seconds; the answer decides whether they stay and are glad they did. "Check the answer" on the **Scenes** and **Video** tabs has Claude read the whole script and report five things. It runs only when you ask, never by itself, and is best run once every chapter has its scene list:
 
 - **Payoff**: the promise the title makes and the answer the script gives, a sentence each, rated kept, partly kept or not kept.
 - **The reveal**: the one moment a viewer could not have guessed, and the scene it is in.
@@ -337,7 +337,7 @@ A hook gets a viewer past the first seconds; the answer decides whether they sta
 - **Skipped steps**: a term used before it is explained, a jump in the reasoning, an idea with no example, each with the change to make.
 - **Claims**: every number, name, date and cause is read. With documents in the project, each is checked against them and the ones a document contradicts or does not state are listed. Without documents the check cannot look anything up: it lists what it doubts and confirms nothing.
 
-A promise that is not kept, or a script with no reveal, holds the approval of scene lists until you change the script or choose "Build anyway". Everything else is a warning. The check is Claude's reading and can be wrong, so it never has the last word. While it reads, which takes a few minutes, scene lists wait. A chapter you approved before the last one was written is already being built: the check needs the whole script.
+When you have run it and it finds a promise that is not kept, or a script with no reveal, the approval of scene lists is held until you change the script or choose "Build anyway". Everything else is a warning. The check is Claude's reading and can be wrong, so it never has the last word. With no check run, nothing is held.
 
 ```bash
 npm run studio -- answer <project>          # read the script again

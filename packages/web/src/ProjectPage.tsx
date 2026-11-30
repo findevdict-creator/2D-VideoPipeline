@@ -805,7 +805,7 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
           written.
         </p>
       )}
-      {(snap.answer.check || snap.answer.checking) && <AnswerCard snap={snap} slug={slug} />}
+      {snap.scenes.length > 0 && <AnswerCard snap={snap} slug={slug} />}
       {stale.length > 0 && (
         <section className="notice notice-warn usage">
           <div>
@@ -1446,21 +1446,16 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
 /** The script read for whether its answer is good: the payoff, the reveal, what a viewer could repeat, skipped steps and claims to verify. */
 function AnswerCard({ snap, slug }: { snap: Snapshot; slug: string }) {
   const [busy, act] = useAction();
-  const { check: c, current, needsConfirm, checking } = snap.answer;
+  const { check: c, current, needsConfirm } = snap.answer;
   const hasScript = snap.scenes.length > 0;
   return (
     <section className={`card ${needsConfirm ? "notice-warn" : ""}`}>
       <h3>Is the answer good?</h3>
       <p className="muted">
-        Once every chapter has its scene list, Claude reads the whole script as the viewer it is for: does it deliver what the title promises, is there a moment worth the click, can it be followed, and which statements need checking. It
-        changes nothing. Send a finding as a review note on the chapter or scene it names.
+        When you ask, Claude reads the whole script as the viewer it is for: does it deliver what the title promises, is there a moment worth the click, can it be followed, and which statements need checking. It never starts by itself and
+        changes nothing. It is best run once every chapter has its scene list. Send a finding as a review note on the chapter or scene it names.
       </p>
-      {checking && (
-        <p className="notice">
-          <span className="spinner" /> Claude is reading the script. This takes a few minutes, and scene lists can be approved when it is done.
-        </p>
-      )}
-      {c && !checking && (
+      {c && (
         <div>
           {!current && <p className="notice">The script has changed since this check. Check again to see where it stands now.</p>}
           {c.confirm.length > 0 && (
@@ -1546,12 +1541,12 @@ function AnswerCard({ snap, slug }: { snap: Snapshot; slug: string }) {
         </div>
       )}
       <div className="row">
-        {needsConfirm && !checking && (
+        {needsConfirm && (
           <button className="btn" disabled={busy} onClick={() => act(() => api.confirmAnswer(slug), "Noted. The scene lists can be approved.")}>
             Build anyway
           </button>
         )}
-        <button className={`btn ${c ? "" : "btn-primary"}`} disabled={busy || checking || !hasScript} title={hasScript ? "" : "The check reads the scene lists, which are not written yet"} onClick={() => act(() => api.checkAnswer(slug), "Checked")}>
+        <button className={`btn ${c ? "" : "btn-primary"}`} disabled={busy || !hasScript} title={hasScript ? "" : "The check reads the scene lists, which are not written yet"} onClick={() => act(() => api.checkAnswer(slug), "Checked")}>
           {busy ? "Claude is reading…" : c ? "Check again" : "Check the answer"}
         </button>
       </div>

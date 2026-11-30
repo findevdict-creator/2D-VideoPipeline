@@ -41,8 +41,8 @@ findings.
 ## Check the answer
 
 A hook only gets a viewer past the first seconds. Whether they stay, and are glad they did,
-depends on the answer. The studio reads the whole script for that by itself once every
-chapter has its scene list, and again on request:
+depends on the answer. The studio reads the whole script for that only when asked, never
+by itself. Run it once every chapter has its scene list:
 
 ```
 npm run studio -- answer <project>

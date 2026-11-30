@@ -265,7 +265,7 @@ test("the answer check's verdict is read, and a broken promise or a missing reve
   assert.throws(() => parseAnswerCheck('{"reveal": {"found": true}}', "abc", false), /no verdict on the payoff/);
 });
 
-test("the answer check runs once the scene lists are written and holds approval until a serious finding is accepted", async () => {
+test("the answer check runs only when asked, and then holds approval until a serious finding is accepted", async () => {
   const studio = await tempStudio();
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
   const server = await startServer(studio, { port: 0, orchestrator: o });
@@ -282,13 +282,15 @@ test("the answer check runs once the scene lists are written and holds approval 
       assert.equal(o.approveStage(project.id).stage, stage);
       await o.idle();
     }
-    // Every chapter has its scene list, so the script was read without anyone asking.
+    // Every chapter has its scene list, and nothing was read: the check never starts by itself.
+    assert.equal(getAnswerCheck(studio, project.id), undefined, "the check does not run by itself");
+    assert.deepEqual((await call("GET", `/api/projects/${project.slug}`)).data.answer, { check: null, current: false, needsConfirm: false });
+    assert.equal((await call("POST", `/api/projects/${project.slug}/answer`, {})).status, 200);
     const first = getAnswerCheck(studio, project.id)!;
-    assert.ok(first, "the check ran by itself");
     assert.equal(first.script, scriptFingerprint(studio, project.id));
     assert.deepEqual([answerStatus(studio, project.id).current, answerStatus(studio, project.id).needsConfirm], [true, false]);
     const snap = (await call("GET", `/api/projects/${project.slug}`)).data;
-    assert.deepEqual([snap.answer.current, snap.answer.needsConfirm, snap.answer.checking], [true, false, false]);
+    assert.deepEqual([snap.answer.current, snap.answer.needsConfirm], [true, false]);
 
     // A check that found a broken promise holds every approval back until the person accepts it.
     const p = projectPaths(studio, project);
