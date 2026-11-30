@@ -1,6 +1,6 @@
 # 3D scenes
 
-A scene of type `r3f` is a React component like any other scene, with a 3D picture inside it. The 3D part is drawn with [react-three-fiber](https://r3f.docs.pmnd.rs) (three.js as React elements) inside `<Scene3D>`. Everything in [README.md](README.md) still applies: cues, the theme, captions, the safe area, and 2D components such as `<Label>` drawn on top.
+A scene of type `r3f` is a React component like any other scene, with a 3D picture inside it. The 3D part is drawn with [react-three-fiber](https://r3f.docs.pmnd.rs) (three.js as React elements) inside `<Scene3D>`. Everything in [README.md](README.md) still applies: cues, the theme, captions, the safe area, and 2D components such as `<Label>` drawn on top. The video's shared components and characters (`@shared/<Name>`) are 2D too: draw them on top of the 3D picture, next to the labels, not inside `<Scene3D>`.
 
 ```tsx
 import React from "react";

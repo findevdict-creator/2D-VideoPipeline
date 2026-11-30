@@ -5,12 +5,14 @@ import { framesToCheck } from "../../render/remotion.js";
 import { loadPronunciations } from "../../voice/text.js";
 import { buildSceneData } from "../renderers/sceneData.js";
 import { rendererFor } from "../renderers/registry.js";
+import { sharedImports } from "../renderers/remotion.js";
 import type { QualitySettings, RenderContext } from "../renderers/types.js";
 import type { Studio } from "../studio.js";
 import { getClip, saveClip, type Clip, type ClipQuality } from "../store/clips.js";
 import { fromRow } from "../store/mapping.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { currentVersion, getScene, getVersion, hashText, setSceneStatus, updateVersion, versionPaths, type SceneVersion, type Still } from "../store/scenes.js";
+import { currentVersion, getScene, getVersion, hashText, setSceneStatus, setSpecUses, updateVersion, versionPaths, type SceneVersion, type Still } from "../store/scenes.js";
+import { listShared, type SharedAsset } from "../store/shared.js";
 import { ensureVoice } from "../voice.js";
 import { checkSpecAssets } from "./validate.js";
 
@@ -59,12 +61,47 @@ export async function sceneContext(studio: Studio, sceneId: string, log: Log = q
   };
 }
 
+/** Scene types whose code can import the project's shared components. */
+const IMPORTS_SHARED = new Set(["remotion-2d", "r3f"]);
+
+/** True when a text names a shared asset: "TopicBadge" is also found as "topic badge" or "topic-badge". */
+export function mentionsShared(text: string, name: string): boolean {
+  const words = name.split(/(?<=[a-z0-9])(?=[A-Z])/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`\\b${words.join("[\\s-]?")}s?\\b`, "i").test(text);
+}
+
+/**
+ * Make the scene's "uses" list say what its code really imports, so a scene is marked
+ * stale exactly when a shared asset it draws changes. Returns a note for each shared
+ * asset the scene's plan or spec names but its code does not import.
+ */
+function syncSharedUse(ctx: RenderContext): string[] {
+  const { studio, project, scene, version } = ctx;
+  if (!IMPORTS_SHARED.has(version.spec.type) || !ctx.sourceFile || !fs.existsSync(ctx.sourceFile)) return [];
+  const built = listShared(studio, project.id).filter((s) => s.currentVersion > 0);
+  if (!built.length) return [];
+  const sharedDir = projectPaths(studio, project).sharedComponents;
+  const imported = new Set(sharedImports(fs.readFileSync(ctx.sourceFile, "utf8"), sharedDir).map((file) => path.basename(file).replace(/\.tsx?$/, "")));
+  const used = built.filter((s) => imported.has(s.name));
+  const listed = new Map(version.spec.uses.map((u) => [u.name, u.version]));
+  const uses = used.map((s) => ({ name: s.name, version: listed.get(s.name) ?? s.currentVersion }));
+  if (JSON.stringify(uses) !== JSON.stringify(version.spec.uses)) ctx.version = setSpecUses(studio, version.id, uses);
+
+  const spec = version.spec;
+  const text = [scene.plan.visualIdea, scene.plan.purpose, spec.purpose, spec.visual.description, spec.visual.layout, ...spec.visual.elements.map((e) => `${e.id} ${e.description}`)].join("\n");
+  const what = (s: SharedAsset) => (s.kind === "character" ? "character" : "component");
+  return built
+    .filter((s) => !imported.has(s.name) && mentionsShared(text, s.name))
+    .map((s) => `The plan names the shared ${what(s)} "${s.name}", but the scene's code does not import it from "@shared/${s.name}", so it may be drawn differently here than in other scenes.`);
+}
+
 /** Problems that would stop this scene from rendering. Saved on the version, so the GUI can show them. */
 export async function checkScene(studio: Studio, sceneId: string, log: Log = quiet): Promise<string[]> {
   const ctx = await sceneContext(studio, sceneId, log);
   const problems = checkSpecAssets(studio, ctx.project.id, ctx.version.spec);
   const notes: string[] = [];
   if (!problems.length) problems.push(...(await rendererFor(ctx.version.spec.type).check(ctx, notes)));
+  notes.push(...syncSharedUse(ctx));
   updateVersion(studio, ctx.version.id, { checkProblems: problems, checkNotes: notes });
   return problems;
 }
