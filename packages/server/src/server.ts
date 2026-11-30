@@ -25,6 +25,7 @@ import { prepareDocument, setDocumentUse } from "@studio/core/studio/documents";
 import { addLink } from "@studio/core/studio/links";
 import { saveYouTubeDetails, writeYouTubeDetails } from "@studio/core/studio/youtube";
 import { writeRetentionCheck } from "@studio/core/studio/retention";
+import { confirmAnswerCheck, writeAnswerCheck } from "@studio/core/studio/answer";
 import { getRun, readRunLog } from "@studio/core/studio/store/runs";
 import { chooseColours, deleteScene, getScene, moveScene, rollbackScene, setTheme, updatePlan } from "@studio/core/studio/store/scenes";
 import { closeSharedRequest } from "@studio/core/studio/store/shared";
@@ -143,6 +144,20 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("POST", "/api/projects/:project/retention", async ({ params, body }) => {
     try {
       return await writeRetentionCheck(studio, getProject(studio, params.project!).id, { notes: notes(body) || undefined });
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  route("POST", "/api/projects/:project/answer", async ({ params }) => {
+    try {
+      return await writeAnswerCheck(studio, getProject(studio, params.project!).id);
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  route("POST", "/api/projects/:project/answer/confirm", ({ params }) => {
+    try {
+      return confirmAnswerCheck(studio, getProject(studio, params.project!).id);
     } catch (err) {
       throw new Refused((err as Error).message);
     }

@@ -98,7 +98,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
 
       {current === "plan" && <PlanTab snap={snap} />}
       {current === "shared" && <SharedTab snap={snap} />}
-      {current === "scenes" && <ScenesTab snap={snap} onOpen={setOpenScene} open={openScene} />}
+      {current === "scenes" && <ScenesTab snap={snap} slug={slug} onOpen={setOpenScene} open={openScene} />}
       {current === "assets" && <AssetsTab snap={snap} slug={slug} />}
       {current === "activity" && <ActivityTab snap={snap} />}
       {current === "video" && <VideoTab snap={snap} slug={slug} onOpenScenes={() => go(`${base}/scenes`)} />}
@@ -785,7 +785,7 @@ const SCENE_FILTERS: { id: string; name: string; statuses?: string[] }[] = [
   { id: "approved", name: "Approved", statuses: ["approved"] },
 ];
 
-function ScenesTab({ snap, open, onOpen }: { snap: Snapshot; open?: string; onOpen: (id: string) => void }) {
+function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string; open?: string; onOpen: (id: string) => void }) {
   const [busy, act] = useAction();
   const [revising, setRevising] = useState<string>();
   const [watching, setWatching] = useState<string>();
@@ -805,6 +805,7 @@ function ScenesTab({ snap, open, onOpen }: { snap: Snapshot; open?: string; onOp
           written.
         </p>
       )}
+      {(snap.answer.check || snap.answer.checking) && <AnswerCard snap={snap} slug={slug} />}
       {stale.length > 0 && (
         <section className="notice notice-warn usage">
           <div>
@@ -1442,6 +1443,122 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
   );
 }
 
+/** The script read for whether its answer is good: the payoff, the reveal, what a viewer could repeat, skipped steps and claims to verify. */
+function AnswerCard({ snap, slug }: { snap: Snapshot; slug: string }) {
+  const [busy, act] = useAction();
+  const { check: c, current, needsConfirm, checking } = snap.answer;
+  const hasScript = snap.scenes.length > 0;
+  return (
+    <section className={`card ${needsConfirm ? "notice-warn" : ""}`}>
+      <h3>Is the answer good?</h3>
+      <p className="muted">
+        Once every chapter has its scene list, Claude reads the whole script as the viewer it is for: does it deliver what the title promises, is there a moment worth the click, can it be followed, and which statements need checking. It
+        changes nothing. Send a finding as a review note on the chapter or scene it names.
+      </p>
+      {checking && (
+        <p className="notice">
+          <span className="spinner" /> Claude is reading the script. This takes a few minutes, and scene lists can be approved when it is done.
+        </p>
+      )}
+      {c && !checking && (
+        <div>
+          {!current && <p className="notice">The script has changed since this check. Check again to see where it stands now.</p>}
+          {c.confirm.length > 0 && (
+            <div className={c.confirmedAt ? "muted" : "notice notice-bad"}>
+              <strong>{c.confirmedAt ? "You chose to build anyway:" : "Look at this before scenes are built:"}</strong>
+              <ul>
+                {c.confirm.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p>
+            <strong>Payoff: {c.payoff.rating}.</strong> {c.payoff.why}
+          </p>
+          {c.payoff.promise && (
+            <p className="muted small">
+              Promised: {c.payoff.promise}
+              <br />
+              Delivered: {c.payoff.answer}
+            </p>
+          )}
+          {(c.reveal.where || c.reveal.what) && (
+            <p>
+              <strong>{c.reveal.found ? `The reveal (${c.reveal.where}):` : "No reveal found."}</strong> {c.reveal.what}
+            </p>
+          )}
+          {c.payoff.promise && (
+            <div>
+              <strong>What a viewer could say afterwards</strong>
+              {c.explainBack.length ? (
+                <ul>
+                  {c.explainBack.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">Nothing clear enough to repeat. The explanation does not hold together yet.</p>
+              )}
+            </div>
+          )}
+          {c.gaps.length > 0 && (
+            <div>
+              <strong>Skipped steps</strong>
+              <ul>
+                {c.gaps.map((g, i) => (
+                  <li key={i} style={{ marginBottom: 8 }}>
+                    <strong>
+                      {g.where} ({g.kind})
+                    </strong>
+                    : {g.problem}
+                    <br />
+                    <span className="muted">Change: {g.fix}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {c.claimsChecked > 0 && (
+            <div>
+              <strong>
+                Claims: {c.claimsChecked} read{c.againstDocuments ? " against your documents" : ""}, {c.claims.length} to look at
+              </strong>
+              {!c.againstDocuments && <p className="muted small">No documents were given, and this check cannot look anything up. It marks what it doubts; it does not confirm the rest.</p>}
+              <ul>
+                {c.claims.map((claim, i) => (
+                  <li key={i} style={{ marginBottom: 8 }}>
+                    <strong>
+                      {claim.where} ({claim.state})
+                    </strong>
+                    : {claim.claim}
+                    {claim.note && (
+                      <>
+                        <br />
+                        <span className="muted">{claim.note}</span>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="row">
+        {needsConfirm && !checking && (
+          <button className="btn" disabled={busy} onClick={() => act(() => api.confirmAnswer(slug), "Noted. The scene lists can be approved.")}>
+            Build anyway
+          </button>
+        )}
+        <button className={`btn ${c ? "" : "btn-primary"}`} disabled={busy || checking || !hasScript} title={hasScript ? "" : "The check reads the scene lists, which are not written yet"} onClick={() => act(() => api.checkAnswer(slug), "Checked")}>
+          {busy ? "Claude is reading…" : c ? "Check again" : "Check the answer"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** The script read for what would make a viewer leave: the opening, the stretches that drag, the ending. */
 function RetentionCard({ snap, slug }: { snap: Snapshot; slug: string }) {
   const [busy, act] = useAction();
@@ -1802,6 +1919,7 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
           </div>
         )}
       </section>
+      <AnswerCard snap={snap} slug={slug} />
       <RetentionCard snap={snap} slug={slug} />
       <ThumbnailCard snap={snap} slug={slug} />
       <UploadDetails snap={snap} slug={slug} />

@@ -327,6 +327,23 @@ npm run studio -- retention <project>
 npm run studio -- retention <project> --notes "38% still watching at 0:30, a drop at 1:10"
 ```
 
+### Is the answer good?
+
+A hook gets a viewer past the first seconds; the answer decides whether they stay and are glad they did. Once every chapter has its scene list, Claude reads the whole script by itself and reports five things, on the **Scenes** and **Video** tabs:
+
+- **Payoff**: the promise the title makes and the answer the script gives, a sentence each, rated kept, partly kept or not kept.
+- **The reveal**: the one moment a viewer could not have guessed, and the scene it is in.
+- **Explain-back**: what a viewer could tell a friend afterwards, in at most three sentences. None means the explanation does not hold together yet.
+- **Skipped steps**: a term used before it is explained, a jump in the reasoning, an idea with no example, each with the change to make.
+- **Claims**: every number, name, date and cause is read. With documents in the project, each is checked against them and the ones a document contradicts or does not state are listed. Without documents the check cannot look anything up: it lists what it doubts and confirms nothing.
+
+A promise that is not kept, or a script with no reveal, holds the approval of scene lists until you change the script or choose "Build anyway". Everything else is a warning. The check is Claude's reading and can be wrong, so it never has the last word. While it reads, which takes a few minutes, scene lists wait. A chapter you approved before the last one was written is already being built: the check needs the whole script.
+
+```bash
+npm run studio -- answer <project>          # read the script again
+npm run studio -- answer <project> --yes    # build anyway
+```
+
 The thumbnail card lists the ideas Claude considered and did not draw. YouTube can test up to three thumbnails and three titles against each other and keeps the one with the most watch time, so ask for one of them and upload both.
 
 ## How Claude works on a project
@@ -423,6 +440,7 @@ npm run studio -- exports <project>
 npm run studio -- thumbnail <project>                 # Claude designs a thumbnail; --notes to ask for changes
 npm run studio -- youtube <project>                   # title, description and tags for the upload
 npm run studio -- retention <project>                 # read the script for what would make a viewer leave
+npm run studio -- answer <project>                    # read the script for whether its answer is good (--yes to build anyway)
 npm run studio -- voice <project> bm_george           # the narrator; add slow, normal or fast
 npm run studio -- images <project> on                 # allow AI-generated images for this video
 npm run studio -- asset add <project> photo.png --reference style --note "the colours, not the people"

@@ -13,6 +13,8 @@ import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
 import { fullDescription, getYouTubeDetails, parseDetails, TAGS_MAX, tidyDetails, uploadSheet, videoBrief, writeYouTubeDetails } from "../packages/core/src/studio/youtube.js";
 import { getRetentionCheck, measuredFindings, measureScript, packaging, parseRetentionCheck, retentionReport, scriptLines, writeRetentionCheck } from "../packages/core/src/studio/retention.js";
+import { answerReport, answerStatus, getAnswerCheck, parseAnswerCheck, scriptFingerprint } from "../packages/core/src/studio/answer.js";
+import { listChapters } from "../packages/core/src/studio/store/chapters.js";
 import { pngSize } from "./helpers/media.js";
 import { NoRenderOrchestrator } from "./helpers/orchestrator.js";
 import { BROWSER, needsBrowser, tempStudio } from "./helpers/studio.js";
@@ -229,6 +231,86 @@ test("the retention check reads the scene lists, is kept with the project, and t
     const run = listRuns(studio, project.id).find((r) => r.targetKind === "outline")!;
     const got = (await callTool({ studio, projectId: project.id, run, log: () => {} }, "project_get", {})).output as any;
     assert.equal(got.packaging.title, project.title);
+  } finally {
+    await server.close();
+    o.stop();
+    studio.close();
+  }
+});
+
+// ---------- Answer check ----------
+
+test("the answer check's verdict is read, and a broken promise or a missing reveal asks for confirmation", () => {
+  const good = parseAnswerCheck(
+    'Sure: {"payoff": {"promise": "Why four satellites.", "answer": "The fourth sets the clock.", "rating": "Kept", "why": "It answers at the depth promised."}, "reveal": {"found": true, "where": "2.1 The clock", "what": "The receiver has no good clock."}, "explainBack": ["a", "b", "c", "d"], "gaps": [{"where": "1.2 Orbits", "kind": "term", "problem": "Trilateration is not explained.", "fix": "Say it is finding a place from distances."}, {"where": "x", "problem": ""}], "claimsChecked": 9, "claims": [{"where": "1.1 Open", "claim": "31 satellites", "state": "supported", "note": ""}, {"where": "2.2 Speed", "claim": "Signals take 67 ms", "state": "something else", "note": "Check the figure."}]}',
+    "abc",
+    false,
+  );
+  assert.deepEqual([good.payoff.rating, good.reveal.found, good.confirm, good.confirmedAt, good.script], ["kept", true, [], null, "abc"]);
+  assert.equal(good.explainBack.length, 3);
+  assert.deepEqual(good.gaps.map((g) => g.kind), ["term"], "a gap with no problem is dropped");
+  assert.equal(good.claimsChecked, 9);
+  // With no documents nothing can be called supported, and an unknown state is one to verify.
+  assert.deepEqual(good.claims.map((c) => c.state), ["verify", "verify"]);
+  assert.equal(parseAnswerCheck('{"payoff": {"rating": "kept"}, "reveal": {"found": true}, "claims": [{"claim": "31 satellites", "state": "supported"}, {"claim": "In orbit since 1978", "state": "contradicted", "note": "Page 3 says 1973."}]}', "abc", true).claims.length, 1, "a claim the documents support is counted, not listed");
+
+  const bad = parseAnswerCheck('{"payoff": {"promise": "p", "answer": "a", "rating": "not_kept", "why": "It explains orbits instead."}, "reveal": {"found": false, "what": "Every step is the expected one."}}', "abc", false);
+  assert.equal(bad.payoff.rating, "not kept");
+  assert.equal(bad.confirm.length, 2);
+  assert.match(bad.confirm[0]!, /does not deliver what the title promises\. It explains orbits instead\./);
+  assert.match(bad.confirm[1]!, /no moment a viewer could not have guessed/);
+  assert.match(answerReport(bad), /^LOOK AT THIS FIRST[\s\S]*Payoff:  not kept[\s\S]*Reveal: none found[\s\S]*Nothing clear enough to repeat/);
+  assert.equal(parseAnswerCheck('{"payoff": {"rating": "partly kept"}, "reveal": {"found": true}}', "abc", false).confirm.length, 0, "a thinner payoff is a warning, not a stop");
+  assert.throws(() => parseAnswerCheck("no json", "abc", false), /could not be read/);
+  assert.throws(() => parseAnswerCheck('{"reveal": {"found": true}}', "abc", false), /no verdict on the payoff/);
+});
+
+test("the answer check runs once the scene lists are written and holds approval until a serious finding is accepted", async () => {
+  const studio = await tempStudio();
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const server = await startServer(studio, { port: 0, orchestrator: o });
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${server.url}${path}`, { method, headers: { "x-studio": "1", "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  try {
+    const project = createProject(studio, { description: DESCRIPTION, targetDurationSec: 60 });
+    assert.equal((await call("POST", `/api/projects/${project.slug}/answer`, {})).status, 400, "there is no script to read yet");
+    o.startStage(project.id);
+    await o.idle();
+    for (const stage of ["bible", "foundation", "chapters"]) {
+      assert.equal(o.approveStage(project.id).stage, stage);
+      await o.idle();
+    }
+    // Every chapter has its scene list, so the script was read without anyone asking.
+    const first = getAnswerCheck(studio, project.id)!;
+    assert.ok(first, "the check ran by itself");
+    assert.equal(first.script, scriptFingerprint(studio, project.id));
+    assert.deepEqual([answerStatus(studio, project.id).current, answerStatus(studio, project.id).needsConfirm], [true, false]);
+    const snap = (await call("GET", `/api/projects/${project.slug}`)).data;
+    assert.deepEqual([snap.answer.current, snap.answer.needsConfirm, snap.answer.checking], [true, false, false]);
+
+    // A check that found a broken promise holds every approval back until the person accepts it.
+    const p = projectPaths(studio, project);
+    const serious = { ...first, payoff: { ...first.payoff, rating: "not kept" }, confirm: ["The video does not deliver what the title promises."] };
+    fs.writeFileSync(p.at("answer.json"), JSON.stringify(serious));
+    const chapter = listChapters(studio, project.id)[0]!;
+    assert.throws(() => o.approveChapter(chapter.id), /The answer check found something[\s\S]*does not deliver what the title promises[\s\S]*Build anyway/);
+    assert.throws(() => o.approveStage(project.id), /The answer check found something/);
+    assert.equal(getProject(studio, project.id).stage, "chapters", "nothing was approved");
+    assert.equal((await call("GET", `/api/projects/${project.slug}`)).data.answer.needsConfirm, true);
+
+    const confirmed = await call("POST", `/api/projects/${project.slug}/answer/confirm`, {});
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
+    assert.ok(confirmed.data.confirmedAt);
+    assert.equal(answerStatus(studio, project.id).needsConfirm, false);
+    assert.equal(o.approveStage(project.id).stage, "scenes");
+    await o.idle();
+
+    // Asked for again by hand, it is written fresh and the earlier acceptance is gone.
+    const again = await call("POST", `/api/projects/${project.slug}/answer`, {});
+    assert.equal(again.status, 200, JSON.stringify(again.data));
+    assert.equal(again.data.confirmedAt, null);
   } finally {
     await server.close();
     o.stop();
