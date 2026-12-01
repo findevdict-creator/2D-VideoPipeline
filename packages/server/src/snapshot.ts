@@ -20,11 +20,14 @@ import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/s
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, projectPaths, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
-import { getScene, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
+import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions } from "@studio/core/studio/store/shared";
 import { getVoiceTrack } from "@studio/core/studio/voice";
+import { getLanguageTrack } from "@studio/core/studio/dub";
+import { LANGUAGES } from "@studio/core/studio/model/language";
+import { listTranslations, textHash } from "@studio/core/studio/translations";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { modelThumbnail } from "@studio/core/studio/renderers/modelPreview";
 import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/renderers/registry";
@@ -274,6 +277,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     thumbnail: thumbnailView(studio, project),
     /** The title, description and tags for uploading, once written. */
     youtube: getYouTubeDetails(studio, project.id) ?? null,
+    /** Narration in more languages: which are chosen, and every scene's line in each. */
+    languages: languagesView(studio, project, scenes),
     /** The script read against the retention guide: what would make a viewer leave, once checked. */
     retention: getRetentionCheck(studio, project.id) ?? null,
     /** The script read for whether its answer is good, once the person asked for it: whether it is out of date, or waits for the person's confirmation. */
@@ -356,6 +361,44 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       thumbnailUrl: fileUrl(studio, project, e.files.thumbnail),
       descriptionUrl: fileUrl(studio, project, e.files.description),
       youtubeUrl: fileUrl(studio, project, e.files.youtube),
+      languages: (e.files.languages ?? []).map((l) => ({ ...l, audioUrl: fileUrl(studio, project, l.audio), subtitlesUrl: fileUrl(studio, project, l.subtitles), youtubeUrl: fileUrl(studio, project, l.youtube) })),
+    })),
+  };
+}
+
+/** The languages a video can also be narrated in, and for each one in use, every scene's line next to its English. */
+function languagesView(studio: Studio, project: Project, scenes: Scene[]) {
+  const all = listTranslations(studio, project.id);
+  const chosen = project.settings.languages.codes;
+  const codes = LANGUAGES.map((l) => l.code).filter((c) => chosen.includes(c) || all.some((t) => t.language === c));
+  return {
+    available: LANGUAGES.map((l) => ({ code: l.code, name: l.name, voices: l.voices, needs: l.needs ?? null })),
+    chosen,
+    maxSpeedUp: project.settings.languages.maxSpeedUp,
+    silent: studio.config.voice.engine === "mock",
+    made: codes.map((code) => ({
+      code,
+      name: LANGUAGES.find((l) => l.code === code)!.name,
+      lines: scenes.map((scene) => {
+        const versionId = scene.approvedVersionId ?? scene.currentVersionId;
+        const english = (versionId ? getVersion(studio, versionId).spec.narration : undefined) ?? scene.plan.narration;
+        const t = all.find((x) => x.sceneId === scene.id && x.language === code);
+        const track = t?.trackId ? getLanguageTrack(studio, t.trackId) : undefined;
+        return {
+          sceneId: scene.id,
+          label: sceneLabel(studio, scene),
+          title: scene.title,
+          english,
+          text: t?.text ?? "",
+          edited: Boolean(t?.edited),
+          /** True when the English narration changed after the line was written. */
+          outdated: Boolean(t && t.sourceHash !== textHash(english.replace(/\s+/g, " ").trim())),
+          status: t?.status ?? null,
+          note: t?.note ?? null,
+          speedUp: track?.speedUp ?? null,
+          audioUrl: track ? fileUrl(studio, project, track.audioPath) : null,
+        };
+      }),
     })),
   };
 }

@@ -99,6 +99,8 @@ export const api = {
   renderScene: (id: string) => request("POST", `/api/scenes/${id}/render`, {}),
   compare: (id: string, a: number, b: number) => request<Comparison>("GET", `/api/scenes/${id}/compare?a=${a}&b=${b}`),
   exportVideo: (slug: string, options: { format: string; zoom?: number; fit?: string; captions?: boolean; chapterId?: string }) => request("POST", `/api/projects/${encodeURIComponent(slug)}/export`, options),
+  makeLanguages: (slug: string, languages?: string[]) => request("POST", `/api/projects/${encodeURIComponent(slug)}/languages`, { languages }),
+  saveTranslation: (sceneId: string, language: string, text: string) => request("PUT", `/api/scenes/${sceneId}/translations/${language}`, { text }),
   moveScene: (id: string, direction: "earlier" | "later") => request("POST", `/api/scenes/${id}/move`, { direction }),
   deleteScene: (id: string) => request("DELETE", `/api/scenes/${id}`),
   rollbackScene: (id: string, version: number) => request("POST", `/api/scenes/${id}/rollback`, { version }),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LANGUAGES, LANGUAGE_CODES } from "./language.js";
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a hex colour like #1A2B3C");
 
@@ -199,6 +200,30 @@ export const ProjectSettingsSchema = z.object({
       stillScale: z.number().min(0.1).max(1).default(0.5),
       /** Still frames Claude looks at per scene when it asks for none in particular. */
       stillsPerScene: z.number().int().min(1).max(8).default(3),
+    })
+    .prefault({}),
+  /**
+   * Narration in more languages. The video is rendered once; each language gets an audio
+   * file of the video's exact length, to upload as an extra audio track. See studio/dub.ts.
+   */
+  languages: z
+    .object({
+      /** The languages to make, by code. */
+      codes: z.array(z.enum(LANGUAGE_CODES)).default([]),
+      /** Who speaks each language: a Kokoro voice of that language, or clone.<name> for a cloned voice. */
+      voices: z.object(Object.fromEntries(LANGUAGES.map((l) => [l.code, z.string().default(l.voices[0]!)]))).prefault({}),
+      /** A line that runs longer than its scene is spoken up to this much faster before it is shortened. */
+      maxSpeedUp: z.number().min(1).max(1.5).default(1.15),
+      /** Words that stay as they are in every language: names, formulas, what the picture shows as text. Separated by commas. */
+      keepTerms: z.string().default(""),
+      /** How the translation should read, in a sentence. */
+      style: z.string().default(""),
+      /** Write a subtitle file for each language. */
+      subtitles: z.boolean().default(true),
+      /** Translate the upload title and description for each language. */
+      uploadDetails: z.boolean().default(true),
+      /** The kind of audio file written. */
+      format: z.enum(["m4a", "mp3", "wav"]).default("m4a"),
     })
     .prefault({}),
   /** What a new set of Shorts starts from. */

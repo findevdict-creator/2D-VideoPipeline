@@ -150,7 +150,8 @@ function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (v
     const has = (v: string) => on.has(v) || (v === "r3f" && on.has("blender"));
     const toggle = (v: string) => {
       const next = s.choices!.map((c) => c.value).filter((c) => (c === v ? !has(c) : has(c)));
-      if (next.length) onSet(next);
+      // A video needs a scene type; it needs no second language.
+      if (next.length || s.key !== "sceneTypes") onSet(next);
     };
     return (
       <div className="setting-list">

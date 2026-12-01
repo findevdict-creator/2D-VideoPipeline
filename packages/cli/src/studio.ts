@@ -15,7 +15,8 @@ import { answerReport, confirmAnswerCheck, writeAnswerCheck } from "@studio/core
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { chooseColours, type ColourChoice, deleteScene, findScene, getScene, listReviews, listScenes, listVersions, moveScene, rollbackScene, sceneLabel, setTheme } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
-import { type Fit, EXPORT_FORMATS, exportFormat, exportVideo, listExports } from "@studio/core/studio/export";
+import { type Fit, EXPORT_FORMATS, addLanguages, exportFormat, exportVideo, listExports } from "@studio/core/studio/export";
+import { LANGUAGES } from "@studio/core/studio/model/language";
 import { ensureVoice } from "@studio/core/studio/voice";
 import { REFERENCE_ROLES } from "@studio/core/studio/model/asset";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
@@ -68,6 +69,7 @@ Usage:
   npm run studio -- export <project>                 export the approved video as a package (--format landscape|shorts|square, --chapter, --fit, --zoom, --subtitles)
   npm run studio -- voice <project> [voice] [slow|normal|fast]   show the voices, or choose who narrates and how fast
   npm run studio -- thumbnail <project>              have Claude design the thumbnail (--notes to ask for changes)
+  npm run studio -- languages <project> [hi es ...]  add narration in other languages to the latest export: an audio file and subtitles each, nothing is rendered
   npm run studio -- youtube <project>                have Claude write the title, description and tags for uploading (--notes)
   npm run studio -- retention <project>              have Claude read the script for what would make a viewer leave (--notes for numbers from YouTube's analytics)
   npm run studio -- answer <project>                 have Claude read the script for whether its answer is good: payoff, reveal, clarity, claims (--yes to build anyway)
@@ -590,6 +592,26 @@ async function run(
     console.log(`${result.rendered} clip(s) rendered, ${result.reused} reused. ${EXPORT_FORMATS[e.format].name}, ${e.width} by ${e.height}, ${e.durationSec.toFixed(1)}s.`);
     console.log(`Package: ${result.folder}`);
     for (const note of e.notes) console.log(`Note: ${note}`);
+    return;
+  }
+  if (command === "languages") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const asked = rest.slice(1);
+    if (!asked.length && !project.settings.languages.codes.length) {
+      console.log(`No language is chosen for ${project.slug}. Name them here, or tick them in the studio's page under Settings → Languages.`);
+      console.log(`The languages are: ${LANGUAGES.map((l) => `${l.code} (${l.name})`).join(", ")}.`);
+      console.log(`\nFor example: npm run studio -- languages ${project.slug} hi es`);
+      return;
+    }
+    const result = await addLanguages(studio, project.id, { languages: asked.length ? asked : undefined, log });
+    for (const l of result.languages) {
+      console.log(`\n${l.name}: ${l.lines} line(s), ${l.spedUp} spoken faster to fit, ${l.shortened} shortened, ${l.overLimit} past the speed limit.`);
+      console.log(`  Audio:     ${projectPaths(studio, project).abs(l.audio)}`);
+      if (l.subtitles) console.log(`  Subtitles: ${projectPaths(studio, project).abs(l.subtitles)}`);
+      if (l.youtube) console.log(`  Title and description: ${projectPaths(studio, project).abs(l.youtube)}`);
+      for (const note of l.notes) console.log(`  Note: ${note}`);
+    }
+    console.log(`\nOn YouTube: open the video in YouTube Studio, go to Languages, add each language and upload its audio file and its subtitles.`);
     return;
   }
   if (command === "exports") {

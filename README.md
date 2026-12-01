@@ -348,6 +348,39 @@ A package is a folder under `exports/` in the project:
 
 YouTube takes Shorts of up to three minutes. A longer 9:16 export is still made, with a note, and one chapter can be exported by itself.
 
+### Other languages
+
+A video can be narrated in more languages without being rendered again. The picture is made once, in English. Each extra language becomes an audio file exactly as long as the video, with the same music and sound effects, which you add to the video on YouTube as another audio track (YouTube Studio → the video → **Languages**).
+
+Tick the languages under **Video → Other languages** (or in **Settings → Languages** at any level), then press **Translate and make the audio**. It works from the latest export, so export the video first.
+
+A scene's picture is as long as its English narration, so every line has to be said in the same time:
+
+1. Claude translates each scene's line for the time its English line takes, and keeps the words you listed as they are.
+2. The line is recorded and measured against its scene. One that runs over is spoken a little faster, up to the limit in the settings (1.15x to start with, which is hard to notice).
+3. Past that limit Claude shortens the line, and it is recorded again.
+4. A line that still does not fit, or one you wrote yourself, is spoken as fast as it takes and marked **Too long**, with what to do about it. Nothing is cut off silently.
+
+The music dips under the new speech, not under where the English was. Sound effects stay where they are, because the picture reacts at those moments. Words in the picture and captions drawn in it stay English, so each language also gets its own subtitle file.
+
+Every line is shown next to its English, with a player. Change the wording and press **Save my wording**: your line is kept as written and never translated or shortened again. Making the audio again records only the lines that changed.
+
+| Language | Code | Needs |
+|---|---|---|
+| Hindi, Spanish, French, Italian, Portuguese (Brazil) | `hi` `es` `fr` `it` `pt` | nothing beyond `npm run setup:voice` |
+| Japanese, Chinese (Mandarin) | `ja` `zh` | `npm run setup:languages` |
+
+Each language has a voice setting. It takes one of Kokoro's voices for that language, or `clone.<name>` for a voice you cloned the Kokoro way, which is then laid over a Kokoro voice that speaks the language. A voice cloned with Chatterbox speaks English only for now.
+
+```bash
+npm run studio -- languages <project> hi es     # add Hindi and Spanish to the latest export
+npm run studio -- languages <project>           # the languages ticked in the settings
+```
+
+The export folder gains, per language: `<video>.hi.m4a` (the audio track), `<video>.hi.srt` (subtitles) and, when upload details are written, `youtube.hi.txt` (the title and description in that language). With languages ticked in the settings, every new export makes them too.
+
+Settings, each at the studio, project and video level, and at the scene level where a scene can differ: which languages, the voice per language, the fastest a line may be sped up, words kept as they are, how translations should read, whether subtitles and upload details are translated, and the audio file's kind (M4A, MP3 or WAV).
+
 ### Thumbnail
 
 On the **Video** tab, "Design a thumbnail" has Claude design one for the video at 1280 by 720, as soon as the outline exists. It follows [`packages/lib/guides/thumbnail-design.md`](packages/lib/guides/thumbnail-design.md), the studio's guide for thumbnails that get clicked: one promise, at most three elements, no more than three words of text that add to the title instead of repeating it, one large subject shown at its unfinished moment and seen in the video's first seconds, strong contrast with one accent colour, a look unlike the other thumbnails on the subject, one style from video to video, and nothing in the lower right corner where the video's length is shown. Claude sketches three ideas from different angles, builds the strongest, and checks it at 320 by 180 and at the 160 by 90 a phone shows before it saves. The studio refuses text of more than three words and any word that is in the upload title. The card names the angle Claude drew and the angles it did not, so a second thumbnail made here or with an image generator differs in idea and is worth testing against it.
@@ -535,14 +568,14 @@ The GUI's server listens on your own computer only (`127.0.0.1`) and refuses req
 
 ### Settings at four levels
 
-Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, colours, font and look, writing guidance, music and sound effects, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
+Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, colours, font and look, writing guidance, music and sound effects, narration in other languages, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
 
 A setting can be set at four levels, and the most specific one wins:
 
 1. **Studio**: the starting point for everything. **Studio settings**, top right.
 2. **Project**: for every video in a project. The project's **Settings** tab.
 3. **Video**: the video's **Settings** tab.
-4. **Scene**: under **Settings for this scene** when a scene is open. A scene can set its 3D engine and Blender choices, its voice, its captions and its entrance.
+4. **Scene**: under **Settings for this scene** when a scene is open. A scene can set its 3D engine and Blender choices, its voice, its captions, its entrance, and its voice and speed limit in other languages.
 
 Each level stores only what it sets itself. Everything else is inherited, and each setting says where its value comes from, with a button to go back to the inherited one. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again; nothing else is.
 
