@@ -10,6 +10,7 @@ import type { Studio } from "./studio.js";
 import { fromRow } from "./store/mapping.js";
 import { getProject, projectPaths, type Project } from "./store/projects.js";
 import { currentVersion, getScene, sceneNarration, updateVersion, type Scene } from "./store/scenes.js";
+import { sceneSettings } from "./store/settingsLayers.js";
 
 export interface VoiceTrack {
   id: string;
@@ -43,16 +44,18 @@ const sha = (value: unknown) => createHash("sha1").update(JSON.stringify(value))
  * is kept per set of these, so they say everything that changes how a line sounds. For a
  * cloned voice that includes the clip and the Kokoro voice it starts from.
  */
-export function voiceSettings(studio: Studio, project: Project) {
+export function voiceSettings(studio: Studio, project: Project, sceneId?: string) {
   const v = studio.config.voice;
-  const narrator = resolveNarrator(studio, project.settings.voice.kokoroVoice || v.voice);
+  // A scene may set its own voice, pace and pauses; without any, it has its video's.
+  const own = (sceneId ? sceneSettings(studio, sceneId) : project.settings).voice;
+  const narrator = resolveNarrator(studio, own.kokoroVoice || v.voice);
   return {
     engine: v.engine,
     voice: narrator.id,
     language: kokoroLanguage(v.language, narrator.kokoroVoice),
-    speed: Math.round(v.speed * v.paceSpeed[project.settings.voice.pace] * 1000) / 1000,
-    padBeforeSec: v.padBeforeSec,
-    padAfterSec: v.padAfterSec,
+    speed: Math.round(own.speed * v.paceSpeed[own.pace] * 1000) / 1000,
+    padBeforeSec: own.padBeforeSec,
+    padAfterSec: own.padAfterSec,
     sampleRate: v.sampleRate,
     // Only for a clone, so narration already recorded in a Kokoro voice keeps counting as recorded.
     ...(narrator.clone ? { clone: { clip: narrator.clone.voice.clipHash, base: narrator.kokoroVoice } } : {}),
@@ -74,25 +77,30 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
   const scenes = sceneIds.map((id) => getScene(studio, id));
   const project = getProject(studio, scenes[0]!.projectId);
   const p = projectPaths(studio, project);
-  const settings = voiceSettings(studio, project);
-  const settingsHash = sha(settings);
-  const narrator = resolveNarrator(studio, settings.voice);
   const pronunciations = await loadPronunciations(studio.config);
 
-  const missing: { scene: Scene; spokenText: string; textHash: string; file: string }[] = [];
+  type Settings = ReturnType<typeof voiceSettings>;
+  const missing: { scene: Scene; spokenText: string; textHash: string; file: string; settings: Settings; settingsHash: string }[] = [];
   for (const scene of scenes) {
+    const settings = voiceSettings(studio, project, scene.id);
+    const settingsHash = sha(settings);
     const spokenText = applyPronunciations(sceneNarration(studio, scene), pronunciations);
     const textHash = sha(spokenText);
     const found = fromRow<VoiceTrack>(
       studio.db.get("SELECT * FROM voice_tracks WHERE scene_id = ? AND text_hash = ? AND settings_hash = ?", [scene.id, textHash, settingsHash]),
     );
     if (found && fs.existsSync(p.abs(found.audioPath))) out.set(scene.id, found);
-    else missing.push({ scene, spokenText, textHash, file: path.join(p.voice(scene.id), `${textHash}-${settingsHash}.wav`) });
+    else missing.push({ scene, spokenText, textHash, file: path.join(p.voice(scene.id), `${textHash}-${settingsHash}.wav`), settings, settingsHash });
   }
 
-  if (missing.length) {
-    log(`Recording narration for ${missing.length} scene(s) with ${narrator.clone ? `your voice "${narrator.clone.voice.name}" (${narrator.clone.engine === "chatterbox" ? "Chatterbox" : "Kokoro, re-voiced"})` : settings.voice}${settings.engine === "mock" ? " (mock voice: silent audio)" : ""}`);
-    const items: SpeechItem[] = missing.map((m) => ({
+  // Scenes that share a voice are spoken in one run; a scene with a voice of its own gets a run of its own.
+  const batches = new Map<string, typeof missing>();
+  for (const m of missing) batches.set(m.settingsHash, [...(batches.get(m.settingsHash) ?? []), m]);
+  for (const [settingsHash, batch] of batches) {
+    const settings = batch[0]!.settings;
+    const narrator = resolveNarrator(studio, settings.voice);
+    log(`Recording narration for ${batch.length} scene(s) with ${narrator.clone ? `your voice "${narrator.clone.voice.name}" (${narrator.clone.engine === "chatterbox" ? "Chatterbox" : "Kokoro, re-voiced"})` : settings.voice}${settings.engine === "mock" ? " (mock voice: silent audio)" : ""}`);
+    const items: SpeechItem[] = batch.map((m) => ({
       id: m.scene.id,
       text: m.spokenText,
       voice: narrator.kokoroVoice,
@@ -103,9 +111,9 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
       outFile: m.file,
       ...(narrator.clone ? { clone: { engine: narrator.clone.engine, referenceFile: narrator.clone.referenceFile } } : {}),
     }));
-    for (const m of missing) fs.mkdirSync(path.dirname(m.file), { recursive: true });
+    for (const m of batch) fs.mkdirSync(path.dirname(m.file), { recursive: true });
     const result = await createSpeechEngine(studio.config).speak({ sampleRate: settings.sampleRate, items }, log);
-    for (const m of missing) {
+    for (const m of batch) {
       const spoken = result.items.find((r) => r.id === m.scene.id);
       if (!spoken) throw new Error(`No audio came back for scene ${m.scene.id}`);
       const id = newId("vt");

@@ -34,6 +34,8 @@ import { FITS, type Fit, exportFormat, MAX_ZOOM } from "@studio/core/studio/expo
 import { recommendLength } from "@studio/core/studio/length";
 import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { checkShortsRequest, createShorts } from "@studio/core/studio/shorts";
+import { blenderView, changeSettings, describeSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
+import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import type { Asset } from "@studio/core/studio/store/assets";
 import { assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
@@ -107,6 +109,25 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       throw new Refused((err as Error).message);
     }
   };
+
+  // ---------- Settings, at four levels: the studio, a project, a video, a scene ----------
+  const level = (name: string): Level => {
+    if (!(LEVELS as readonly string[]).includes(name)) throw new Error(`Settings are kept for: ${LEVELS.join(", ")}.`);
+    return name as Level;
+  };
+  const changes = (body: any): SettingsChange => ({
+    set: body?.set && typeof body.set === "object" && !Array.isArray(body.set) ? body.set : undefined,
+    clear: Array.isArray(body?.clear) ? body.clear.filter((k: unknown): k is string => typeof k === "string") : undefined,
+  });
+  route("GET", "/api/settings/studio", () => describeSettings(studio, { level: "studio" }));
+  route("PUT", "/api/settings/studio", ({ body }) => refuse(() => changeSettings(studio, { level: "studio" }, changes(body))));
+  route("GET", "/api/settings/:level/:id", ({ params }) => refuse(() => describeSettings(studio, { level: level(params.level!), id: params.id })));
+  route("PUT", "/api/settings/:level/:id", ({ params, body }) => refuse(() => changeSettings(studio, { level: level(params.level!), id: params.id }, changes(body))));
+  // Asked again after Blender was installed while the studio was open.
+  route("POST", "/api/blender/recheck", () => {
+    forgetBlenderStatus();
+    return blenderView(studio);
+  });
 
   // ---------- Projects, which group videos ----------
   route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, groups: groupList(studio), projects: projectList(studio), archived: projectList(studio, true) }));
@@ -393,6 +414,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("POST", "/api/scenes/:scene/approve", ({ params, body }) => ({ status: o.approveScene(params.scene!, notes(body)).status }));
   route("POST", "/api/scenes/:scene/revise", ({ params, body }) => ({ run: o.reviseScene(params.scene!, notes(body)).id }));
   route("POST", "/api/scenes/:scene/build", ({ params }) => ({ run: o.buildScene(params.scene!).id }));
+  // A 3D scene whose engine changed family: written again for the engine its settings now ask for.
+  route("POST", "/api/scenes/:scene/switch-engine", ({ params }) => refuse(() => ({ run: o.switchSceneEngine(params.scene!).id })));
   route("POST", "/api/scenes/:scene/render", ({ params }) => {
     getScene(studio, params.scene!);
     background(o.renderScene(params.scene!));

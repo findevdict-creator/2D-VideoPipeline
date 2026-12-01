@@ -110,7 +110,7 @@ export function imageStatus(studio: Studio, projectId: string): ImageStatus {
   const cfg = studio.config.studio.images;
   const { from } = imageKey(studio);
   const enabled = project.settings.images.enabled;
-  return { enabled, ready: enabled && (cfg.engine === "mock" || from !== null), engine: cfg.engine, model: cfg.model, keyFrom: from, madeByClaude: claudeImageCount(studio, project), limit: cfg.maxPerProject };
+  return { enabled, ready: enabled && (cfg.engine === "mock" || from !== null), engine: cfg.engine, model: cfg.model, keyFrom: from, madeByClaude: claudeImageCount(studio, project), limit: project.settings.images.maxPerVideo };
 }
 
 /** Allow or forbid generated images for one video. */
@@ -262,7 +262,7 @@ export async function generateImage(studio: Studio, projectId: string, opts: Gen
   const aspect = opts.aspect ?? project.aspect;
   if (!(IMAGE_ASPECTS as readonly string[]).includes(aspect)) throw new Error(`An image's shape is one of: ${IMAGE_ASPECTS.join(", ")}.`);
   const made = claudeImageCount(studio, project);
-  if (opts.by === "claude" && made >= cfg.maxPerProject) throw new Error(`Claude has made ${made} images for this video, which is the limit (studio.images.maxPerProject). Use the images there are.`);
+  if (opts.by === "claude" && made >= project.settings.images.maxPerVideo) throw new Error(`Claude has made ${made} images for this video, which is the limit set for it (Settings, Images). Use the images there are.`);
 
   const previous = opts.replaceAssetId ? findAsset(studio, project.id, opts.replaceAssetId) : undefined;
   if (opts.replaceAssetId && !previous) throw new Error(`There is no asset with the id "${opts.replaceAssetId}" in this project.`);

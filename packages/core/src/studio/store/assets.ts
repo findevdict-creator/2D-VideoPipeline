@@ -69,8 +69,15 @@ export async function importAsset(studio: Studio, projectId: string, file: strin
   const ext = path.extname(name).toLowerCase();
   // A model is read before it is stored: one that cannot load is refused with the reason, not kept.
   let model: ModelInfo | undefined;
+  // A .blend file is Blender's own. Blender scenes load it as it is; three.js scenes and the previews read a .glb copy made here.
+  let glbCopy: string | undefined;
   if ((opts.kind ?? guess.kind) === "model") {
-    model = inspectModel(file, { triangleBudget: studio.config.studio.modelTriangleBudget });
+    if (ext === ".blend") {
+      const { blendToGlb } = await import("../renderers/blender.js");
+      glbCopy = path.join(p.work, "blend-import", `${sha256.slice(0, 24)}.glb`);
+      await blendToGlb(studio.config, file, glbCopy);
+    }
+    model = inspectModel(glbCopy ?? file, { triangleBudget: studio.config.studio.modelTriangleBudget });
     if (model.errors.length) throw new Error(`"${name}" cannot be used as it is:\n  - ${model.errors.join("\n  - ")}`);
   }
   // A document is read before it is stored too: one that cannot be opened is refused with the reason.
@@ -84,6 +91,13 @@ export async function importAsset(studio: Studio, projectId: string, file: strin
   const target = path.join(p.assets, `${sha256.slice(0, 24)}${ext}`);
   fs.mkdirSync(p.assets, { recursive: true });
   fs.copyFileSync(file, target);
+  let glb: string | undefined;
+  if (glbCopy) {
+    const kept = path.join(p.assets, `${sha256.slice(0, 24)}.blend.glb`);
+    fs.copyFileSync(glbCopy, kept);
+    fs.rmSync(glbCopy, { force: true });
+    glb = p.rel(kept);
+  }
 
   let kind = opts.kind ?? guess.kind;
   let info: Awaited<ReturnType<typeof probe>> | undefined;
@@ -116,7 +130,7 @@ export async function importAsset(studio: Studio, projectId: string, file: strin
       w: info?.width ?? null,
       h: info?.height ?? null,
       dur: kind === "image" ? null : (info?.durationSec ?? null),
-      meta: JSON.stringify(model ? { model } : document ? { document } : info ? { fps: info.fps, hasAudio: info.hasAudio, codec: info.codec } : {}),
+      meta: JSON.stringify(model ? { model, ...(glb ? { glb } : {}) } : document ? { document } : info ? { fps: info.fps, hasAudio: info.hasAudio, codec: info.codec } : {}),
       label: opts.label ?? name.replace(/\.[^.]+$/, ""),
       note: opts.sourceNote ?? "",
       stamp: nowIso(),

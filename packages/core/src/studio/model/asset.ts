@@ -20,6 +20,7 @@ const BY_EXTENSION: Record<string, { kind: AssetKind; mime: string }> = {
   ".ogg": { kind: "audio_sfx", mime: "audio/ogg" },
   ".glb": { kind: "model", mime: "model/gltf-binary" },
   ".gltf": { kind: "model", mime: "model/gltf+json" },
+  ".blend": { kind: "model", mime: "application/x-blender" },
   ".ttf": { kind: "font", mime: "font/ttf" },
   ".otf": { kind: "font", mime: "font/otf" },
   ".woff2": { kind: "font", mime: "font/woff2" },

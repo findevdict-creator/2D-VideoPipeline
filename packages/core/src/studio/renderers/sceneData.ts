@@ -8,10 +8,11 @@ import type { ModelInfo } from "../assets/gltf.js";
 import { findAsset, getAsset } from "../store/assets.js";
 import type { Project } from "../store/projects.js";
 import type { Scene, SceneVersion } from "../store/scenes.js";
+import { sceneSettings, settingsFor } from "../store/settingsLayers.js";
 import { cueFrames, framesOf, type VoiceTrack } from "../voice.js";
 
 /** Caption lines for one scene, in frames from the scene's start. */
-export function captionPages(studio: Studio, track: VoiceTrack, fps: number, pronunciations: Pronunciations): CaptionPage[] {
+export function captionPages(studio: Studio, track: VoiceTrack, fps: number, pronunciations: Pronunciations, combineWithinMs = settingsFor(studio).captionStyle.combineWithinMs): CaptionPage[] {
   const captions: Caption[] = unRespell(track.words, pronunciations).map((w) => ({
     text: ` ${w.text}`,
     startMs: w.startSec * 1000,
@@ -19,7 +20,7 @@ export function captionPages(studio: Studio, track: VoiceTrack, fps: number, pro
     timestampMs: ((w.startSec + w.endSec) / 2) * 1000,
     confidence: null,
   }));
-  const { pages } = createTikTokStyleCaptions({ captions, combineTokensWithinMilliseconds: studio.config.render.captions.combineWithinMs });
+  const { pages } = createTikTokStyleCaptions({ captions, combineTokensWithinMilliseconds: combineWithinMs });
   return pages.map((page) => ({
     startFrame: Math.round((page.startMs / 1000) * fps),
     endFrame: Math.round(((page.startMs + page.durationMs) / 1000) * fps),
@@ -42,7 +43,9 @@ export function buildSceneData(
 ): VideoData {
   const spec = version.spec;
   const fps = project.fps;
-  const rc = studio.config.render;
+  // Captions and the entrance can be set per scene; the look is the video's.
+  const settings = sceneSettings(studio, scene.id);
+  const style = settings.captionStyle;
   const durationInFrames = framesOf(track.durationSec, fps);
   const toFrame = (sec: number) => Math.round(sec * fps);
   const cues = cueFrames(spec.cues, track, fps, pronunciations);
@@ -82,22 +85,22 @@ export function buildSceneData(
   if (spec.type === "illustration") sceneData.illustration = illustrationData(studio, spec, durationInFrames, when);
   if (spec.type === "footage") sceneData.footage = footageData(studio, spec, durationInFrames, fps);
 
-  const captionsOn = project.settings.captions && rc.captions.enabled;
+  const captionsOn = settings.captions;
   return {
     title: project.title,
     fps,
     width: project.width,
     height: project.height,
     style: drawnTheme(project.settings.theme),
-    transitionFrames: Math.round(rc.transitionSec * fps),
-    captionSafeArea: captionsOn && rc.captions.position === "bottom" ? (rc.captions.fontSize * 2.6 + project.height * 0.05) / project.height : 0,
+    transitionFrames: Math.round(settings.transitionSec * fps),
+    captionSafeArea: captionsOn && style.position === "bottom" ? (style.fontSize * 2.6 + project.height * 0.05) / project.height : 0,
     scenes: [sceneData],
     captions: {
       enabled: captionsOn,
-      fontSize: rc.captions.fontSize,
-      position: rc.captions.position,
-      highlight: rc.captions.highlight,
-      pages: captionsOn ? captionPages(studio, track, fps, pronunciations) : [],
+      fontSize: style.fontSize,
+      position: style.position,
+      highlight: style.highlight,
+      pages: captionsOn ? captionPages(studio, track, fps, pronunciations, style.combineWithinMs) : [],
     },
     music: { src: null, volume: 0 },
   };
@@ -111,7 +114,8 @@ function assetData(studio: Studio, projectId: string, ids: string[]): Record<str
     if (!asset) continue;
     const model = asset.meta.model as ModelInfo | undefined;
     out[id] = {
-      src: asset.path,
+      // three.js reads a .blend file's .glb copy.
+      src: typeof asset.meta.glb === "string" ? asset.meta.glb : asset.path,
       kind: asset.kind,
       label: asset.label,
       width: asset.width,

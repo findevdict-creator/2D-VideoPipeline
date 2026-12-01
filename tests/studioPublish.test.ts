@@ -46,12 +46,13 @@ test("a project's narrator and pace can be chosen, and a sample is recorded once
   for (const v of VOICES) assert.equal(checkVoice(v.id), v.id);
 
   const changed = setVoice(studio, project.id, { voice: "BM_George", pace: "slow" });
-  assert.deepEqual(changed.settings.voice, { kokoroVoice: "bm_george", pace: "slow" });
+  assert.deepEqual([changed.settings.voice.kokoroVoice, changed.settings.voice.pace], ["bm_george", "slow"]);
   const settings = voiceSettings(studio, changed);
   assert.equal(settings.voice, "bm_george");
   assert.equal(settings.language, "b", "a British voice is spoken as British English");
   // Only the pace: the voice stays.
-  assert.deepEqual(setVoice(studio, project.id, { pace: "fast" }).settings.voice, { kokoroVoice: "bm_george", pace: "fast" });
+  const faster = setVoice(studio, project.id, { pace: "fast" }).settings.voice;
+  assert.deepEqual([faster.kokoroVoice, faster.pace], ["bm_george", "fast"]);
   assert.throws(() => setVoice(studio, project.id, { voice: "George" }), /"George" is not a voice\. A voice is named like af_heart/);
   assert.throws(() => setVoice(studio, project.id, { pace: "brisk" }), /pace is one of: slow, normal, fast/);
   assert.equal(getProject(studio, project.id).settings.voice.kokoroVoice, "bm_george");

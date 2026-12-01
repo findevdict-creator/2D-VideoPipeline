@@ -3,6 +3,7 @@ import { api, listen, type GroupSnapshot, type GroupSummary, type ProjectSummary
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
+import { SettingsForm } from "./Settings";
 import { ago, Link, Router, Toasts, useAction, useRoute } from "./ui";
 
 export function App() {
@@ -25,11 +26,17 @@ function Pages() {
         <Link to="/" className="brand">
           <span className="brand-mark">▶</span> Scene Studio
         </Link>
+        <span className="grow" />
+        <Link to="/settings" className={`topbar-link ${path === "/settings" ? "topbar-on" : ""}`}>
+          Studio settings
+        </Link>
       </header>
       {video ? (
         <ProjectPage key={video[1]} slug={decodeURIComponent(video[1]!)} tab={video[2]} />
       ) : group ? (
         <GroupPage key={group[1]} slug={decodeURIComponent(group[1]!)} tab={group[2]} />
+      ) : path === "/settings" ? (
+        <StudioSettingsPage />
       ) : (
         <HomePage />
       )}
@@ -59,6 +66,21 @@ function useLive<T>(load: () => Promise<T>): [T | undefined, string | undefined,
     };
   }, [refresh]);
   return [data, missing, refresh];
+}
+
+// ---------- The studio's own settings ----------
+
+function StudioSettingsPage() {
+  return (
+    <main className="page">
+      <nav className="crumbs">
+        <Link to="/">Projects</Link> <span>›</span> <span>Studio settings</span>
+      </nav>
+      <h1 className="page-title">Studio settings</h1>
+      <p className="muted lead">The starting point for everything you make. A project, a video or a single scene can set any of these differently on its own Settings page; whatever it does not set follows what is here.</p>
+      <SettingsForm level="studio" open={["3D scenes"]} />
+    </main>
+  );
 }
 
 // ---------- Everything: the projects, and the videos in none ----------
@@ -174,6 +196,7 @@ function GroupCard({ group }: { group: GroupSummary }) {
 const GROUP_TABS = [
   { id: "videos", name: "Videos" },
   { id: "assets", name: "Shared assets" },
+  { id: "settings", name: "Settings" },
 ] as const;
 
 function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
@@ -264,7 +287,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
         {GROUP_TABS.map((t) => (
           <Link key={t.id} to={`${base}/${t.id}`} className={`tab ${t.id === current ? "tab-on" : ""}`}>
             {t.name}
-            <span className="count count-quiet">{t.id === "videos" ? videos.length : group.sharedAssets}</span>
+            {t.id !== "settings" && <span className="count count-quiet">{t.id === "videos" ? videos.length : group.sharedAssets}</span>}
           </Link>
         ))}
       </nav>
@@ -284,6 +307,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
         </>
       )}
       {current === "assets" && <SharedAssets slug={data.librarySlug} />}
+      {current === "settings" && <SettingsForm level="project" id={group.id} open={["3D scenes"]} />}
     </main>
   );
 }

@@ -112,6 +112,18 @@ export const api = {
   cancelRun: (id: string) => request("POST", `/api/runs/${id}/cancel`, {}),
 };
 
+export type { SettingsView, SettingValue } from "../../core/src/studio/settings";
+import type { ChangeResult, SettingsView } from "../../core/src/studio/settings";
+export type SettingsLevel = SettingsView["level"];
+const settingsUrl = (level: SettingsLevel, id?: string) => (level === "studio" ? "/api/settings/studio" : `/api/settings/${level}/${encodeURIComponent(id ?? "")}`);
+/** Settings at one level: the studio, a project, a video or a scene. */
+export const settingsApi = {
+  get: (level: SettingsLevel, id?: string) => request<SettingsView>("GET", settingsUrl(level, id)),
+  change: (level: SettingsLevel, id: string | undefined, change: { set?: Record<string, unknown>; clear?: string[] }) => request<ChangeResult>("PUT", settingsUrl(level, id), change),
+  recheckBlender: () => request<SettingsView["blender"]>("POST", "/api/blender/recheck", {}),
+  switchEngine: (sceneId: string) => request("POST", `/api/scenes/${sceneId}/switch-engine`, {}),
+};
+
 export interface StudioEvent {
   kind: string;
   projectId: string | null;
