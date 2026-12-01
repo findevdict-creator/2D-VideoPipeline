@@ -409,3 +409,37 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .archived-list li { gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .finding-send { margin-top: 6px; }
 .btn-small { padding: 4px 10px; font-size: 13px; }
+
+/* Settings at four levels */
+.topbar-link { color: var(--muted); text-decoration: none; font-size: 14px; padding: 4px 10px; border-radius: 6px; }
+.topbar-link:hover, .topbar-on { color: var(--text); background: var(--panel-2); }
+.notice-good { background: var(--good-bg); color: var(--good); }
+.settings { display: grid; gap: 10px; }
+.settings-lead { margin: 0 0 4px; }
+.settings .fold-card[open] { grid-column: auto; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
+.setting-name label { font-weight: 600; }
+.setting-name p { margin: 2px 0 0; }
+.setting-value { display: grid; gap: 6px; justify-items: start; }
+.setting-value select, .setting-value .input-text { min-width: 0; width: min(100%, 280px); }
+.setting-value .input-number { width: 110px; }
+.setting-value input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.setting-from { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.setting-list { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.setting-idle { opacity: 0.55; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+@media (max-width: 720px) {
+  .setting { grid-template-columns: 1fr; }
+}
+
+/* Narration in other languages */
+.language { border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25)); margin-top: 12px; padding-top: 10px; }
+.language summary { cursor: pointer; }
+.language-line { padding: 10px 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.15)); }
+.language-line p { margin: 4px 0; }
+.language-line textarea { width: 100%; box-sizing: border-box; }
+.language-line audio { height: 30px; max-width: 260px; }
+.export .files li.muted { align-self: center; min-width: 5em; }
+.card > .setting-list { margin: 10px 0; }
+.card > .setting-list label.switch { display: inline-flex; flex-direction: row; width: auto; margin: 0; }
+.card > .setting-list label.switch input { width: auto; margin: 0; }

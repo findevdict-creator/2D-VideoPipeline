@@ -6,6 +6,10 @@ import { newId, nowIso } from "../ids.js";
 import { NewProjectSchema, ProjectSettingsSchema, type NewProject, type ProjectSettings, type ProjectStage } from "../model/project.js";
 import type { Studio } from "../studio.js";
 import { fromRow, fromRows } from "./mapping.js";
+import { diffLeaves, deepMerge, readLayer, settingsFor, writeLayer, type Tree } from "./settingsLayers.js";
+
+/** Any part of a tree of settings. */
+export type DeepPartial<T> = T extends (infer _U)[] ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
 
 export interface Project {
   id: string;
@@ -75,11 +79,10 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
   }
   const fps = data.fps ?? studio.config.render.fps;
   const { width, height } = dimensions(data.aspect, studio.config.render.resolution);
-  const settings = ProjectSettingsSchema.parse({
-    voice: { kokoroVoice: studio.config.voice.voice },
-    captions: studio.config.render.captions.enabled,
-    ...data.settings,
-  });
+  // A new video keeps only what it was given that differs from what it inherits; the rest follows its project and the studio.
+  const inherited = settingsFor(studio, { groupId: group?.id });
+  const own = diffLeaves((data.settings ?? {}) as Tree, inherited as unknown as Tree);
+  const settings = ProjectSettingsSchema.parse(deepMerge(inherited as unknown as Tree, own));
   const id = newId("prj");
   const stamp = nowIso();
   studio.db.run(
@@ -103,6 +106,7 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
       stamp,
     },
   );
+  writeLayer(studio, "video", id, own);
   const project = getProject(studio, id);
   const p = projectPaths(studio, project);
   for (const dir of [p.assets, p.sharedComponents, p.docs, p.renders, p.runs]) fs.mkdirSync(dir, { recursive: true });
@@ -113,12 +117,12 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
 export function getProject(studio: Studio, idOrSlug: string): Project {
   const row = studio.db.get<Record<string, unknown>>("SELECT * FROM projects WHERE id = ? OR slug = ?", [idOrSlug, idOrSlug]);
   if (!row) throw new Error(`No project called "${idOrSlug}"`);
-  return withDefaults(fromRow<Project>(row)!);
+  return withSettings(studio, fromRow<Project>(row)!);
 }
 
 /** The videos, newest first. The hidden rows that hold shared assets are not videos and are left out, and so are archived videos unless asked for. */
 export function listProjects(studio: Studio, opts: { archived?: boolean } = {}): Project[] {
-  return fromRows<Project>(studio.db.all(`SELECT * FROM projects WHERE kind = 'video' AND archived_at IS ${opts.archived ? "NOT NULL" : "NULL"} ORDER BY created_at DESC, rowid DESC`)).map(withDefaults);
+  return fromRows<Project>(studio.db.all(`SELECT * FROM projects WHERE kind = 'video' AND archived_at IS ${opts.archived ? "NOT NULL" : "NULL"} ORDER BY created_at DESC, rowid DESC`)).map((p) => withSettings(studio, p));
 }
 
 const busyWith = (studio: Studio, id: string) =>
@@ -151,10 +155,16 @@ export function deleteProject(studio: Studio, id: string): void {
 export function updateProject(
   studio: Studio,
   id: string,
-  patch: { title?: string; description?: string; stage?: ProjectStage; targetDurationSec?: number; settings?: Partial<ProjectSettings> },
+  patch: { title?: string; description?: string; stage?: ProjectStage; targetDurationSec?: number; settings?: DeepPartial<ProjectSettings> },
 ): Project {
   const current = getProject(studio, id);
-  const settings = patch.settings ? ProjectSettingsSchema.parse({ ...current.settings, ...patch.settings }) : current.settings;
+  let settings = current.settings;
+  if (patch.settings) {
+    // What the patch changes is kept at the video's own level; values it leaves as they are stay inherited.
+    const changed = diffLeaves(patch.settings as Tree, current.settings as unknown as Tree);
+    settings = ProjectSettingsSchema.parse(deepMerge(current.settings as unknown as Tree, changed));
+    writeLayer(studio, "video", current.id, deepMerge(readLayer(studio, "video", current.id), changed));
+  }
   studio.db.run(
     `UPDATE projects SET title = :title, description = :description, stage = :stage, target_duration_sec = :target,
        settings_json = :settings, updated_at = :stamp WHERE id = :id`,
@@ -172,10 +182,12 @@ export function updateProject(
   return getProject(studio, current.id);
 }
 
-/** A project made before a setting existed gets that setting's default. One whose settings cannot be read is left as it is. */
-function withDefaults(project: Project): Project {
-  const parsed = ProjectSettingsSchema.safeParse(project.settings ?? {});
-  return parsed.success ? { ...project, settings: parsed.data } : project;
+/**
+ * A video's settings as they apply: its own on top of its project's and the studio's. The
+ * copy stored on the row is from before settings had levels and is only read to migrate.
+ */
+function withSettings(studio: Studio, project: Project): Project {
+  return { ...project, settings: settingsFor(studio, { groupId: project.groupId, projectId: project.id }) };
 }
 
 function titleFrom(description: string): string {

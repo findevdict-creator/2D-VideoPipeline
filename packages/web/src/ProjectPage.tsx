@@ -1,9 +1,11 @@
+import { LanguagesCard } from "./Languages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, listen, type Snapshot } from "./api";
 import { AssetsTab } from "./Assets";
 import { ChecksTab } from "./Checks";
 import { DocView } from "./DocView";
 import { ShortsFields, shortsOk, VideoCard } from "./NewVideo";
+import { SettingsForm } from "./Settings";
 import { RunLog } from "./RunLog";
 import { SceneDrawer } from "./SceneDrawer";
 import { CloneVoice } from "./VoiceClone";
@@ -18,6 +20,7 @@ const TABS = [
   { id: "checks", name: "Script checks" },
   { id: "video", name: "Video" },
   { id: "activity", name: "Activity" },
+  { id: "settings", name: "Settings" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -132,6 +135,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
       {current === "assets" && <AssetsTab snap={snap} slug={slug} />}
       {current === "checks" && <ChecksTab snap={snap} slug={slug} />}
       {current === "activity" && <ActivityTab snap={snap} />}
+      {current === "settings" && <SettingsForm level="video" id={snap.project.id} open={["3D scenes"]} onChanged={load} />}
       {current === "video" && <VideoTab snap={snap} slug={slug} onOpenScenes={() => go(`${base}/scenes`)} />}
 
       {openScene && <SceneDrawer sceneId={openScene} snapshot={snap} refreshKey={version} onClose={() => setOpenScene(undefined)} />}
@@ -421,7 +425,8 @@ function PlanTab({ snap }: { snap: Snapshot }) {
 /** Shorts planned from this video: how many, how long, and the ones already made. Each is a video of its own. */
 function Shorts({ snap }: { snap: Snapshot }) {
   const [busy, act] = useAction();
-  const [want, setWant] = useState({ count: 3, lengthSec: 45 });
+  // Starts from the Shorts settings of the video, which it may inherit from its project or the studio.
+  const [want, setWant] = useState({ count: snap.project.settings.shorts.count, lengthSec: snap.project.settings.shorts.lengthSec });
   const [start, setStart] = useState(true);
   if (snap.shortOf) {
     return (
@@ -1583,6 +1588,37 @@ function ExportCard({ snap, slug, ready }: { snap: Snapshot; slug: string; ready
                     </li>
                   )}
                 </ul>
+                {e.languages.map((l) => (
+                  <ul key={l.language} className="files">
+                    <li className="muted">{l.name}</li>
+                    {l.audioUrl && (
+                      <li>
+                        <a className="btn btn-quiet" href={l.audioUrl} download>
+                          Audio track
+                        </a>
+                      </li>
+                    )}
+                    {l.subtitlesUrl && (
+                      <li>
+                        <a className="btn btn-quiet" href={l.subtitlesUrl} download>
+                          Subtitles
+                        </a>
+                      </li>
+                    )}
+                    {l.youtubeUrl && (
+                      <li>
+                        <a className="btn btn-quiet" href={l.youtubeUrl} target="_blank" rel="noreferrer">
+                          Title and description
+                        </a>
+                      </li>
+                    )}
+                    {l.overLimit > 0 && (
+                      <li>
+                        <span className="chip chip-bad">{l.overLimit} too long</span>
+                      </li>
+                    )}
+                  </ul>
+                ))}
                 <div className="muted small">
                   All of it is in this folder: <code>{e.folderPath}</code>
                 </div>
@@ -1631,6 +1667,7 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
       </section>
       <ThumbnailCard snap={snap} slug={slug} />
       <UploadDetails snap={snap} slug={slug} />
+      <LanguagesCard snap={snap} slug={slug} />
       <ExportCard snap={snap} slug={slug} ready={allApproved} />
       {snap.renders.map((r, i) => (
         <section key={r.id} className="card render">

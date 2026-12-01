@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { api, type GroupSummary, type ProjectSummary } from "./api";
+import React, { useEffect, useState } from "react";
+import { api, settingsApi, type GroupSummary, type ProjectSummary } from "./api";
 import { ago, Chip, duration, Link, STAGES, useAction, useRoute, useToast } from "./ui";
 
 /** Lengths offered by name. Any other length, from 10 seconds to 60 minutes, is typed in. */
@@ -76,6 +76,23 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
   const [withShorts, setWithShorts] = useState(false);
   const [shorts, setShorts] = useState({ count: 3, lengthSec: 45 });
   const [working, setWorking] = useState<string>();
+  // The Shorts fields start from the settings of the project the video goes into, or the studio's.
+  const [shortsTouched, setShortsTouched] = useState(false);
+  const intoGroup = groups.find((g) => g.slug === into)?.id;
+  useEffect(() => {
+    if (shortsTouched) return;
+    let stale = false;
+    void settingsApi.get(intoGroup ? "project" : "studio", intoGroup).then(
+      (view) => {
+        const value = (key: string) => Number(view.settings.find((s) => s.key === key)?.value);
+        if (!stale && value("shorts.count") && value("shorts.lengthSec")) setShorts({ count: value("shorts.count"), lengthSec: value("shorts.lengthSec") });
+      },
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+  }, [intoGroup, shortsTouched]);
 
   const lengthOk = Number.isInteger(length) && length >= MIN_LENGTH && length <= MAX_LENGTH;
   const typed = (minutes: number, seconds: number) => setLength(Math.max(0, Math.round(minutes || 0)) * 60 + Math.max(0, Math.round(seconds || 0)));
@@ -217,7 +234,7 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
         </label>
         {withShorts && (
           <div className="row wrap">
-            <ShortsFields count={shorts.count} lengthSec={shorts.lengthSec} limits={SHORT_LIMITS} onChange={setShorts} />
+            <ShortsFields count={shorts.count} lengthSec={shorts.lengthSec} limits={SHORT_LIMITS} onChange={(next) => (setShortsTouched(true), setShorts(next))} />
             {!shortsOk(shorts, SHORT_LIMITS) && (
               <span className="warn small">
                 From 1 to {SHORT_LIMITS.maxCount} Shorts, each from {SHORT_LIMITS.minSec} to {SHORT_LIMITS.maxSec} seconds long.

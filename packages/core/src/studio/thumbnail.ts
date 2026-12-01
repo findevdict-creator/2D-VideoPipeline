@@ -173,11 +173,11 @@ const wordsIn = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ??
  * What stops a thumbnail's words from doing their job: too many of them, or a word the
  * title already says, since the title is printed right under the thumbnail.
  */
-export function checkThumbnailText(text: string, title: string | null): string[] {
+export function checkThumbnailText(text: string, title: string | null, rules: { thumbnailMaxWords: number; thumbnailNoTitleWords: boolean } = { thumbnailMaxWords: THUMBNAIL_MAX_WORDS, thumbnailNoTitleWords: true }): string[] {
   const problems: string[] = [];
   const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length > THUMBNAIL_MAX_WORDS) problems.push(`The thumbnail has ${words.length} words. Three is the most that can be read at the size thumbnails are seen at; cut it down.`);
-  if (title) {
+  if (words.length > rules.thumbnailMaxWords) problems.push(rules.thumbnailMaxWords === THUMBNAIL_MAX_WORDS ? `The thumbnail has ${words.length} words. Three is the most that can be read at the size thumbnails are seen at; cut it down.` : `The thumbnail has ${words.length} words. This video allows at most ${rules.thumbnailMaxWords}; cut it down.`);
+  if (title && rules.thumbnailNoTitleWords) {
     const inTitle = new Set(wordsIn(title).filter((w) => w.length > 2 && !SMALL_WORDS.has(w)));
     const repeated = [...new Set(wordsIn(text).filter((w) => inTitle.has(w)))];
     if (repeated.length) problems.push(`The thumbnail repeats "${repeated.join('", "')}" from the title "${title}", which is printed right under it. Use words that add what the title does not say.`);

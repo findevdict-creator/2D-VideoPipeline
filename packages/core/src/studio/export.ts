@@ -1,3 +1,5 @@
+import { dubLanguage, type DubOptions, type LanguageFiles } from "./dub.js";
+import { getLanguage } from "./model/language.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -197,7 +199,7 @@ async function sceneClip(studio: Studio, ctx: RenderContext, captions: boolean, 
     const { clip, cached } = await renderSceneClip(studio, ctx.scene.id, "final", () => {}, log, ctx.version.id);
     return { file: p.abs(clip.path), key: clip.cacheKey, frames: clip.durationFrames, cached };
   }
-  const q = qualitySettings(studio, "final");
+  const q = qualitySettings(studio, "final", ctx.project);
   const changed = await withCaptions(studio, ctx, captions);
   const data = changed.data;
   const key = await clipCacheKey(changed, q);
@@ -241,10 +243,10 @@ export async function reframedClip(
   const base = await sceneContext(studio, scene.id, log, versionId);
   const { zoom, fit, captions = base.data.captions.enabled } = typeof framing === "number" ? ({ zoom: framing, fit: "whole" } as Framing) : framing;
   const p = projectPaths(studio, base.project);
-  const q = qualitySettings(studio, "final");
+  const q = qualitySettings(studio, "final", base.project);
   const clean = await sceneClip(studio, base, false, log);
   const ctx = await withCaptions(studio, base, captions);
-  const layout = reframeLayout(ctx.project, target, { zoom, fit, captions, fontSize: studio.config.render.captions.fontSize });
+  const layout = reframeLayout(ctx.project, target, { zoom, fit, captions, fontSize: ctx.project.settings.captionStyle.fontSize });
   const data: VideoData = {
     ...ctx.data,
     width: target.width,
@@ -274,7 +276,7 @@ export interface ExportRecord {
   /** The package folder, relative to the project folder. */
   folder: string;
   /** The files in the package, relative to the project folder. */
-  files: { video: string; subtitles: string; thumbnail: string | null; description: string; manifest: string; /** The title, description and tags for the upload form, when they were written. */ youtube?: string };
+  files: { video: string; subtitles: string; thumbnail: string | null; description: string; manifest: string; /** The title, description and tags for the upload form, when they were written. */ youtube?: string; /** One entry per extra narration language: its audio file, subtitles and translated upload details. */ languages?: LanguageFiles[] };
   width: number;
   height: number;
   durationSec: number;
@@ -294,6 +296,8 @@ export interface ExportOptions {
   fit?: Fit;
   /** Captions drawn in the picture. Without it, the project's own setting. The subtitle file is written either way. */
   captions?: boolean;
+  /** The extra narration languages to make with it. Without it, the ones in the video's settings; false makes none. */
+  languages?: string[] | false;
   concurrency?: number;
   onProgress?: (done: number, total: number, label: string) => void;
   log?: (message: string) => void;
@@ -339,10 +343,10 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   const asked = opts.zoom ?? 1;
   if (!(asked >= 1 && asked <= MAX_ZOOM)) throw new Error(`The zoom is a number from 1 (the whole picture) to ${MAX_ZOOM}.`);
   if (opts.fit && !(FITS as readonly string[]).includes(opts.fit)) throw new Error(`The fit is one of: ${FITS.join(", ")}.`);
-  const ownCaptions = project.settings.captions && studio.config.render.captions.enabled;
+  const ownCaptions = project.settings.captions;
   const captions = opts.captions ?? ownCaptions;
   const fit: Fit = opts.fit ?? (opts.zoom === undefined ? "fill" : "whole");
-  const layout = asBuilt ? undefined : reframeLayout(project, size, { zoom: asked, fit, captions, fontSize: studio.config.render.captions.fontSize });
+  const layout = asBuilt ? undefined : reframeLayout(project, size, { zoom: asked, fit, captions, fontSize: project.settings.captionStyle.fontSize });
   if (layout && fit === "fill") {
     notes.push(`The picture fills the frame, which shows the middle ${Math.round(layout.shown * 100)}% of it and crops the rest. To show all of it, export with "The whole picture".`);
   } else if (layout && asked > layout.zoom + 0.001) {
@@ -415,10 +419,20 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
     );
   }
 
+  // The other languages: an audio file each, made from the same scenes. One that fails leaves the export whole.
+  const languages: LanguageFiles[] = [];
+  for (const code of opts.languages === false ? [] : (opts.languages ?? project.settings.languages.codes)) {
+    try {
+      languages.push(await dubLanguage(studio, project.id, code, sceneVersions, { folder, name, chapters: times }, { log }));
+    } catch (err) {
+      notes.push(`The ${getLanguage(code).name} audio was not made: ${(err as Error).message.split("\n")[0]}`);
+    }
+  }
+
   const id = newId("ex");
   const createdAt = nowIso();
   const manifest = path.join(folder, "export.json");
-  const files = { video: p.rel(video), subtitles: p.rel(srt), thumbnail: fs.existsSync(thumbnail) ? p.rel(thumbnail) : null, description: p.rel(description), manifest: p.rel(manifest), ...(details ? { youtube: p.rel(sheet) } : {}) };
+  const files: ExportRecord["files"] = { video: p.rel(video), subtitles: p.rel(srt), thumbnail: fs.existsSync(thumbnail) ? p.rel(thumbnail) : null, description: p.rel(description), manifest: p.rel(manifest), ...(details ? { youtube: p.rel(sheet) } : {}), ...(languages.length ? { languages } : {}) };
   fs.writeFileSync(
     manifest,
     JSON.stringify(
@@ -434,7 +448,7 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
         fit: asBuilt ? null : fit,
         captionsInPicture: captions,
         createdAt,
-        files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v ? path.basename(v) : null])),
+        files: manifestFiles(files),
         chapters,
         scenes: sceneVersions.map((v) => ({ title: getScene(studio, v.sceneId).title, version: v.version, startSec: v.startFrame / project.fps, durationSec: v.frames / project.fps })),
         notes,
@@ -451,4 +465,71 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   studio.emit("export.created", { projectId: project.id, targetId: id });
   log(`Exported ${parts.length} scene(s) as ${EXPORT_FORMATS[format].name}, ${durationSec.toFixed(1)}s: ${folder}`);
   return { export: fromRow<ExportRecord>(studio.db.get("SELECT * FROM exports WHERE id = ?", [id]))!, folder, file: video, rendered, reused };
+}
+
+/** The files of an export as its export.json names them: by file name, because the folder may be moved. */
+function manifestFiles(files: ExportRecord["files"]) {
+  const { languages, ...own } = files;
+  const base = (v: string | null | undefined) => (v ? path.basename(v) : null);
+  return {
+    ...Object.fromEntries(Object.entries(own).map(([k, v]) => [k, base(v)])),
+    ...(languages?.length ? { languages: languages.map((l) => ({ ...l, audio: base(l.audio), subtitles: base(l.subtitles), youtube: base(l.youtube) })) } : {}),
+  };
+}
+
+export interface AddLanguagesOptions extends DubOptions {
+  /** The export to add to. Without it, the latest export of the whole video. */
+  exportId?: string;
+  /** The languages to make. Without it, the ones in the video's settings. */
+  languages?: string[];
+  onProgress?: (done: number, total: number, label: string) => void;
+}
+
+/**
+ * Add narration languages to a video that is already exported: an audio file, subtitles and
+ * translated upload details per language, written into the export's folder. The video
+ * itself is not touched and nothing is rendered. A language made before is made again,
+ * which costs little: only lines whose words, voice or speed changed are recorded.
+ */
+export async function addLanguages(studio: Studio, projectId: string, opts: AddLanguagesOptions = {}): Promise<{ export: ExportRecord; folder: string; languages: LanguageFiles[] }> {
+  const project = getProject(studio, projectId);
+  const p = projectPaths(studio, project);
+  const all = listExports(studio, project.id);
+  const record = opts.exportId ? all.find((e) => e.id === opts.exportId) : (all.find((e) => e.scope === "project") ?? all[0]);
+  if (!record) throw new Error(opts.exportId ? `No export with the id "${opts.exportId}"` : "Export the video first. The languages are made from the scenes of an export, so their audio matches it to the frame.");
+  const folder = p.abs(record.folder);
+  if (!fs.existsSync(folder)) throw new Error(`The export's folder was moved or deleted: ${folder}`);
+  const codes = [...new Set((opts.languages?.length ? opts.languages : project.settings.languages.codes).map((c) => getLanguage(c).code))];
+  if (!codes.length) throw new Error("Choose at least one language first.");
+
+  const name = path.basename(record.files.video, ".mp4");
+  const chapters: { title: string; time: string }[] = [];
+  if (record.scope === "project") {
+    for (const chapter of listChapters(studio, project.id)) {
+      const start = record.sceneVersions.find((v) => studio.db.get<{ chapter_id: string }>("SELECT chapter_id FROM scenes WHERE id = ?", [v.sceneId])?.chapter_id === chapter.id);
+      if (start) chapters.push({ title: chapter.title, time: timestamp(start.startFrame / project.fps) });
+    }
+  }
+  // The audio has to match the exported video scene for scene, which a scene deleted since then makes impossible.
+  const parts = record.sceneVersions;
+  if (parts.some((v) => !studio.db.get("SELECT 1 FROM scene_versions WHERE id = ?", [v.versionId]))) throw new Error("A scene of this export was deleted since. Export the video again, then add the languages.");
+  const made: LanguageFiles[] = [];
+  opts.onProgress?.(0, codes.length, "");
+  for (const [i, code] of codes.entries()) {
+    made.push(await dubLanguage(studio, project.id, code, parts, { folder, name, chapters }, opts));
+    opts.onProgress?.(i + 1, codes.length, getLanguage(code).name);
+  }
+
+  const languages = [...(record.files.languages ?? []).filter((l) => !made.some((m) => m.language === l.language)), ...made];
+  const files: ExportRecord["files"] = { ...record.files, languages };
+  studio.db.run("UPDATE exports SET files_json = ? WHERE id = ?", [JSON.stringify(files), record.id]);
+  const manifest = p.abs(record.files.manifest);
+  try {
+    const data = JSON.parse(fs.readFileSync(manifest, "utf8")) as Record<string, unknown>;
+    fs.writeFileSync(manifest, JSON.stringify({ ...data, files: manifestFiles(files) }, null, 2) + "\n");
+  } catch {
+    // The list of files is a convenience; the files themselves are there.
+  }
+  studio.emit("export.created", { projectId: project.id, targetId: record.id });
+  return { export: fromRow<ExportRecord>(studio.db.get("SELECT * FROM exports WHERE id = ?", [record.id]))!, folder, languages: made };
 }

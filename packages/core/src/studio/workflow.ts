@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assemble, listRenders, scenesChangedSince, type AssembleOptions, type AssembleResult } from "./assemble.js";
-import { exportVideo, type ExportOptions, type ExportResult } from "./export.js";
+import { addLanguages, exportVideo, type AddLanguagesOptions, type ExportOptions, type ExportResult } from "./export.js";
 import { newId, nowIso } from "./ids.js";
 import { ffmpeg } from "./media/ffmpeg.js";
 import { Lanes } from "./runs/lanes.js";
@@ -18,7 +18,10 @@ import type { Clip, ClipQuality } from "./store/clips.js";
 import { approveDocument, latestDocument } from "./store/documents.js";
 import { getProject, projectPaths, updateProject, type Project } from "./store/projects.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type RunKind } from "./store/runs.js";
-import { addReview, approveScene, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
+import { addReview, approveScene, beginVersion, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
+import type { SceneSpec } from "./model/scene.js";
+import { ENGINE_LABELS, engineSwitch } from "./settings.js";
+import { sceneSettings } from "./store/settingsLayers.js";
 import { approveShared, listShared } from "./store/shared.js";
 import { ensureVoice, getVoiceTrack } from "./voice.js";
 
@@ -497,7 +500,7 @@ export class Orchestrator {
    * something serious in the script as it stands that the person has not accepted.
    */
   private holdForAnswer(projectId: string) {
-    answerGate(this.studio, projectId);
+    if (getProject(this.studio, projectId).settings.checks.answerGate) answerGate(this.studio, projectId);
   }
 
   /** Write one chapter's scene list again, with your notes. An approved list goes back up for your approval. */
@@ -713,10 +716,38 @@ export class Orchestrator {
     return this.startRun({ projectId: project.id, kind: "thumbnail", notes: notes?.trim() || undefined });
   }
 
+  /**
+   * Build a 3D scene again for the engine its settings now ask for: a three.js scene as a
+   * Blender scene, or the other way round. The narration, the cues and what the viewer sees
+   * stay; the code is written anew, in a new version, so the earlier one can be gone back to.
+   */
+  switchSceneEngine(sceneId: string): AgentRun {
+    const { studio } = this;
+    const scene = getScene(studio, sceneId);
+    const to = engineSwitch(studio, scene);
+    if (!to) throw new Error("This scene is already written for the 3D engine its settings ask for.");
+    if (scene.status === "in_production") throw new Error("Claude is working on this scene right now. Wait for that run to finish, or stop it, first.");
+    const version = currentVersion(studio, scene);
+    const earlier = version ? versionPaths(studio, getProject(studio, scene.projectId), version).source : null;
+    const engine = ENGINE_LABELS[sceneSettings(studio, sceneId).three.engine];
+    updatePlan(studio, sceneId, { type: to });
+    if (version) {
+      beginVersion(studio, sceneId, "human", { ...version.spec, type: to, uses: [] } as SceneSpec);
+      setSceneStatus(studio, sceneId, "spec_ready");
+    }
+    const notes = `The 3D engine for this scene is now ${engine}, so its type changed from "${scene.type}" to "${to}". Build the same scene again for the new engine: keep the narration, the cues and what the viewer sees, and write the code file anew for the new type.${earlier ? ` The earlier code is at ${earlier}, to read for what it showed; none of it runs in the new engine.` : ""}`;
+    return this.buildScene(sceneId, notes);
+  }
+
   rebuildStale(projectId: string): string[] {
     const { studio } = this;
     const stale = listScenes(studio, projectId).filter((s) => s.status === "stale");
     for (const scene of stale) {
+      // A 3D scene whose engine changed family is written again; every other one is only rendered again.
+      if (engineSwitch(studio, scene)) {
+        this.switchSceneEngine(scene.id);
+        continue;
+      }
       // Marked first, so asking twice does not render twice.
       setSceneStatus(studio, scene.id, "in_production");
       void this.track(this.renderScene(scene.id)).catch(() => undefined); // renderScene marks the scene failed, with the reason.
@@ -760,6 +791,11 @@ export class Orchestrator {
     return this.job(projectId, "export", opts.chapterId ?? null, (progress) =>
       exportVideo(this.studio, projectId, { ...opts, concurrency: this.studio.config.studio.lanes.renders, onProgress: (done, total) => progress(total ? done / total : 0) }),
     );
+  }
+
+  /** Add narration languages to the latest export, or to one named: nothing is rendered, the video is left as it is. */
+  languages(projectId: string, opts: Pick<AddLanguagesOptions, "exportId" | "languages"> = {}) {
+    return this.job(projectId, "languages", opts.exportId ?? null, (progress) => addLanguages(this.studio, projectId, { ...opts, onProgress: (done, total) => progress(total ? done / total : 0) }));
   }
 
   /** Run something in the render lane, with a row in the jobs table so the GUI can show it. */

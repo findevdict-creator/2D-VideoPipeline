@@ -230,7 +230,7 @@ export function layMusic(source: string, totalSec: number, envelope: Breakpoint[
 }
 
 /** The stretches of a narration in which words are spoken, with breaths between words closed up. */
-export function speechSpans(track: VoiceTrack, joinWithinSec = 0.35): [number, number][] {
+export function speechSpans(track: Pick<VoiceTrack, "words" | "speechStartSec" | "speechEndSec">, joinWithinSec = 0.35): [number, number][] {
   const words = track.words.length ? track.words.map((w) => [w.startSec, w.endSec] as [number, number]) : [[track.speechStartSec, track.speechEndSec] as [number, number]];
   const spans: [number, number][] = [];
   for (const [start, end] of words) {
@@ -269,6 +269,12 @@ export async function buildSoundtrack(
   parts: { versionId: string; startFrame: number; frames: number }[],
   workDir: string,
   log: (message: string) => void = () => {},
+  /**
+   * Narration to use in place of each version's own, by version id: the file, and when words
+   * are spoken in it. A version without an entry is silent. Sound effects keep the times
+   * the version's own narration gives them, because the picture was drawn to those.
+   */
+  narration?: Map<string, { file: string; spans: [number, number][] }>,
 ): Promise<Soundtrack> {
   const p = projectPaths(studio, project);
   const fps = project.fps;
@@ -284,8 +290,11 @@ export async function buildSoundtrack(
     if (!track) continue;
     const startSec = part.startFrame / fps;
     const endSec = (part.startFrame + part.frames) / fps;
-    voiceItems.push({ file: p.abs(track.audioPath), startFrame: part.startFrame, frames: part.frames });
-    for (const [a, b] of speechSpans(track)) if (startSec + a < endSec) speech.push([startSec + a, Math.min(endSec, startSec + b)]);
+    const spoken = narration ? narration.get(part.versionId) : { file: p.abs(track.audioPath), spans: speechSpans(track) };
+    if (spoken) {
+      voiceItems.push({ file: spoken.file, startFrame: part.startFrame, frames: part.frames });
+      for (const [a, b] of spoken.spans) if (startSec + a < endSec) speech.push([startSec + a, Math.min(endSec, startSec + b)]);
+    }
     if (effectsOn) for (const e of await sceneSfx(studio, project, version, track)) events.push({ ...e, atSec: startSec + e.atSec, startSec: startSec + e.startSec });
   }
   fs.mkdirSync(workDir, { recursive: true });

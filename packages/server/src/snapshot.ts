@@ -15,13 +15,19 @@ import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
+import { is3d } from "@studio/core/studio/model/scene";
+import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
+import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, projectPaths, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
-import { getScene, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
+import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions } from "@studio/core/studio/store/shared";
 import { getVoiceTrack } from "@studio/core/studio/voice";
+import { getLanguageTrack } from "@studio/core/studio/dub";
+import { LANGUAGES } from "@studio/core/studio/model/language";
+import { listTranslations, textHash } from "@studio/core/studio/translations";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { modelThumbnail } from "@studio/core/studio/renderers/modelPreview";
 import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/renderers/registry";
@@ -142,6 +148,9 @@ export async function sceneDetail(studio: Studio, sceneId: string) {
     reviews: listReviews(studio, "scene", scene.id).reverse(),
     runs: listRuns(studio, project.id, { targetId: scene.id, limit: 20 }),
     references: await sceneReferences(studio, project, scene.id),
+    /** For a 3D scene written for the other family of engine than its settings now ask for: the engine to build it again for. */
+    engineSwitch: engineSwitch(studio, scene) ? ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine] : null,
+    engine: is3d(scene.type) ? ENGINE_LABELS[scene.type === "r3f" ? "three" : sceneSettings(studio, scene.id).three.engine === "blender-eevee" ? "blender-eevee" : "blender-cycles"] : null,
   };
 }
 
@@ -268,6 +277,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     thumbnail: thumbnailView(studio, project),
     /** The title, description and tags for uploading, once written. */
     youtube: getYouTubeDetails(studio, project.id) ?? null,
+    /** Narration in more languages: which are chosen, and every scene's line in each. */
+    languages: languagesView(studio, project, scenes),
     /** The script read against the retention guide: what would make a viewer leave, once checked. */
     retention: getRetentionCheck(studio, project.id) ?? null,
     /** The script read for whether its answer is good, once the person asked for it: whether it is out of date, or waits for the person's confirmation. */
@@ -287,9 +298,10 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     },
     /** What the look editor offers: ready-made colour schemes, fonts, and what each colour is for. */
     colours: { schemes: PALETTES, fonts: FONTS, use: PALETTE_USE, warnings: paletteWarnings(project.settings.theme.palette) },
-    sceneTypes: availableSceneTypes(studio).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
+    // 3D is one choice: which of its two types is offered follows the video's 3D engine.
+    sceneTypes: availableSceneTypes(studio).filter((t) => !is3d(t) || t === threeTypeFor(studio, project.settings.three.engine)).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
     /** Scene types this machine cannot build until something is installed. */
-    missingSceneTypes: unavailableSceneTypes(studio).map((t) => ({ ...t, about: SCENE_TYPE_GUIDE[t.type] })),
+    missingSceneTypes: unavailableSceneTypes(studio).filter((t) => t.type !== "blender" || project.settings.three.engine !== "three").map((t) => ({ ...t, about: SCENE_TYPE_GUIDE[t.type] })),
     documents: { outline: latest("outline"), bible: latest("bible") },
     chapters: listChapters(studio, project.id).map((c) => {
       // The newest video made of this chapter alone, and whether its scenes have changed since.
@@ -349,6 +361,44 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       thumbnailUrl: fileUrl(studio, project, e.files.thumbnail),
       descriptionUrl: fileUrl(studio, project, e.files.description),
       youtubeUrl: fileUrl(studio, project, e.files.youtube),
+      languages: (e.files.languages ?? []).map((l) => ({ ...l, audioUrl: fileUrl(studio, project, l.audio), subtitlesUrl: fileUrl(studio, project, l.subtitles), youtubeUrl: fileUrl(studio, project, l.youtube) })),
+    })),
+  };
+}
+
+/** The languages a video can also be narrated in, and for each one in use, every scene's line next to its English. */
+function languagesView(studio: Studio, project: Project, scenes: Scene[]) {
+  const all = listTranslations(studio, project.id);
+  const chosen = project.settings.languages.codes;
+  const codes = LANGUAGES.map((l) => l.code).filter((c) => chosen.includes(c) || all.some((t) => t.language === c));
+  return {
+    available: LANGUAGES.map((l) => ({ code: l.code, name: l.name, voices: l.voices, needs: l.needs ?? null })),
+    chosen,
+    maxSpeedUp: project.settings.languages.maxSpeedUp,
+    silent: studio.config.voice.engine === "mock",
+    made: codes.map((code) => ({
+      code,
+      name: LANGUAGES.find((l) => l.code === code)!.name,
+      lines: scenes.map((scene) => {
+        const versionId = scene.approvedVersionId ?? scene.currentVersionId;
+        const english = (versionId ? getVersion(studio, versionId).spec.narration : undefined) ?? scene.plan.narration;
+        const t = all.find((x) => x.sceneId === scene.id && x.language === code);
+        const track = t?.trackId ? getLanguageTrack(studio, t.trackId) : undefined;
+        return {
+          sceneId: scene.id,
+          label: sceneLabel(studio, scene),
+          title: scene.title,
+          english,
+          text: t?.text ?? "",
+          edited: Boolean(t?.edited),
+          /** True when the English narration changed after the line was written. */
+          outdated: Boolean(t && t.sourceHash !== textHash(english.replace(/\s+/g, " ").trim())),
+          status: t?.status ?? null,
+          note: t?.note ?? null,
+          speedUp: track?.speedUp ?? null,
+          audioUrl: track ? fileUrl(studio, project, track.audioPath) : null,
+        };
+      }),
     })),
   };
 }

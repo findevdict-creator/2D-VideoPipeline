@@ -99,6 +99,8 @@ export const api = {
   renderScene: (id: string) => request("POST", `/api/scenes/${id}/render`, {}),
   compare: (id: string, a: number, b: number) => request<Comparison>("GET", `/api/scenes/${id}/compare?a=${a}&b=${b}`),
   exportVideo: (slug: string, options: { format: string; zoom?: number; fit?: string; captions?: boolean; chapterId?: string }) => request("POST", `/api/projects/${encodeURIComponent(slug)}/export`, options),
+  makeLanguages: (slug: string, languages?: string[]) => request("POST", `/api/projects/${encodeURIComponent(slug)}/languages`, { languages }),
+  saveTranslation: (sceneId: string, language: string, text: string) => request("PUT", `/api/scenes/${sceneId}/translations/${language}`, { text }),
   moveScene: (id: string, direction: "earlier" | "later") => request("POST", `/api/scenes/${id}/move`, { direction }),
   deleteScene: (id: string) => request("DELETE", `/api/scenes/${id}`),
   rollbackScene: (id: string, version: number) => request("POST", `/api/scenes/${id}/rollback`, { version }),
@@ -110,6 +112,18 @@ export const api = {
   deleteAsset: (id: string) => request("DELETE", `/api/assets/${id}`),
   runLog: (id: string, after: number) => request<{ status: string; error: string | null; lines: LogLine[]; next: number }>("GET", `/api/runs/${id}/log?after=${after}`),
   cancelRun: (id: string) => request("POST", `/api/runs/${id}/cancel`, {}),
+};
+
+export type { SettingsView, SettingValue } from "../../core/src/studio/settings";
+import type { ChangeResult, SettingsView } from "../../core/src/studio/settings";
+export type SettingsLevel = SettingsView["level"];
+const settingsUrl = (level: SettingsLevel, id?: string) => (level === "studio" ? "/api/settings/studio" : `/api/settings/${level}/${encodeURIComponent(id ?? "")}`);
+/** Settings at one level: the studio, a project, a video or a scene. */
+export const settingsApi = {
+  get: (level: SettingsLevel, id?: string) => request<SettingsView>("GET", settingsUrl(level, id)),
+  change: (level: SettingsLevel, id: string | undefined, change: { set?: Record<string, unknown>; clear?: string[] }) => request<ChangeResult>("PUT", settingsUrl(level, id), change),
+  recheckBlender: () => request<SettingsView["blender"]>("POST", "/api/blender/recheck", {}),
+  switchEngine: (sceneId: string) => request("POST", `/api/scenes/${sceneId}/switch-engine`, {}),
 };
 
 export interface StudioEvent {

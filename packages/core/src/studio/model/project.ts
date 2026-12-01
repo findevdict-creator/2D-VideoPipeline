@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LANGUAGES, LANGUAGE_CODES } from "./language.js";
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a hex colour like #1A2B3C");
 
@@ -94,18 +95,75 @@ export const MIN_DURATION_SEC = 10;
 export const PROJECT_STAGES = ["outline", "bible", "foundation", "chapters", "scenes", "assembly", "done"] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
-/** Per-project settings. Defaults come from pipeline.config.json when the project is created. */
+/** The engines a 3D scene can be drawn with. */
+export const THREE_ENGINES = ["three", "blender-eevee", "blender-cycles"] as const;
+export type ThreeEngine = (typeof THREE_ENGINES)[number];
+
+/**
+ * How Blender renders a scene. The defaults fit a graphics card with 8 GB of memory:
+ * frames are rendered in tiles and textures are capped, so a 1080p frame stays well inside it.
+ */
+export const BlenderSettingsSchema = z.object({
+  /** Cycles samples for the final video. With denoising on, more than this rarely shows. */
+  cyclesSamples: z.number().int().min(1).max(4096).default(128),
+  /** Cycles samples for previews and stills. */
+  cyclesPreviewSamples: z.number().int().min(1).max(1024).default(24),
+  eeveeSamples: z.number().int().min(1).max(1024).default(64),
+  eeveePreviewSamples: z.number().int().min(1).max(256).default(16),
+  /** Clean up the grain that few samples leave. */
+  denoise: z.boolean().default(true),
+  /** "auto" uses the graphics card when Blender finds one and the processor when it does not. "gpu" stops with an error instead of falling back. */
+  device: z.enum(["auto", "gpu", "cpu"]).default("auto"),
+  /** Final frames are rendered at this share of the video's size and scaled up. 100 is full size. */
+  resolutionPercent: z.number().int().min(25).max(100).default(100),
+  /** Textures larger than this are scaled down while rendering, which saves graphics memory. */
+  textureLimit: z.enum(["off", "1024", "2048", "4096", "8192"]).default("2048"),
+  /** Cycles renders a frame in tiles of this size, so a large frame fits in graphics memory. */
+  tileSize: z.number().int().min(128).max(4096).default(1024),
+  /** How many times light bounces in Cycles. Fewer is faster and flatter. */
+  maxBounces: z.number().int().min(0).max(32).default(6),
+  motionBlur: z.boolean().default(false),
+  /** "standard" shows the video's colours exactly as chosen. "agx" is Blender's filmic look: softer highlights, shifted colours. */
+  colour: z.enum(["standard", "agx"]).default("standard"),
+  /** How long Blender may take over one scene, in minutes, before it is stopped. */
+  timeoutMin: z.number().int().min(1).max(1440).default(120),
+});
+export type BlenderSettings = z.infer<typeof BlenderSettingsSchema>;
+
+/**
+ * Everything that can be set for a video. Each value comes from the nearest level that
+ * sets it: the scene, the video, its project, the studio, pipeline.config.json, and last
+ * the defaults here. See studio/settings.ts.
+ */
 export const ProjectSettingsSchema = z.object({
   voice: z
     .object({
       kokoroVoice: z.string().default("af_heart"),
       pace: z.enum(["slow", "normal", "fast"]).default("normal"),
+      /** Base speaking speed, which the pace multiplies. 1.0 is the voice's normal speed. */
+      speed: z.number().min(0.5).max(2).default(1.0),
+      /** Silence before and after each scene's narration, in seconds. */
+      padBeforeSec: z.number().min(0).max(5).default(0.3),
+      padAfterSec: z.number().min(0).max(5).default(0.3),
     })
     .prefault({}),
   theme: ThemeSchema.prefault({}),
   tone: z.string().default("Friendly, curious and clear"),
   audience: z.string().default("Curious general viewers"),
   captions: z.boolean().default(true),
+  /** How the captions look. */
+  captionStyle: z
+    .object({
+      fontSize: z.number().int().min(16).max(160).default(54),
+      position: z.enum(["bottom", "top"]).default("bottom"),
+      /** Palette key or hex colour for the word being spoken. */
+      highlight: z.string().default("accent"),
+      /** Words spoken within this many milliseconds share a caption line. */
+      combineWithinMs: z.number().int().min(200).max(5000).default(1200),
+    })
+    .prefault({}),
+  /** Length of each scene's entrance, in seconds. */
+  transitionSec: z.number().min(0).max(2).default(0.4),
   music: z
     .object({
       assetId: z.string().nullable().default(null),
@@ -120,9 +178,71 @@ export const ProjectSettingsSchema = z.object({
   /** Sound effects: the ones scenes name in their specs. Switching them off keeps them in the specs and leaves them out of the sound. */
   sfx: z.object({ enabled: z.boolean().default(true), volume: z.number().min(0).max(2).default(1) }).prefault({}),
   /** AI-generated images. Off unless the person allows it for this video, because each image costs money. */
-  images: z.object({ enabled: z.boolean().default(false) }).prefault({}),
+  images: z
+    .object({
+      enabled: z.boolean().default(false),
+      /** The most images Claude may make for one video. Images you ask for yourself are not counted. */
+      maxPerVideo: z.number().int().min(0).max(1000).default(30),
+    })
+    .prefault({}),
   /** Which scene types the planner may choose from. Types this machine cannot build are left out when it asks. */
   sceneTypes: z.array(z.string()).default(["remotion-2d", "r3f", "manim", "illustration", "footage"]),
+  /** 3D scenes: which engine draws them, and how Blender renders when it is the one. */
+  three: z.object({ engine: z.enum(THREE_ENGINES).default("three"), blender: BlenderSettingsSchema.prefault({}) }).prefault({}),
+  /** Picture quality of clips. For crf, lower is better and bigger. */
+  quality: z
+    .object({
+      crf: z.number().int().min(0).max(51).default(18),
+      previewCrf: z.number().int().min(0).max(51).default(30),
+      /** Previews are rendered at this share of full size. */
+      previewScale: z.number().min(0.1).max(1).default(0.5),
+      /** Still frames for review are rendered at this share of full size. */
+      stillScale: z.number().min(0.1).max(1).default(0.5),
+      /** Still frames Claude looks at per scene when it asks for none in particular. */
+      stillsPerScene: z.number().int().min(1).max(8).default(3),
+    })
+    .prefault({}),
+  /**
+   * Narration in more languages. The video is rendered once; each language gets an audio
+   * file of the video's exact length, to upload as an extra audio track. See studio/dub.ts.
+   */
+  languages: z
+    .object({
+      /** The languages to make, by code. */
+      codes: z.array(z.enum(LANGUAGE_CODES)).default([]),
+      /** Who speaks each language: a Kokoro voice of that language, or clone.<name> for a cloned voice. */
+      voices: z.object(Object.fromEntries(LANGUAGES.map((l) => [l.code, z.string().default(l.voices[0]!)]))).prefault({}),
+      /** A line that runs longer than its scene is spoken up to this much faster before it is shortened. */
+      maxSpeedUp: z.number().min(1).max(1.5).default(1.15),
+      /** Words that stay as they are in every language: names, formulas, what the picture shows as text. Separated by commas. */
+      keepTerms: z.string().default(""),
+      /** How the translation should read, in a sentence. */
+      style: z.string().default(""),
+      /** Write a subtitle file for each language. */
+      subtitles: z.boolean().default(true),
+      /** Translate the upload title and description for each language. */
+      uploadDetails: z.boolean().default(true),
+      /** The kind of audio file written. */
+      format: z.enum(["m4a", "mp3", "wav"]).default("m4a"),
+    })
+    .prefault({}),
+  /** What a new set of Shorts starts from. */
+  shorts: z.object({ count: z.number().int().min(1).max(10).default(3), lengthSec: z.number().int().min(15).max(180).default(45) }).prefault({}),
+  /** The rules the script checks apply. */
+  checks: z
+    .object({
+      /** Hold back building scenes while the answer check has found something serious that nobody has accepted. */
+      answerGate: z.boolean().default(true),
+      /** Report stalling phrases: greetings, "in this video", recaps, calls to subscribe. */
+      stallPhrases: z.boolean().default(true),
+      /** A scene with more words than this over one picture is reported as long. 0 switches the rule off. */
+      longSceneWords: z.number().int().min(0).max(400).default(60),
+      /** The most words a thumbnail may carry. */
+      thumbnailMaxWords: z.number().int().min(0).max(10).default(3),
+      /** Refuse a thumbnail that repeats a word of the upload title. */
+      thumbnailNoTitleWords: z.boolean().default(true),
+    })
+    .prefault({}),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -132,7 +252,8 @@ export const NewProjectSchema = z.object({
   aspect: z.enum(ASPECTS).default("16:9"),
   targetDurationSec: z.number().int().min(MIN_DURATION_SEC, `A video is at least ${MIN_DURATION_SEC} seconds long`).max(MAX_DURATION_SEC, `A video is at most ${MAX_DURATION_SEC / 60} minutes long`).default(180),
   fps: z.number().int().min(12).max(60).optional(),
-  settings: ProjectSettingsSchema.partial().optional(),
+  /** Settings this video sets for itself. Any part may be given; what is left out is inherited. */
+  settings: z.record(z.string(), z.unknown()).optional(),
   /** The project to put the video in, by id or slug. Its shared assets are copied into the video. */
   groupId: z.string().min(1).optional(),
 });

@@ -10,6 +10,7 @@ import { ASSET_KINDS } from "../model/asset.js";
 import { ThemeSchema } from "../model/project.js";
 import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from "../model/scene.js";
 import { availableSceneTypes } from "../renderers/registry.js";
+import { allowedSceneTypes } from "../settings.js";
 import { renderSharedPreview, typecheckScene } from "../renderers/remotion.js";
 import { checkScene, renderSceneStills } from "../scenes/render.js";
 import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
@@ -49,6 +50,7 @@ export { ToolRefusal, type ToolContext, type ToolDef, type ToolOutput } from "./
 export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
   "remotion-2d": "Animated 2D diagram written as code: shapes, icons, labels, charts and motion timed to the narration. The default choice.",
   r3f: "3D scene written as code with react-three-fiber. For depth, rotation and real objects seen from a moving camera.",
+  blender: "3D scene written in Python and rendered with Blender. For depth, rotation and real objects seen from a moving camera, with real light, shadow and materials.",
   manim: "Mathematical animation written in Python with Manim: equations, graphs, number lines and geometry that are drawn and transform step by step. For maths; anything else is easier as remotion-2d.",
   illustration: "One or more of the project's images with a slow camera move, labels and arrows on top. Needs an image asset.",
   footage: "A video clip from the project's assets, fitted to the narration, with labels on top. Needs a video asset.",
@@ -57,7 +59,7 @@ export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
 /** What a scene builder needs to know to use a 3D model: its parts by name, its animations, and its size. */
 function modelSummary(model: ModelInfo) {
   return {
-    howToUse: 'In an r3f scene: list the asset id under "assets" in the spec, then <Model asset="<id>" fit={4} />. Move, hide or recolour parts by name with its "parts" prop; show an animation at a time in seconds with its "animations" prop.',
+    howToUse: 'In an r3f scene: list the asset id under "assets" in the spec, then <Model asset="<id>" fit={4} />. Move, hide or recolour parts by name with its "parts" prop; show an animation at a time in seconds with its "animations" prop. In a blender scene: list the asset id under "assets", then root = s.model("<id>") and s.fit(root, height=2); s.part(root, "<name>") gives a part to move.',
     sizeInItsOwnUnits: model.size,
     parts: model.parts.map((p) => ({ name: p.name, inside: p.parent, position: p.position })),
     animations: model.animations.map((a) => ({ name: a.name, durationSec: a.durationSec, moves: a.parts })),
@@ -141,7 +143,7 @@ const tools: ToolDef<any>[] = [
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
       const assets = new Map(listAssets(studio, project.id).map((a) => [a.id, a]));
-      const types = availableSceneTypes(studio).filter((t) => project.settings.sceneTypes.includes(t));
+      const types = allowedSceneTypes(studio, project);
       return {
         title: project.title,
         description: project.description,
@@ -625,7 +627,7 @@ const tools: ToolDef<any>[] = [
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
       const problems = await checkThumbnail(studio, project, input.code);
-      problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title));
+      problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title, project.settings.checks));
       if (problems.length) return { saved: false, problems };
       const saved = await saveThumbnail(studio, ctx.projectId, input);
       const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE };
@@ -652,7 +654,7 @@ const tools: ToolDef<any>[] = [
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
       const chapter = getChapter(studio, run.targetId!);
-      const allowed = availableSceneTypes(studio).filter((t) => project.settings.sceneTypes.includes(t));
+      const allowed = allowedSceneTypes(studio, project);
       const problems: string[] = [];
       scenes.forEach((s, i) => {
         if (!allowed.includes(s.type)) problems.push(`scenes.${i}: type "${s.type}" is not available in this project. Choose from: ${allowed.join(", ")}.`);

@@ -280,7 +280,7 @@ export class ManimRenderer implements Renderer {
   }
 
   async stills(ctx: RenderContext, frames: number[], outDir: string, scale: number) {
-    const raw = await this.raw(ctx, ctx.studio.config.render.previewScale);
+    const raw = await this.raw(ctx, ctx.project.settings.quality.previewScale);
     return renderStills(this.withVideo(ctx, raw), await templateBundle(ctx.studio, ctx.project), frames, outDir, scale);
   }
 

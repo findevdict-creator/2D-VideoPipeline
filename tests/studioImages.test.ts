@@ -73,7 +73,7 @@ test("images are off for a new video, and nothing is made until the person allow
   const old = JSON.parse(studio.db.get<{ settings_json: string }>("SELECT settings_json FROM projects WHERE id = ?", [project.id])!.settings_json);
   delete old.images;
   studio.db.run("UPDATE projects SET settings_json = ? WHERE id = ?", [JSON.stringify(old), project.id]);
-  assert.deepEqual(getProject(studio, project.id).settings.images, { enabled: false });
+  assert.equal(getProject(studio, project.id).settings.images.enabled, false);
   assert.equal(imageStatus(studio, project.id).enabled, false);
   studio.close();
 });

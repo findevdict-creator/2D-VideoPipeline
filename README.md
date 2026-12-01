@@ -13,6 +13,7 @@ npm install
 npm run setup:voice     # once: installs Kokoro for the narration
 npm run setup:clone     # once, optional: adds voice cloning, to narrate in your own voice
 npm run setup:manim     # once, optional: installs Manim for mathematical scenes
+npm run setup:blender   # once, optional: installs Blender as a Python module, to render 3D scenes with it
 npm run studio          # opens the studio at http://localhost:4600
 ```
 
@@ -104,6 +105,7 @@ Each scene has a type, which decides how it is made.
 |---|---|---|
 | `remotion-2d` | A 2D animation written as code with [Remotion](https://www.remotion.dev) and the library in [`packages/lib/`](packages/lib/): shapes, icons, labels and motion timed to the narration | Most scenes. The default |
 | `r3f` | A 3D scene written as code with [react-three-fiber](https://r3f.docs.pmnd.rs), drawn frame by frame inside Remotion. The camera, lights and every movement are computed from the frame number | Depth, rotation, and real objects seen from a moving camera |
+| `blender` | A 3D scene written as a Python script and rendered by [Blender](https://www.blender.org), with Eevee or Cycles. Needs `npm run setup:blender`. Used in place of `r3f` when the 3D engine is set to Blender | Real light, shadow, reflections and materials |
 | `manim` | A mathematical animation written in Python with [Manim](https://www.manim.community/). Needs `npm run setup:manim` | Equations, graphs and geometry that transform step by step |
 | `illustration` | One or more of your images with a slow camera move, and labels and arrows that appear on cue | A picture you already have |
 | `footage` | One of your video clips, fitted to the narration by trimming, holding the last frame, slowing down or looping, with labels on top | A clip you already have, including an AI-generated one |
@@ -123,6 +125,26 @@ To use something you modelled in Blender, such as a camera for a video about how
 3. Claude sees the same list and pictures. In a 3D scene it places your model, moves, hides or recolours its named parts on cue, and plays the animations you made in Blender at the moments the narration calls for them.
 
 The model is yours and stays as you made it; Claude arranges and animates it, and builds the rest of the scene around it.
+
+### Rendering 3D with Blender
+
+3D scenes are drawn with three.js unless you choose otherwise. Under **Settings**, **3D engine** offers three choices: **three.js** (the default, fast, runs anywhere), **Blender Eevee** (quick, needs a graphics card) and **Blender Cycles** (the most realistic and the slowest). Like every setting, it can be chosen for the whole studio, one project, one video or one scene.
+
+With a Blender engine the whole 3D scene is rendered in Blender. Claude writes the scene as a Python script, `scene.py`, against the helper in [`python/blender/`](python/blender/README.md), and the studio runs it without opening a window. The studio still records the narration and decides the timing, and it draws its own labels, arrows, callouts and captions on top of Blender's frames, so a Blender scene sits next to the others in a video like any other. Your `.glb` models load directly, and so do `.blend` files: drop one under **Assets** and Blender scenes use it as it is.
+
+Blender is installed as a Python module, not as the application:
+
+```bash
+npm run setup:blender
+```
+
+This needs **Python 3.13 exactly**, creates `.venv-blender/`, downloads Blender (250 to 450 MB), says which graphics cards it can render on, and renders a test frame. It works on Windows, on Linux with an Intel or AMD processor, and on Macs with Apple silicon. Without it the studio works as before and 3D scenes stay three.js.
+
+The same Settings section holds the render choices: samples for final video and for previews, denoising, graphics card or processor, picture size, largest texture, tile size, light bounces, motion blur and a time limit. The defaults fit a graphics card with 8 GB of memory: 128 samples with denoising, textures scaled to 2048 px, tiles of 1024 px. Frames already rendered are kept, so a render that was stopped continues where it was.
+
+Switching a scene between three.js and Blender means its code is written again, because the two share none. The studio marks such scenes as out of date and Claude builds them again, in a new version, with the narration and cues kept; other scenes are left alone. Switching between Eevee and Cycles only renders again.
+
+What a Blender scene cannot do yet: show the video's shared characters and shared parts, which are drawn by the 2D engine.
 
 ### Manim scenes
 
@@ -326,6 +348,39 @@ A package is a folder under `exports/` in the project:
 
 YouTube takes Shorts of up to three minutes. A longer 9:16 export is still made, with a note, and one chapter can be exported by itself.
 
+### Other languages
+
+A video can be narrated in more languages without being rendered again. The picture is made once, in English. Each extra language becomes an audio file exactly as long as the video, with the same music and sound effects, which you add to the video on YouTube as another audio track (YouTube Studio → the video → **Languages**).
+
+Tick the languages under **Video → Other languages** (or in **Settings → Languages** at any level), then press **Translate and make the audio**. It works from the latest export, so export the video first.
+
+A scene's picture is as long as its English narration, so every line has to be said in the same time:
+
+1. Claude translates each scene's line for the time its English line takes, and keeps the words you listed as they are.
+2. The line is recorded and measured against its scene. One that runs over is spoken a little faster, up to the limit in the settings (1.15x to start with, which is hard to notice).
+3. Past that limit Claude shortens the line, and it is recorded again.
+4. A line that still does not fit, or one you wrote yourself, is spoken as fast as it takes and marked **Too long**, with what to do about it. Nothing is cut off silently.
+
+The music dips under the new speech, not under where the English was. Sound effects stay where they are, because the picture reacts at those moments. Words in the picture and captions drawn in it stay English, so each language also gets its own subtitle file.
+
+Every line is shown next to its English, with a player. Change the wording and press **Save my wording**: your line is kept as written and never translated or shortened again. Making the audio again records only the lines that changed.
+
+| Language | Code | Needs |
+|---|---|---|
+| Hindi, Spanish, French, Italian, Portuguese (Brazil) | `hi` `es` `fr` `it` `pt` | nothing beyond `npm run setup:voice` |
+| Japanese, Chinese (Mandarin) | `ja` `zh` | `npm run setup:languages` |
+
+Each language has a voice setting. It takes one of Kokoro's voices for that language, or `clone.<name>` for a voice you cloned the Kokoro way, which is then laid over a Kokoro voice that speaks the language. A voice cloned with Chatterbox speaks English only for now.
+
+```bash
+npm run studio -- languages <project> hi es     # add Hindi and Spanish to the latest export
+npm run studio -- languages <project>           # the languages ticked in the settings
+```
+
+The export folder gains, per language: `<video>.hi.m4a` (the audio track), `<video>.hi.srt` (subtitles) and, when upload details are written, `youtube.hi.txt` (the title and description in that language). With languages ticked in the settings, every new export makes them too.
+
+Settings, each at the studio, project and video level, and at the scene level where a scene can differ: which languages, the voice per language, the fastest a line may be sped up, words kept as they are, how translations should read, whether subtitles and upload details are translated, and the audio file's kind (M4A, MP3 or WAV).
+
 ### Thumbnail
 
 On the **Video** tab, "Design a thumbnail" has Claude design one for the video at 1280 by 720, as soon as the outline exists. It follows [`packages/lib/guides/thumbnail-design.md`](packages/lib/guides/thumbnail-design.md), the studio's guide for thumbnails that get clicked: one promise, at most three elements, no more than three words of text that add to the title instead of repeating it, one large subject shown at its unfinished moment and seen in the video's first seconds, strong contrast with one accent colour, a look unlike the other thumbnails on the subject, one style from video to video, and nothing in the lower right corner where the video's length is shown. Claude sketches three ideas from different angles, builds the strongest, and checks it at 320 by 180 and at the 160 by 90 a phone shows before it saves. The studio refuses text of more than three words and any word that is in the upload title. The card names the angle Claude drew and the angles it did not, so a second thumbnail made here or with an image generator differs in idea and is worth testing against it.
@@ -511,7 +566,22 @@ Some settings belong to a project and are changed in the GUI or with the command
 
 The GUI's server listens on your own computer only (`127.0.0.1`) and refuses requests that come from other websites.
 
-### Studio settings
+### Settings at four levels
+
+Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, colours, font and look, writing guidance, music and sound effects, narration in other languages, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
+
+A setting can be set at four levels, and the most specific one wins:
+
+1. **Studio**: the starting point for everything. **Studio settings**, top right.
+2. **Project**: for every video in a project. The project's **Settings** tab.
+3. **Video**: the video's **Settings** tab.
+4. **Scene**: under **Settings for this scene** when a scene is open. A scene can set its 3D engine and Blender choices, its voice, its captions, its entrance, and its voice and speed limit in other languages.
+
+Each level stores only what it sets itself. Everything else is inherited, and each setting says where its value comes from, with a button to go back to the inherited one. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again; nothing else is.
+
+Defaults for a whole computer can also be given in `pipeline.config.json` under `settings`, with the same names the levels use, for example `{ "settings": { "three": { "engine": "blender-cycles" } } }`. They sit below the studio level.
+
+### Machine settings
 
 In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and render settings described below apply to the studio too.
 
@@ -529,6 +599,7 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `render.gl` | empty | Pins how Chrome draws. Empty follows `render.gpu`: the graphics card (`angle`), with software (`swangle`) as the fallback for 3D scenes. Also `REMOTION_GL` |
 | `render.concurrency` | empty | Frames drawn at once inside one render. Empty is half your processor threads, up to 8 |
 | `render.manim.python` | empty | Python to run Manim with. Empty means the one `setup:manim` installed. Also `MANIM_PYTHON` |
+| `render.blender.python` | empty | Python to run Blender with. Empty means the one `setup:blender` installed. Also `BLENDER_PYTHON` |
 | `render.manim.timeoutSec` | `600` | How long Manim may take to draw one scene before it is stopped |
 | `render.manim.latex` | `auto` | `off` shows equations as plain text even when LaTeX is installed |
 | `runner` | `claude-cli` | `mock` writes fixed samples instead of calling Claude. Also `--runner` or `PIPELINE_RUNNER` |

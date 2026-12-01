@@ -84,6 +84,13 @@ export const RenderConfigSchema = z.object({
       latex: z.enum(["auto", "off"]).default("auto"),
     })
     .prefault({}),
+  /** Blender scenes. */
+  blender: z
+    .object({
+      /** Python to run Blender with. Empty means: the one setup:blender installed, else python3 / python. */
+      python: z.string().default(""),
+    })
+    .prefault({}),
   /** Length of each scene's entrance transition, in seconds. */
   transitionSec: z.number().min(0).max(2).default(0.4),
   /** Where final videos go, relative to the production folder. */
@@ -180,6 +187,12 @@ const FileConfigSchema = z.object({
   voice: VoiceConfigSchema.partial().optional(),
   render: z.record(z.string(), z.unknown()).optional(),
   animator: AnimatorConfigSchema.partial().optional(),
+  /**
+   * Defaults for anything that can also be set in the studio at its four levels (studio,
+   * project, video, scene), in the same shape: for example {"three": {"engine": "blender-cycles"}}.
+   * What the studio's own settings page changes wins over this file.
+   */
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 
 export interface PipelineConfig {
@@ -201,6 +214,8 @@ export interface PipelineConfig {
   render: RenderConfig;
   animator: AnimatorConfig;
   studio: StudioConfig;
+  /** Defaults for the studio's layered settings, as given under "settings" in the config file. */
+  settings: Record<string, unknown>;
 }
 
 export type ConfigOverrides = Partial<Omit<PipelineConfig, "voice" | "render" | "animator" | "studio">> & {
@@ -243,6 +258,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): PipelineConfig {
     ...(process.env.REMOTION_GL ? { gl: process.env.REMOTION_GL } : {}),
     ...(process.env.STUDIO_GPU ? { gpu: process.env.STUDIO_GPU } : {}),
     ...(process.env.MANIM_PYTHON ? { manim: { ...((file.render?.manim as object | undefined) ?? {}), python: process.env.MANIM_PYTHON } } : {}),
+    ...(process.env.BLENDER_PYTHON ? { blender: { ...((file.render?.blender as object | undefined) ?? {}), python: process.env.BLENDER_PYTHON } } : {}),
     ...overrides.render,
   });
   const animator = AnimatorConfigSchema.parse({ ...file.animator, ...overrides.animator });
@@ -277,6 +293,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): PipelineConfig {
     render,
     animator,
     studio,
+    settings: { ...(file.settings ?? {}), ...(overrides.settings ?? {}) },
   };
 }
 
