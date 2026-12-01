@@ -133,5 +133,7 @@ export const NewProjectSchema = z.object({
   targetDurationSec: z.number().int().min(MIN_DURATION_SEC, `A video is at least ${MIN_DURATION_SEC} seconds long`).max(MAX_DURATION_SEC, `A video is at most ${MAX_DURATION_SEC / 60} minutes long`).default(180),
   fps: z.number().int().min(12).max(60).optional(),
   settings: ProjectSettingsSchema.partial().optional(),
+  /** The project to put the video in, by id or slug. Its shared assets are copied into the video. */
+  groupId: z.string().min(1).optional(),
 });
 export type NewProject = z.input<typeof NewProjectSchema>;

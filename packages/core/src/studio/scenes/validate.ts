@@ -45,5 +45,35 @@ export function checkSpecAssets(studio: Studio, projectId: string, spec: SceneSp
   return problems;
 }
 
+/** Text that credits a picture or says how it was made, rather than explaining what it shows. */
+const CREDIT = new RegExp(
+  [
+    "©|\\(c\\)\\s",
+    "^\\s*(image|photo|picture|video|footage|clip|illustration|art|artwork)?\\s*(credits?|source|courtesy|attribution)\\s*[:–-]",
+    "\\bcourtesy of\\b",
+    "\\b(image|photo|picture|video|footage|clip|illustration|art|artwork)\\s+(by|credit|credits|source|courtesy)\\b",
+    "\\b(ai|a\\.i\\.)[\\s-]*(generated|made|created)\\b",
+    "\\b(generated|made|created)\\s+(by|with|using)\\s+(ai|a\\.i\\.|midjourney|dall|gemini|imagen|sora|veo|runway|stable diffusion|firefly|flux|nano banana)",
+    "\\bstock\\s+(photo|image|footage|video)\\b",
+  ].join("|"),
+  "i",
+);
+
+/**
+ * The person's images and clips are shown as they are. An overlay that credits one, names
+ * where it came from or says it was made with AI is refused, unless the person's own review
+ * note asked for a credit. Returned as plain sentences an agent can act on.
+ */
+export function checkNoCredits(spec: SceneSpec, reviewNotes = ""): string[] {
+  if (spec.type !== "illustration" && spec.type !== "footage") return [];
+  if (/credit|attribut|source|watermark/i.test(reviewNotes)) return [];
+  const problems: string[] = [];
+  spec.overlays.forEach((o, i) => {
+    const text = o.kind === "arrow" ? "" : o.kind === "text-card" ? `${o.title} ${o.body ?? ""}` : o.text;
+    if (CREDIT.test(text)) problems.push(`overlays.${i}: "${text.trim()}" credits the ${spec.type === "footage" ? "clip" : "image"} or says how it was made. The person's files are shown as they are, with no credit, source line or "AI-generated" tag. Remove this overlay`);
+  });
+  return problems;
+}
+
 const article = (kind: string) =>
   ({ image: "an image", video: "a video", audio_sfx: "a sound effect", audio_music: "a music file", model: "a 3D model", font: "a font", other: "another kind of file" })[kind] ?? kind;

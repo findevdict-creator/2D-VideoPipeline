@@ -1,12 +1,9 @@
-import React, { useEffect, useState } from "react";
-import { api, type ProjectSummary } from "./api";
+import React, { useCallback, useEffect, useState } from "react";
+import { api, listen, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import { AssetsTab } from "./Assets";
+import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
-import { ago, Chip, duration, Link, Router, STAGES, Toasts, useAction, useRoute } from "./ui";
-
-/** Lengths offered by name. Any other length, from 10 seconds to 60 minutes, is typed in. */
-const LENGTHS = [30, 60, 120, 180, 300, 600, 1200, 1800, 2700, 3600];
-const MIN_LENGTH = 10;
-const MAX_LENGTH = 3600;
+import { ago, Link, Router, Toasts, useAction, useRoute } from "./ui";
 
 export function App() {
   return (
@@ -20,7 +17,8 @@ export function App() {
 
 function Pages() {
   const { path } = useRoute();
-  const project = /^\/p\/([^/]+)(?:\/([a-z]+))?/.exec(path);
+  const video = /^\/p\/([^/]+)(?:\/([a-z]+))?/.exec(path);
+  const group = /^\/g\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   return (
     <>
       <header className="topbar">
@@ -28,144 +26,272 @@ function Pages() {
           <span className="brand-mark">▶</span> Scene Studio
         </Link>
       </header>
-      {project ? <ProjectPage key={project[1]} slug={decodeURIComponent(project[1]!)} tab={project[2]} /> : <ProjectsPage />}
+      {video ? (
+        <ProjectPage key={video[1]} slug={decodeURIComponent(video[1]!)} tab={video[2]} />
+      ) : group ? (
+        <GroupPage key={group[1]} slug={decodeURIComponent(group[1]!)} tab={group[2]} />
+      ) : (
+        <HomePage />
+      )}
     </>
   );
 }
 
-function ProjectsPage() {
+/** Load something, and load it again a moment after the studio says anything changed. */
+function useLive<T>(load: () => Promise<T>): [T | undefined, string | undefined, () => void] {
+  const [data, setData] = useState<T>();
+  const [missing, setMissing] = useState<string>();
+  const refresh = useCallback(() => {
+    load().then(setData, (err) => setMissing(err instanceof Error ? err.message : String(err)));
+  }, [load]);
+  useEffect(() => {
+    refresh();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = listen(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        refresh();
+      }, 800);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [refresh]);
+  return [data, missing, refresh];
+}
+
+// ---------- Everything: the projects, and the videos in none ----------
+
+function HomePage() {
   const { go } = useRoute();
   const [busy, act] = useAction();
-  const [data, setData] = useState<{ workspace: string; runner: string; projects: ProjectSummary[] }>();
-  const [description, setDescription] = useState("");
-  const [title, setTitle] = useState("");
-  const [length, setLength] = useState(180);
-  /** True while the length is typed in as minutes and seconds, not picked from the list. */
-  const [custom, setCustom] = useState(false);
-  const [advice, setAdvice] = useState<{ seconds: number; reason: string; for: string }>();
-  const [asking, setAsking] = useState(false);
-  const [aspect, setAspect] = useState("16:9");
-
-  useEffect(() => {
-    void act(async () => setData(await api.projects()));
-  }, [act]);
-
-  const lengthOk = Number.isInteger(length) && length >= MIN_LENGTH && length <= MAX_LENGTH;
-  const typed = (minutes: number, seconds: number) => setLength(Math.max(0, Math.round(minutes || 0)) * 60 + Math.max(0, Math.round(seconds || 0)));
-
-  /** Claude suggests a length for what is described so far. It only fills the field: you can still change it. */
-  const recommend = async () => {
-    setAsking(true);
-    await act(async () => {
-      const text = description.trim();
-      const answer = await api.recommendLength(text);
-      setAdvice({ ...answer, for: text });
-      setLength(answer.seconds);
-      setCustom(!LENGTHS.includes(answer.seconds));
-    });
-    setAsking(false);
-  };
-
-  const create = () =>
-    act(async () => {
-      const { slug } = await api.createProject({ description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect });
-      go(`/p/${encodeURIComponent(slug)}`);
-    });
-
+  const load = useCallback(() => api.projects(), []);
+  const [data, , refresh] = useLive(load);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [about, setAbout] = useState("");
+  const loose = data?.projects.filter((p) => !p.groupId) ?? [];
   return (
     <main className="page">
-      <section className="card new-project">
-        <h1>New video</h1>
-        <p className="muted">Describe the video. Claude drafts an outline first, and nothing is built until you have approved the plan.</p>
-        <textarea
-          rows={4}
-          value={description}
-          placeholder="For example: How noise-cancelling headphones work. Start with the airplane hum everyone knows, then show how a second sound wave can cancel the first. For curious adults, no maths."
-          onChange={(e) => setDescription(e.target.value)}
-        />
-        <div className="row wrap">
-          <label>
-            <span>
-              Title <span className="muted">(optional)</span>
-            </span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Taken from the description" />
-          </label>
-          <label>
-            Length
-            <select
-              value={custom ? "custom" : length}
-              onChange={(e) => {
-                setCustom(e.target.value === "custom");
-                if (e.target.value !== "custom") setLength(Number(e.target.value));
-              }}
-            >
-              {LENGTHS.map((s) => (
-                <option key={s} value={s}>
-                  {duration(s)}
-                </option>
-              ))}
-              <option value="custom">Another length…</option>
-            </select>
-          </label>
-          {custom && (
-            <div className="length-typed">
-              <label>
-                Minutes
-                <input type="number" min={0} max={60} step={1} value={Math.floor(length / 60)} onChange={(e) => typed(Number(e.target.value), length % 60)} />
-              </label>
-              <label>
-                Seconds
-                <input type="number" min={0} max={59} step={5} value={length % 60} onChange={(e) => typed(Math.floor(length / 60), Number(e.target.value))} />
-              </label>
-            </div>
-          )}
-          <label>
-            Shape
-            <select value={aspect} onChange={(e) => setAspect(e.target.value)}>
-              <option value="16:9">Wide (16:9)</option>
-              <option value="9:16">Tall (9:16)</option>
-              <option value="1:1">Square (1:1)</option>
-            </select>
-          </label>
-          <button className="btn btn-primary grow-end" disabled={busy || description.trim().length < 10 || !lengthOk} onClick={create}>
-            Start with the outline
-          </button>
-        </div>
-        <div className="row wrap centred length-advice">
-          <button className="btn" disabled={busy || description.trim().length < 10} onClick={recommend} title="Claude reads your description and suggests a length. You can change it before you start.">
-            {asking ? "Asking Claude…" : "Let Claude recommend a length"}
-          </button>
-          {!lengthOk && <span className="warn small">A video is between 10 seconds and 60 minutes long.</span>}
-          {advice && lengthOk && (
-            <span className="small">
-              <strong>Claude recommends {duration(advice.seconds)}.</strong> {advice.reason}{" "}
-              <span className="muted">
-                {advice.for !== description.trim() ? "The description has changed since. " : ""}
-                {length === advice.seconds ? "It is filled in above, and you can change it." : `You have set ${duration(length)} instead.`}
-              </span>
-            </span>
-          )}
-        </div>
-        {data?.runner === "mock" && <p className="notice">The studio is running with the stand-in runner, which writes a fixed sample plan instead of calling Claude.</p>}
-      </section>
-
-      <h2>Your videos</h2>
-      {data && !data.projects.length && <p className="muted">None yet. Projects are kept in {data.workspace}.</p>}
+      <h1 className="page-title">Your projects</h1>
+      <p className="muted lead">A project holds the videos that belong together, such as a channel or a series, and the assets they share.</p>
       <div className="grid">
-        {data?.projects.map((p) => (
-          <Link key={p.id} to={`/p/${encodeURIComponent(p.slug)}`} className="card project-card">
-            <h3>{p.title}</h3>
-            <p className="clamp muted">{p.description}</p>
-            <div className="row">
-              <Chip tone={p.stage === "done" ? "good" : "quiet"}>{p.stage === "done" ? "Finished" : (STAGES.find((s) => s.stage === p.stage)?.name ?? p.stage)}</Chip>
-              <span className="muted small">
-                {duration(p.targetDurationSec)}
-                {p.scenes ? ` · ${p.approved} of ${p.scenes} scenes approved` : ""} · {ago(p.updatedAt)}
-              </span>
-            </div>
-          </Link>
+        {data?.groups.map((g) => (
+          <GroupCard key={g.id} group={g} />
         ))}
+        {naming ? (
+          <section className="card group-new">
+            <label>
+              Name
+              <input value={name} autoFocus placeholder="For example: Physics channel" onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              <span>
+                What it is for <span className="muted">(optional)</span>
+              </span>
+              <input value={about} onChange={(e) => setAbout(e.target.value)} />
+            </label>
+            <div className="row">
+              <button className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={() => act(async () => go(`/g/${encodeURIComponent((await api.createGroup({ name: name.trim(), description: about.trim() })).slug)}`))}>
+                Create the project
+              </button>
+              <button className="btn btn-quiet" onClick={() => setNaming(false)}>
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : (
+          <button className="card group-add" onClick={() => setNaming(true)}>
+            <span className="group-plus">+</span> New project
+          </button>
+        )}
       </div>
+
+      {data && <NewVideoForm groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
+
+      {loose.length > 0 && (
+        <>
+          <h2>Videos in no project</h2>
+          <p className="muted small">Open one and choose a project at the top of its page to move it there.</p>
+          <VideoGrid videos={loose} all={data?.projects} />
+        </>
+      )}
+      {data && !data.projects.length && <p className="muted">No videos yet. They are kept in {data.workspace}.</p>}
+      {data && data.archived.length > 0 && <Archived videos={data.archived} onChanged={refresh} />}
     </main>
   );
+}
+
+/** The videos that were put away: each can come back, or go for good. */
+function Archived({ videos, onChanged }: { videos: ProjectSummary[]; onChanged: () => void }) {
+  const [busy, act] = useAction();
+  return (
+    <details className="archived">
+      <summary>
+        Archived videos <span className="count count-quiet">{videos.length}</span>
+      </summary>
+      <ul className="archived-list">
+        {videos.map((v) => (
+          <li key={v.id} className="row">
+            <Link to={`/p/${encodeURIComponent(v.slug)}`} className="grow">
+              {v.title}
+            </Link>
+            <span className="muted small">archived {v.archivedAt ? ago(v.archivedAt) : ""}</span>
+            <button className="btn btn-small" disabled={busy} onClick={() => act(async () => (await api.archiveVideo(v.slug, false), onChanged()), "Restored")}>
+              Restore
+            </button>
+            <button
+              className="btn btn-small btn-quiet btn-danger"
+              disabled={busy}
+              onClick={() => confirm(`Delete “${v.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone.`) && act(async () => (await api.deleteVideo(v.slug), onChanged()), "Video deleted")}
+            >
+              Delete
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function GroupCard({ group }: { group: GroupSummary }) {
+  const long = group.videos - group.shorts;
+  return (
+    <Link to={`/g/${encodeURIComponent(group.slug)}`} className="card project-card">
+      <h3>{group.name}</h3>
+      {group.description && <p className="clamp muted small">{group.description}</p>}
+      <span className="muted small">
+        {long === 1 ? "1 video" : `${long} videos`}
+        {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`} · {ago(group.updatedAt)}
+      </span>
+    </Link>
+  );
+}
+
+// ---------- One project: its videos and the assets they share ----------
+
+const GROUP_TABS = [
+  { id: "videos", name: "Videos" },
+  { id: "assets", name: "Shared assets" },
+] as const;
+
+function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
+  const { go } = useRoute();
+  const [busy, act] = useAction();
+  const load = useCallback(() => api.group(slug), [slug]);
+  const [data, missing, refresh] = useLive<GroupSnapshot>(load);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [about, setAbout] = useState("");
+  const [adding, setAdding] = useState(false);
+  if (missing) {
+    return (
+      <main className="page">
+        <p className="notice notice-bad">{missing}</p>
+        <Link to="/">Back to your projects</Link>
+      </main>
+    );
+  }
+  if (!data) {
+    return (
+      <main className="page">
+        <p className="muted">Loading…</p>
+      </main>
+    );
+  }
+  const { group, videos } = data;
+  const current = GROUP_TABS.find((t) => t.id === tab)?.id ?? "videos";
+  const base = `/g/${encodeURIComponent(slug)}`;
+  const asGroups = [{ ...group }];
+  const remove = () => {
+    if (!confirm(`Remove the project “${group.name}”? Its ${videos.length === 1 ? "video is" : `${videos.length} videos are`} kept, in no project. Its shared assets are removed; copies already in videos stay.`)) return;
+    void act(async () => (await api.deleteGroup(slug), go("/")));
+  };
+  return (
+    <main className="page">
+      <nav className="crumbs">
+        <Link to="/">Projects</Link> <span>›</span> <span>{group.name}</span>
+      </nav>
+      <div className="project-head">
+        {editing ? (
+          <div className="form group-edit">
+            <label>
+              Name
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              What it is for
+              <input value={about} onChange={(e) => setAbout(e.target.value)} />
+            </label>
+            <div className="row">
+              <button className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={() => act(async () => (await api.updateGroup(slug, { name: name.trim(), description: about.trim() }), setEditing(false), refresh()), "Saved")}>
+                Save
+              </button>
+              <button className="btn btn-quiet" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+              <span className="grow" />
+              <button className="btn btn-quiet btn-danger" disabled={busy} onClick={remove}>
+                Remove this project
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="row">
+            <div className="grow">
+              <h1>{group.name}</h1>
+              <p className="muted">
+                {group.description ? `${group.description} · ` : ""}
+                {group.videos - group.shorts === 1 ? "1 video" : `${group.videos - group.shorts} videos`}
+                {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`}
+              </p>
+            </div>
+            <button
+              className="btn btn-quiet"
+              onClick={() => {
+                setName(group.name);
+                setAbout(group.description);
+                setEditing(true);
+              }}
+            >
+              Rename
+            </button>
+          </div>
+        )}
+      </div>
+      <nav className="tabs">
+        {GROUP_TABS.map((t) => (
+          <Link key={t.id} to={`${base}/${t.id}`} className={`tab ${t.id === current ? "tab-on" : ""}`}>
+            {t.name}
+            <span className="count count-quiet">{t.id === "videos" ? videos.length : group.sharedAssets}</span>
+          </Link>
+        ))}
+      </nav>
+      {current === "videos" && (
+        <>
+          {adding || !videos.length ? (
+            <NewVideoForm groups={asGroups} group={group.slug} runner={data.runner} />
+          ) : (
+            <div className="row board-tools">
+              <button className="btn btn-primary" onClick={() => setAdding(true)}>
+                New video in this project
+              </button>
+              <span className="muted small">A new video starts with the project's shared assets already in it.</span>
+            </div>
+          )}
+          <VideoGrid videos={videos as ProjectSummary[]} />
+        </>
+      )}
+      {current === "assets" && <SharedAssets slug={data.librarySlug} />}
+    </main>
+  );
+}
+
+/** A project's shared assets, with everything a video's own Assets tab can do. */
+function SharedAssets({ slug }: { slug: string }) {
+  const load = useCallback(() => api.project(slug), [slug]);
+  const [snap] = useLive<Snapshot>(load);
+  if (!snap) return <p className="muted">Loading…</p>;
+  return <AssetsTab snap={snap} slug={slug} shared />;
 }

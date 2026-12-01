@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, listen, type Asset, type Snapshot } from "./api";
-import { Markdown } from "./markdown";
+import { api, listen, type Snapshot } from "./api";
+import { AssetsTab } from "./Assets";
+import { ChecksTab } from "./Checks";
+import { DocView } from "./DocView";
+import { ShortsFields, shortsOk, VideoCard } from "./NewVideo";
 import { RunLog } from "./RunLog";
 import { SceneDrawer } from "./SceneDrawer";
 import { CloneVoice } from "./VoiceClone";
 import { ago, CHAPTER_STATUS, Chip, closedMidRun, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, STAGES, TYPE_NAME, useAction, useRoute, useToast } from "./ui";
 
+/** In the order the work goes: what the video rests on, its plan, its parts, its scenes, the checks of its script, then the video. */
 const TABS = [
   { id: "plan", name: "Plan" },
+  { id: "assets", name: "Assets" },
   { id: "shared", name: "Shared parts" },
   { id: "scenes", name: "Scenes" },
-  { id: "assets", name: "Assets" },
-  { id: "activity", name: "Activity" },
+  { id: "checks", name: "Script checks" },
   { id: "video", name: "Video" },
+  { id: "activity", name: "Activity" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -56,27 +61,52 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
     };
   }, [load, toast]);
 
-  if (missing) return <main className="page"><p className="notice notice-bad">{missing}</p><Link to="/">Back to your videos</Link></main>;
+  if (missing) return <main className="page"><p className="notice notice-bad">{missing}</p><Link to="/">Back to your projects</Link></main>;
   if (!snap) return <main className="page"><p className="muted">Loading…</p></main>;
 
-  const current: Tab = (TABS.find((t) => t.id === tab)?.id ?? HOME_TAB[snap.project.stage]) as Tab;
+  // A video that waits for its files opens where files are added.
+  const current: Tab = (TABS.find((t) => t.id === tab)?.id ?? (snap.started ? HOME_TAB[snap.project.stage] : "assets")) as Tab;
   const base = `/p/${encodeURIComponent(slug)}`;
   const counts: Partial<Record<Tab, number>> = {
     scenes: snap.scenes.filter((s) => s.status === "needs_review").length,
     activity: snap.runs.filter((r) => r.status === "running" || r.status === "queued").length + snap.jobs.filter((j: any) => j.status === "running" || j.status === "queued").length,
     shared: snap.sharedRequests.length,
+    checks: snap.answer.needsConfirm ? 1 : 0,
   };
 
   return (
     <main className={`page ${openScene ? "with-drawer" : ""}`}>
-      <div className="project-head">
-        <div>
-          <h1>{snap.project.title}</h1>
+      <nav className="crumbs">
+        <Link to="/">Projects</Link> <span>›</span> {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span> <span>{snap.project.title}</span>
+      </nav>
+      <div className="project-head row">
+        <div className="grow">
+          <h1>
+            {snap.project.title} {snap.shortOf && <Chip tone="busy">Short</Chip>}
+          </h1>
           <p className="muted">
             {duration(snap.project.targetDurationSec)} · {snap.project.aspect} · {snap.scenes.length ? `${snap.scenes.length} scenes` : "no scenes yet"}
+            {snap.shortOf && (
+              <>
+                {" · planned from "}
+                <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}`}>{snap.shortOf.title}</Link>
+              </>
+            )}
           </p>
         </div>
+        <MoveVideo snap={snap} onMoved={load} />
+        <RemoveVideo snap={snap} onChanged={load} />
       </div>
+      {snap.project.archivedAt && (
+        <section className="notice notice-warn usage">
+          <div>
+            <strong>This video is archived.</strong> It is kept whole and left out of your lists. Restore it to work on it again.
+          </div>
+          <button className="btn" onClick={() => void api.archiveVideo(slug, false).then(load)}>
+            Restore
+          </button>
+        </section>
+      )}
       {snap.usage && <UsageBanner usage={snap.usage} />}
       <StageBar
         snap={snap}
@@ -98,13 +128,61 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
 
       {current === "plan" && <PlanTab snap={snap} />}
       {current === "shared" && <SharedTab snap={snap} />}
-      {current === "scenes" && <ScenesTab snap={snap} slug={slug} onOpen={setOpenScene} open={openScene} />}
+      {current === "scenes" && <ScenesTab snap={snap} checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
       {current === "assets" && <AssetsTab snap={snap} slug={slug} />}
+      {current === "checks" && <ChecksTab snap={snap} slug={slug} />}
       {current === "activity" && <ActivityTab snap={snap} />}
       {current === "video" && <VideoTab snap={snap} slug={slug} onOpenScenes={() => go(`${base}/scenes`)} />}
 
       {openScene && <SceneDrawer sceneId={openScene} snapshot={snap} refreshKey={version} onClose={() => setOpenScene(undefined)} />}
     </main>
+  );
+}
+
+/** Which project the video belongs to. Moving it into a project gives it that project's shared assets. */
+function MoveVideo({ snap, onMoved }: { snap: Snapshot; onMoved: () => void }) {
+  const [busy, act] = useAction();
+  if (!snap.groups.length) return null;
+  return (
+    <label className="move">
+      Project
+      <select value={snap.group?.slug ?? ""} disabled={busy} onChange={(e) => act(async () => (await api.moveVideo(snap.project.slug, e.target.value || null), onMoved()), e.target.value ? "Moved. The project's shared assets were added to this video." : "Taken out of the project")}>
+        <option value="">No project</option>
+        {snap.groups.map((g) => (
+          <option key={g.id} value={g.slug}>
+            {g.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Put the video away, or remove it for good. Archiving can be undone; deleting cannot. */
+function RemoveVideo({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
+  const { go } = useRoute();
+  const [busy, act] = useAction();
+  const { project } = snap;
+  const back = snap.group ? `/g/${encodeURIComponent(snap.group.slug)}` : "/";
+  const remove = () => {
+    if (!confirm(`Delete “${project.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone. To only put it away, use Archive.`)) return;
+    void act(async () => (await api.deleteVideo(project.slug), go(back)), "Video deleted");
+  };
+  return (
+    <div className="row video-remove">
+      {project.archivedAt ? (
+        <button className="btn btn-quiet" disabled={busy} onClick={() => act(async () => (await api.archiveVideo(project.slug, false), onChanged()), "Restored")}>
+          Restore
+        </button>
+      ) : (
+        <button className="btn btn-quiet" disabled={busy} title="Keep the video whole, and leave it out of your lists. You can restore it from the home page." onClick={() => act(async () => (await api.archiveVideo(project.slug, true), go(back)), "Archived. You can restore it from the home page.")}>
+          Archive
+        </button>
+      )}
+      <button className="btn btn-quiet btn-danger" disabled={busy} onClick={remove}>
+        Delete
+      </button>
+    </div>
   );
 }
 
@@ -149,6 +227,8 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   const newest = snap.runs.find((r) => r.targetKind === stageKind);
   const cutShort = !working && closedMidRun(newest);
   const canAsk = ["outline", "bible", "foundation", "chapters"].includes(stage.stage) && !working && ready;
+  // Created with "Add files first": nothing has been asked of Claude yet.
+  const waitingToStart = !snap.started;
   const sceneWork = stage.stage === "scenes" && snap.scenes.some((s) => ["planned", "spec_ready", "failed"].includes(s.status)) && !working;
 
   return (
@@ -174,7 +254,8 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           )}
           {!working && ready && !done && <p>Ready for you. Look it over, then approve it or ask for changes.</p>}
           {stage.stage === "scenes" && !ready && <p>Open a scene to watch it, then approve it or say what should change. Each scene is rebuilt on its own.</p>}
-          {!working && !ready && (
+          {waitingToStart && <p>Nothing has been written yet. Add the files and links the video should be built on under Assets, then start the outline. Claude reads them before it plans.</p>}
+          {!working && !ready && !waitingToStart && (
             <ul className="waiting">
               {stage.waitingOn.map((w) => (
                 <li key={w}>{w}</li>
@@ -203,7 +284,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             )}
             {(stuck || sceneWork || cutShort) && (
               <button className={`btn ${ready ? "" : "btn-primary"}`} disabled={busy} onClick={() => act(() => api.startStage(slug))}>
-                {sceneWork ? "Build the remaining scenes" : cutShort ? "Continue" : "Start"}
+                {sceneWork ? "Build the remaining scenes" : cutShort ? "Continue" : waitingToStart ? "Start the outline" : "Start"}
               </button>
             )}
           </div>
@@ -234,49 +315,159 @@ function Doc({ title, doc, empty }: { title: string; doc: Snapshot["documents"][
         {doc && <Chip tone={doc.status === "approved" ? "good" : "warn"}>{doc.status === "approved" ? "Approved" : "Needs your review"}</Chip>}
         {doc && <span className="muted small nowrap">version {doc.version}</span>}
       </div>
-      {doc ? <Markdown text={doc.markdown} /> : <p className="muted">{empty}</p>}
+      {doc ? <DocView id={`${title}-${doc.id}`} markdown={doc.markdown} /> : <p className="muted">{empty}</p>}
     </section>
   );
 }
 
+const PLAN_PARTS = [
+  { id: "outline", name: "Outline" },
+  { id: "bible", name: "Bible" },
+  { id: "settings", name: "Look, voice and sound" },
+  { id: "shorts", name: "Shorts" },
+] as const;
+type PlanPart = (typeof PLAN_PARTS)[number]["id"];
+
+/**
+ * The plan, a part at a time: the outline with its chapters, the bible, the settings every
+ * scene shares, and the Shorts planned from the video. It opens on the part the video's
+ * stage is about.
+ */
 function PlanTab({ snap }: { snap: Snapshot }) {
   const theme = snap.project.settings.theme;
+  const [chosen, setChosen] = useState<PlanPart>();
+  const part: PlanPart = chosen ?? (snap.project.stage === "bible" ? "bible" : "outline");
+  const state = (doc: Snapshot["documents"]["outline"]) => (!doc ? undefined : doc.status === "approved" ? "✓" : "!");
+  const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), shorts: snap.shorts.length ? String(snap.shorts.length) : undefined };
   return (
-    <div className="columns">
-      <div>
-        <section className="card">
-          <h3>What you asked for</h3>
-          <p>{snap.project.description}</p>
-        </section>
-        <Doc title="Outline" doc={snap.documents.outline} empty="Not written yet." />
-        {snap.chapters.length > 0 && (
-          <section className="card">
-            <h3>Chapters</h3>
-            <ol className="chapters">
-              {snap.chapters.map((c) => (
-                <li key={c.id}>
-                  <strong>{c.title}</strong> <span className="muted small">· {duration(c.targetDurationSec)}</span>
-                  <div className="muted">{c.goal}</div>
-                </li>
-              ))}
-            </ol>
-          </section>
+    <>
+      <nav className="subnav" aria-label="Parts of the plan">
+        {PLAN_PARTS.map((p) => (
+          <button key={p.id} className={`subnav-item ${p.id === part ? "subnav-on" : ""}`} onClick={() => setChosen(p.id)}>
+            {p.name}
+            {marks[p.id] && <span className={`count ${marks[p.id] === "!" ? "" : "count-quiet"}`}>{marks[p.id]}</span>}
+          </button>
+        ))}
+      </nav>
+      {part === "outline" && (
+        <div className="columns columns-wide">
+          <div>
+            <Doc title="Outline" doc={snap.documents.outline} empty={snap.started ? "Not written yet." : "Not written yet. Start the outline above when your files are in."} />
+          </div>
+          <div>
+            <section className="card">
+              <h3>What you asked for</h3>
+              <p className="brief">{snap.project.description}</p>
+            </section>
+            {snap.chapters.length > 0 && (
+              <section className="card">
+                <div className="row">
+                  <h3 className="grow">Chapters</h3>
+                  <span className="muted small">
+                    {snap.chapters.length} · {duration(snap.chapters.reduce((n, c) => n + c.targetDurationSec, 0))}
+                  </span>
+                </div>
+                <ol className="chapters">
+                  {snap.chapters.map((c) => (
+                    <li key={c.id}>
+                      <strong>{c.title}</strong> <span className="muted small">· {duration(c.targetDurationSec)}</span>
+                      <div className="muted small">{c.goal}</div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          </div>
+        </div>
+      )}
+      {part === "bible" && (
+        <div className="columns columns-wide">
+          <div>
+            <Doc title="Bible" doc={snap.documents.bible} empty="Written after you approve the outline: the voice, the look, and the things that recur." />
+          </div>
+          <div>
+            <section className="card">
+              <h3>Look</h3>
+              <Colours snap={snap} />
+              <p className="muted">{theme.visualStyle}</p>
+              <LookSwitch snap={snap} />
+            </section>
+          </div>
+        </div>
+      )}
+      {part === "settings" && (
+        <div className="columns">
+          <div>
+            <section className="card">
+              <h3>Look</h3>
+              <Colours snap={snap} />
+              <p className="muted">{theme.visualStyle}</p>
+              <LookSwitch snap={snap} />
+            </section>
+            <Subtitles snap={snap} />
+            <SceneTypes snap={snap} />
+          </div>
+          <div>
+            <Voice snap={snap} />
+            <Sound snap={snap} />
+          </div>
+        </div>
+      )}
+      {part === "shorts" && <Shorts snap={snap} />}
+    </>
+  );
+}
+
+/** Shorts planned from this video: how many, how long, and the ones already made. Each is a video of its own. */
+function Shorts({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const [want, setWant] = useState({ count: 3, lengthSec: 45 });
+  const [start, setStart] = useState(true);
+  if (snap.shortOf) {
+    return (
+      <section className="card">
+        <h3>Shorts</h3>
+        <p>
+          This video is itself a Short, planned from <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}`}>{snap.shortOf.title}</Link>. Plan more Shorts from that video's Plan tab.
+        </p>
+        {snap.project.shortIdea && <p className="muted">Its angle: {snap.project.shortIdea}</p>}
+      </section>
+    );
+  }
+  return (
+    <>
+      <section className="card">
+        <h3>Shorts from this video</h3>
+        <p className="muted">
+          Claude plans each Short around a different angle of your description{snap.documents.outline ? " and the outline" : ""}: one fact, one mistake, one question. Each becomes a vertical video of its own{snap.group ? " in this project" : ""}, with this
+          video's voice and files, and goes through the same steps.
+        </p>
+        <div className="row wrap">
+          <ShortsFields count={want.count} lengthSec={want.lengthSec} limits={snap.shortLimits} onChange={setWant} />
+          <button className="btn btn-primary" disabled={busy || !shortsOk(want, snap.shortLimits)} onClick={() => act(() => api.planShorts(snap.project.slug, { ...want, start }), "Planned. They are listed below.")}>
+            {busy ? "Planning the Shorts…" : snap.shorts.length ? "Plan more Shorts" : "Plan the Shorts"}
+          </button>
+        </div>
+        <label className="check shorts-start">
+          <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} />
+          <span>
+            Write their outlines straight away <span className="muted small">· off: each Short waits until you start it, so you can add files or drop one first</span>
+          </span>
+        </label>
+        {!shortsOk(want, snap.shortLimits) && (
+          <p className="warn small">
+            From 1 to {snap.shortLimits.maxCount} Shorts, each from {snap.shortLimits.minSec} to {snap.shortLimits.maxSec} seconds long.
+          </p>
         )}
-      </div>
-      <div>
-        <Doc title="Bible" doc={snap.documents.bible} empty="Written after you approve the outline: the voice, the look, and the things that recur." />
-        <section className="card">
-          <h3>Look</h3>
-          <Colours snap={snap} />
-          <p className="muted">{theme.visualStyle}</p>
-          <LookSwitch snap={snap} />
-        </section>
-        <Voice snap={snap} />
-        <Subtitles snap={snap} />
-        <Sound snap={snap} />
-        <SceneTypes snap={snap} />
-      </div>
-    </div>
+      </section>
+      {snap.shorts.length > 0 && (
+        <div className="grid">
+          {snap.shorts.map((v) => (
+            <VideoCard key={v.id} video={v} />
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -785,7 +976,7 @@ const SCENE_FILTERS: { id: string; name: string; statuses?: string[] }[] = [
   { id: "approved", name: "Approved", statuses: ["approved"] },
 ];
 
-function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string; open?: string; onOpen: (id: string) => void }) {
+function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUrl: string; open?: string; onOpen: (id: string) => void }) {
   const [busy, act] = useAction();
   const [revising, setRevising] = useState<string>();
   const [watching, setWatching] = useState<string>();
@@ -797,6 +988,7 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
   const jobs = snap.jobs as { id: string; kind: string; targetId: string | null; status: string; progress: number }[];
   const many = snap.chapters.length > 2;
   const stale = snap.scenes.filter((s) => s.status === "stale");
+  const waiting = snap.scenes.filter((s) => s.status === "needs_review" || s.status === "rendered").length;
   return (
     <>
       {planning && (
@@ -805,7 +997,21 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
           written.
         </p>
       )}
-      {snap.scenes.length > 0 && <AnswerCard snap={snap} slug={slug} />}
+      {snap.answer.needsConfirm && (
+        <section className="notice notice-bad usage">
+          <div>
+            <strong>The answer check found something to look at before scenes are built.</strong> Scene lists cannot be approved until you change the script or choose to build anyway.
+          </div>
+          <Link to={checksUrl} className="btn">
+            Open the script checks
+          </Link>
+        </section>
+      )}
+      {planning && snap.scenes.length > 0 && !snap.answer.needsConfirm && (
+        <p className="muted small lead">
+          Before you approve the scene lists, you can have the script read under <Link to={checksUrl}>Script checks</Link>: is the answer good, and will people keep watching. They run only when you ask.
+        </p>
+      )}
       {stale.length > 0 && (
         <section className="notice notice-warn usage">
           <div>
@@ -818,6 +1024,19 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
         </section>
       )}
       <div className="row wrap centred board-tools">
+        {waiting > 0 && (
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            title="Approve every rendered scene in every chapter. Look through them first: an approved scene is locked, though you can still ask for changes to it."
+            onClick={() =>
+              confirm(`Approve ${waiting === 1 ? "the 1 scene" : `all ${waiting} scenes`} waiting for your review, across the whole video? An approved scene is locked; you can still ask for changes to it afterwards.`) &&
+              act(() => api.approveWaitingScenes(snap.project.slug), waiting === 1 ? "Scene approved" : `${waiting} scenes approved`)
+            }
+          >
+            {waiting === 1 ? "Approve the 1 scene waiting for review" : `Approve all ${waiting} scenes waiting for review`}
+          </button>
+        )}
         {many && (
           <nav className="chapter-strip">
             {snap.chapters.map((c) => {
@@ -860,6 +1079,7 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
         const building = all.some((s) => s.status === "in_production");
         const unbuilt = all.filter((s) => ["planned", "spec_ready", "failed"].includes(s.status)).length;
         const built = all.filter((s) => s.current?.hasClip).length;
+        const toApprove = all.filter((s) => s.status === "needs_review" || s.status === "rendered").length;
         const joining = jobs.find((j) => j.kind === "assemble" && j.targetId === chapter.id && (j.status === "running" || j.status === "queued"));
         const isFolded = folded[chapter.id] ?? false;
         return (
@@ -887,6 +1107,19 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
               {chapter.status === "script_review" && !run && (
                 <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.approveChapter(chapter.id))}>
                   Approve this scene list and build it
+                </button>
+              )}
+              {toApprove > 0 && (
+                <button
+                  className="btn btn-primary"
+                  disabled={busy}
+                  title="Approves the scenes of this chapter that are rendered and waiting for your review. Scenes still being built, failed or out of date are left alone."
+                  onClick={() =>
+                    confirm(`Approve ${toApprove === 1 ? "the scene" : `all ${toApprove} scenes`} of chapter ${chapter.position} waiting for your review? An approved scene is locked; you can still ask for changes to it afterwards.`) &&
+                    act(() => api.approveChapterScenes(chapter.id), toApprove === 1 ? "Scene approved" : `${toApprove} scenes approved`)
+                  }
+                >
+                  {toApprove === 1 ? "Approve the scene waiting for review" : `Approve all ${toApprove} scenes waiting for review`}
                 </button>
               )}
               {approvedList && unbuilt > 0 && !building && (
@@ -953,348 +1186,6 @@ function ScenesTab({ snap, slug, open, onOpen }: { snap: Snapshot; slug: string;
         );
       })}
     </>
-  );
-}
-
-// ---------- Assets ----------
-
-function AssetsTab({ snap, slug }: { snap: Snapshot; slug: string }) {
-  const [busy, act] = useAction();
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-  const upload = (files: FileList | File[]) =>
-    act(async () => {
-      for (const file of Array.from(files)) await api.upload(slug, file);
-    }, "Added");
-  return (
-    <>
-      <GeneratedImages snap={snap} slug={slug} />
-      <div
-        className={`drop ${over ? "drop-over" : ""}`}
-        onDragOver={(e) => (e.preventDefault(), setOver(true))}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
-        }}
-      >
-        <p>
-          <strong>Drop images, video clips, sounds, 3D models or documents here</strong>
-        </p>
-        <p className="muted">
-          Use them in image and video-clip scenes, or mark one as a reference to show Claude a style, a layout or a kind of motion. A reference is a direction, not something to copy. A model made in Blender
-          goes in as a .glb file, and 3D scenes can move its named parts and play its animations. A report the video should be built on goes in as a PDF, a Word file or plain text: Claude reads it before it
-          plans, takes its facts from it, and can show its charts.
-        </p>
-        <button className="btn" disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? "Adding…" : "Choose files"}
-        </button>
-        <input ref={input} type="file" multiple hidden onChange={(e) => e.target.files?.length && upload(e.target.files).then(() => (e.target.value = ""))} />
-      </div>
-      <AddLink slug={slug} />
-      <div className="grid">
-        {snap.assets.map((asset) => (
-          <AssetCard key={asset.id} asset={asset} />
-        ))}
-      </div>
-    </>
-  );
-}
-
-/** Add an article or a YouTube video by its address, as what the video is about or what it should be like. */
-function AddLink({ slug }: { slug: string }) {
-  const [busy, act] = useAction();
-  const [url, setUrl] = useState("");
-  const [use, setUse] = useState("");
-  const [note, setNote] = useState("");
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const video = /youtu\.?be/i.test(url);
-  const chosen = use || (video ? "model" : "source");
-  return (
-    <section className="card">
-      <h3>Add a link</h3>
-      <p className="muted small">
-        Paste the address of an article to build the video on it, or of a YouTube video to make yours like it. An article's text is fetched and kept as a document. For a YouTube video the studio gets the title,
-        the thumbnail and the transcript, not the pictures: to have Claude follow how a video looks and moves, add a clip of it as a file and mark it as a reference.
-      </p>
-      <div className="row wrap">
-        <label className="grow">
-          Address
-          <input value={url} placeholder="https://…" onChange={(e) => (setUrl(e.target.value), setWarnings([]))} />
-        </label>
-        <label>
-          Use it as
-          <select value={chosen} onChange={(e) => setUse(e.target.value)}>
-            <option value="source">what the video is about</option>
-            <option value="model">what the video should be like</option>
-          </select>
-        </label>
-      </div>
-      <label>
-        What Claude should do with it
-        <input value={note} placeholder={chosen === "model" ? "For example: the same fast opening and one idea per scene" : "For example: explain the three findings, leave out the history"} onChange={(e) => setNote(e.target.value)} />
-      </label>
-      <button
-        className="btn primary"
-        disabled={busy || url.trim().length < 4}
-        onClick={() =>
-          act(async () => {
-            const added = await api.addLink(slug, { url: url.trim(), use: chosen, note: note.trim() || undefined });
-            setWarnings(added.warnings);
-            setUrl("");
-            setNote("");
-            setUse("");
-          }, "Added")
-        }
-      >
-        {busy ? "Fetching…" : "Add link"}
-      </button>
-      {warnings.map((w) => (
-        <p key={w} className="notice small">
-          {w}
-        </p>
-      ))}
-    </section>
-  );
-}
-
-/** The switch that allows AI-generated images for this video, the key, and a box to ask for one. */
-function GeneratedImages({ snap, slug }: { snap: Snapshot; slug: string }) {
-  const [busy, act] = useAction();
-  const im = snap.images;
-  const [prompt, setPrompt] = useState("");
-  const [label, setLabel] = useState("");
-  const [aspect, setAspect] = useState<string>(snap.project.aspect);
-  const [key, setKey] = useState("");
-  const [editKey, setEditKey] = useState(false);
-  const needsKey = im.engine !== "mock" && !im.keyFrom;
-  return (
-    <section className="card">
-      <h3>AI images</h3>
-      <label className="check">
-        <input type="checkbox" checked={im.enabled} disabled={busy} onChange={(e) => act(() => api.allowImages(slug, e.target.checked), e.target.checked ? "Generated images are allowed for this video" : "Generated images are off for this video")} />
-        Allow AI-generated images in this video
-      </label>
-      <p className="muted small">
-        Off: Claude draws everything in code and uses only the files you add. On: Claude may also make pictures with Google's image model ({im.model}) for image scenes, and you can ask for one here. Each image
-        is charged to your Google key. Claude has made {im.madeByClaude} of at most {im.limit} for this video.
-      </p>
-      {im.engine === "mock" && <p className="notice small">The stand-in image engine is in use, so pictures are plain coloured placeholders and nothing is charged.</p>}
-      {im.enabled && (needsKey || editKey) && (
-        <div className="row wrap">
-          <label className="grow">
-            Google AI Studio key
-            <input type="password" value={key} placeholder="Paste the key from aistudio.google.com/apikey" autoComplete="off" onChange={(e) => setKey(e.target.value)} />
-          </label>
-          <button className="btn primary" disabled={busy || !key.trim()} onClick={() => act(async () => (await api.saveImageKey(key), setKey(""), setEditKey(false)), "Key saved")}>
-            Save key
-          </button>
-        </div>
-      )}
-      {im.enabled && needsKey && <p className="muted small">The key is kept in your projects folder on this computer, not in the repository, and is sent only to Google.</p>}
-      {im.enabled && !needsKey && im.engine !== "mock" && !editKey && (
-        <p className="muted small">
-          A key is set{im.keyFrom === "environment" ? " (GEMINI_API_KEY)" : im.keyFrom === "config" ? " (pipeline.config.json)" : ""}.{" "}
-          {im.keyFrom === "studio" && (
-            <>
-              <button className="link" onClick={() => setEditKey(true)}>
-                Change it
-              </button>{" "}
-              ·{" "}
-              <button className="link danger" disabled={busy} onClick={() => confirm("Forget the key?") && act(() => api.saveImageKey(""), "Key removed")}>
-                Forget it
-              </button>
-            </>
-          )}
-        </p>
-      )}
-      {im.ready && (
-        <>
-          <label>
-            Make an image
-            <textarea rows={3} value={prompt} placeholder="Describe the picture: the subject, the setting, the style and the light. For example: a watercolour of a lighthouse on a cliff at dusk, soft warm light, no text" onChange={(e) => setPrompt(e.target.value)} />
-          </label>
-          <div className="row wrap">
-            <label>
-              Name
-              <input value={label} placeholder="optional" maxLength={60} onChange={(e) => setLabel(e.target.value)} />
-            </label>
-            <label>
-              Shape
-              <select value={aspect} onChange={(e) => setAspect(e.target.value)}>
-                {im.aspects.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="btn primary" disabled={busy || prompt.trim().length < 10} onClick={() => act(async () => (await api.generateImage(slug, { prompt, label: label || undefined, aspect }), setPrompt(""), setLabel("")), "Image added below")}>
-              {busy ? "Generating…" : "Generate"}
-            </button>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-function AssetCard({ asset }: { asset: Asset }) {
-  const [again, setAgain] = useState<string | null>(null);
-  const [docNote, setDocNote] = useState(asset.sourceNote);
-  const [busy, act] = useAction();
-  const [note, setNote] = useState(asset.reference?.note ?? "");
-  const role = asset.reference?.role ?? "";
-  const canBeReference = asset.kind === "image" || asset.kind === "video";
-  const [sheet, setSheet] = useState<string | null>();
-  return (
-    <section className="card asset-card">
-      {asset.kind === "image" && asset.url ? (
-        <img className="thumb" src={asset.url} alt={asset.label} loading="lazy" />
-      ) : asset.kind === "video" && asset.url ? (
-        <video className="thumb" src={asset.url} controls preload="metadata" />
-      ) : asset.kind.startsWith("audio") && asset.url ? (
-        <audio className="audio" src={asset.url} controls preload="none" />
-      ) : asset.kind === "model" && asset.previewUrl ? (
-        <img className="thumb thumb-model" src={asset.previewUrl} alt={asset.label} loading="lazy" />
-      ) : asset.kind === "document" && asset.previewUrl ? (
-        <a href={asset.url ?? undefined} target="_blank" rel="noreferrer" title="Open the document">
-          <img className="thumb thumb-page" src={asset.previewUrl} alt={asset.label} loading="lazy" />
-        </a>
-      ) : (
-        <div className="thumb thumb-empty">{asset.kind === "model" ? "3D model" : asset.kind}</div>
-      )}
-      <strong>{asset.label}</strong>
-      <span className="muted small">
-        {asset.kind === "model" ? "3D model" : asset.kind.replace("audio_", "")} {asset.width ? `· ${asset.width}×${asset.height}` : ""} {asset.durationSec ? `· ${duration(asset.durationSec)}` : ""}
-        {asset.document ? `· ${asset.document.pages} ${asset.document.format === "pdf" ? "page" : "part"}${asset.document.pages === 1 ? "" : "s"} · ${asset.document.words.toLocaleString()} words ` : ""}
-        {asset.model ? `· ${asset.model.parts.length} parts · ${asset.model.triangles.toLocaleString()} triangles` : ""}
-      </span>
-      {asset.model && (
-        <>
-          <details className="small">
-            <summary>Parts and animations</summary>
-            <p>
-              <span className="muted">Parts Claude can move, hide or recolour:</span> {asset.model.parts.map((p) => p.name).join(", ") || "none with a name"}
-            </p>
-            <p>
-              <span className="muted">Animations:</span> {asset.model.animations.map((a) => `${a.name} (${a.durationSec} s)`).join(", ") || "none"}
-            </p>
-          </details>
-          {asset.model.warnings.map((w) => (
-            <p key={w} className="notice small">
-              {w}
-            </p>
-          ))}
-        </>
-      )}
-      {asset.kind === "video" &&
-        (sheet ? (
-          <a href={sheet} target="_blank" rel="noreferrer" title="One frame of each shot. Click to see it large.">
-            <img className="sheet" src={sheet} alt={`Keyframes of ${asset.label}`} />
-          </a>
-        ) : (
-          <button className="link small" disabled={busy} onClick={() => act(async () => setSheet((await api.keyframes(asset.id)).sheetUrl))}>
-            {busy ? "Finding the shots…" : "Show one frame of each shot"}
-          </button>
-        ))}
-      {asset.document && (
-        <>
-          {!asset.document.hasText && <p className="notice small">This PDF is pictures of pages, like a scan, with no text in it. Claude can look at its pages one by one, which is slower and less exact than reading. A copy with real text works better.</p>}
-          {asset.link && (
-            <p className="muted small">
-              {asset.link.kind === "youtube" ? "YouTube video" : "From"} {asset.link.from ? `${asset.link.kind === "youtube" ? "by " : ""}${asset.link.from}` : ""}:{" "}
-              <a href={asset.link.url} target="_blank" rel="noreferrer">
-                open the original
-              </a>
-              {asset.link.kind === "youtube" && !asset.link.transcript ? ". Its transcript could not be fetched." : ""}
-            </p>
-          )}
-          <label className="small">
-            Use it as:
-            <select value={asset.use ?? "source"} disabled={busy} onChange={(e) => act(() => api.editAsset(asset.id, { use: e.target.value }))}>
-              <option value="source">what the video is about</option>
-              <option value="model">what the video should be like</option>
-            </select>
-          </label>
-          <label className="small">
-            What Claude should do with it:
-            <textarea
-              className="small"
-              rows={2}
-              value={docNote}
-              placeholder="For example: build the case for closing the outfall from section 3. Or: background only"
-              onChange={(e) => setDocNote(e.target.value)}
-              onBlur={() => docNote !== asset.sourceNote && act(() => api.editAsset(asset.id, { sourceNote: docNote }), "Saved")}
-            />
-          </label>
-          {asset.url && (
-            <a className="small" href={asset.url} target="_blank" rel="noreferrer">
-              Open the document
-            </a>
-          )}
-        </>
-      )}
-      {asset.fromDocument && <p className="muted small">{asset.sourceNote}</p>}
-      {asset.generated && (
-        <>
-          <p className="muted small" title={asset.generated.prompt}>
-            Generated {asset.generated.by === "claude" ? "by Claude" : "by you"}: {asset.generated.prompt.length > 140 ? `${asset.generated.prompt.slice(0, 140)}…` : asset.generated.prompt}
-          </p>
-          {again === null ? (
-            <button className="link small" disabled={busy} onClick={() => setAgain(asset.generated!.prompt)}>
-              Generate again
-            </button>
-          ) : (
-            <>
-              <textarea className="small" rows={4} value={again} onChange={(e) => setAgain(e.target.value)} />
-              <div className="row">
-                <button
-                  className="btn small"
-                  disabled={busy || again.trim().length < 10}
-                  onClick={() =>
-                    act(async () => {
-                      const r = await api.regenerateImage(asset.id, again);
-                      setAgain(null);
-                      return r;
-                    }, "Generated again. Scenes that use it are marked out of date")
-                  }
-                >
-                  {busy ? "Generating…" : "Generate"}
-                </button>
-                <button className="link small" disabled={busy} onClick={() => setAgain(null)}>
-                  Cancel
-                </button>
-              </div>
-            </>
-          )}
-        </>
-      )}
-      {canBeReference && (
-        <label className="small">
-          Use as a reference for the whole video:
-          <select value={role} disabled={busy} onChange={(e) => act(() => api.editAsset(asset.id, { reference: { role: e.target.value || null, note } }))}>
-            <option value="">nothing</option>
-            <option value="style">style</option>
-            <option value="layout">layout</option>
-            <option value="motion">motion</option>
-          </select>
-        </label>
-      )}
-      {role && (
-        <input
-          className="small"
-          value={note}
-          placeholder="What to take from it, for example: the colours, not the characters"
-          onChange={(e) => setNote(e.target.value)}
-          onBlur={() => note !== (asset.reference?.note ?? "") && act(() => api.editAsset(asset.id, { reference: { role, note } }))}
-        />
-      )}
-      <button className="link danger" disabled={busy} onClick={() => confirm(`Remove “${asset.label}”?`) && act(() => api.deleteAsset(asset.id))}>
-        Remove
-      </button>
-    </section>
   );
 }
 
@@ -1443,182 +1334,6 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
   );
 }
 
-/** The script read for whether its answer is good: the payoff, the reveal, what a viewer could repeat, skipped steps and claims to verify. */
-function AnswerCard({ snap, slug }: { snap: Snapshot; slug: string }) {
-  const [busy, act] = useAction();
-  const { check: c, current, needsConfirm } = snap.answer;
-  const hasScript = snap.scenes.length > 0;
-  return (
-    <section className={`card ${needsConfirm ? "notice-warn" : ""}`}>
-      <h3>Is the answer good?</h3>
-      <p className="muted">
-        When you ask, Claude reads the whole script as the viewer it is for: does it deliver what the title promises, is there a moment worth the click, can it be followed, and which statements need checking. It never starts by itself and
-        changes nothing. It is best run once every chapter has its scene list. Send a finding as a review note on the chapter or scene it names.
-      </p>
-      {c && (
-        <div>
-          {!current && <p className="notice">The script has changed since this check. Check again to see where it stands now.</p>}
-          {c.confirm.length > 0 && (
-            <div className={c.confirmedAt ? "muted" : "notice notice-bad"}>
-              <strong>{c.confirmedAt ? "You chose to build anyway:" : "Look at this before scenes are built:"}</strong>
-              <ul>
-                {c.confirm.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p>
-            <strong>Payoff: {c.payoff.rating}.</strong> {c.payoff.why}
-          </p>
-          {c.payoff.promise && (
-            <p className="muted small">
-              Promised: {c.payoff.promise}
-              <br />
-              Delivered: {c.payoff.answer}
-            </p>
-          )}
-          {(c.reveal.where || c.reveal.what) && (
-            <p>
-              <strong>{c.reveal.found ? `The reveal (${c.reveal.where}):` : "No reveal found."}</strong> {c.reveal.what}
-            </p>
-          )}
-          {c.payoff.promise && (
-            <div>
-              <strong>What a viewer could say afterwards</strong>
-              {c.explainBack.length ? (
-                <ul>
-                  {c.explainBack.map((s) => (
-                    <li key={s}>{s}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="muted">Nothing clear enough to repeat. The explanation does not hold together yet.</p>
-              )}
-            </div>
-          )}
-          {c.gaps.length > 0 && (
-            <div>
-              <strong>Skipped steps</strong>
-              <ul>
-                {c.gaps.map((g, i) => (
-                  <li key={i} style={{ marginBottom: 8 }}>
-                    <strong>
-                      {g.where} ({g.kind})
-                    </strong>
-                    : {g.problem}
-                    <br />
-                    <span className="muted">Change: {g.fix}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {c.claimsChecked > 0 && (
-            <div>
-              <strong>
-                Claims: {c.claimsChecked} read{c.againstDocuments ? " against your documents" : ""}, {c.claims.length} to look at
-              </strong>
-              {!c.againstDocuments && <p className="muted small">No documents were given, and this check cannot look anything up. It marks what it doubts; it does not confirm the rest.</p>}
-              <ul>
-                {c.claims.map((claim, i) => (
-                  <li key={i} style={{ marginBottom: 8 }}>
-                    <strong>
-                      {claim.where} ({claim.state})
-                    </strong>
-                    : {claim.claim}
-                    {claim.note && (
-                      <>
-                        <br />
-                        <span className="muted">{claim.note}</span>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-      <div className="row">
-        {needsConfirm && (
-          <button className="btn" disabled={busy} onClick={() => act(() => api.confirmAnswer(slug), "Noted. The scene lists can be approved.")}>
-            Build anyway
-          </button>
-        )}
-        <button className={`btn ${c ? "" : "btn-primary"}`} disabled={busy || !hasScript} title={hasScript ? "" : "The check reads the scene lists, which are not written yet"} onClick={() => act(() => api.checkAnswer(slug), "Checked")}>
-          {busy ? "Claude is reading…" : c ? "Check again" : "Check the answer"}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/** The script read for what would make a viewer leave: the opening, the stretches that drag, the ending. */
-function RetentionCard({ snap, slug }: { snap: Snapshot; slug: string }) {
-  const [busy, act] = useAction();
-  const [asking, setAsking] = useState(false);
-  const r = snap.retention;
-  const hasScript = snap.scenes.length > 0;
-  return (
-    <section className="card">
-      <h3>Will people keep watching?</h3>
-      <p className="muted">
-        Claude reads the script against the studio's retention guide, as a viewer who owes the video nothing: does the first sentence deliver on the title, where would a bored viewer leave, does it end on its answer. It changes nothing. Send
-        a finding as a review note on the chapter or scene it names. It is best run when the scene lists are written and before the scenes are built.
-      </p>
-      {r && (
-        <div>
-          <p>
-            <strong>{r.verdict === "ready" ? "Ready." : "Fix first."}</strong> {r.summary}
-          </p>
-          {r.promise && <p className="muted small">Promise: {r.promise}</p>}
-          <p className="muted small">
-            Opens with: “{r.measures.firstSentence}” · {r.measures.words} words in {r.measures.scenes} scenes
-          </p>
-          {r.findings.length > 0 && (
-            <ul>
-              {r.findings.map((f, i) => (
-                <li key={i} style={{ marginBottom: 8 }}>
-                  <strong>
-                    {f.where} ({f.severity})
-                  </strong>
-                  : {f.problem}
-                  <br />
-                  <span className="muted">Change: {f.fix}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {r.short && (
-            <p className="muted small">
-              Best Short: chapter {r.short.chapter}, opening on “{r.short.openingLine}”
-            </p>
-          )}
-        </div>
-      )}
-      {asking ? (
-        <NotesBox
-          label="Check with these numbers"
-          placeholder="Numbers from YouTube Studio for this or an earlier video. For example: 42% still watching at 0:30, a drop at 1:10, average view duration 0:55 of 3:20."
-          busy={busy}
-          onCancel={() => setAsking(false)}
-          onSend={(notes) => act(async () => (await api.checkRetention(slug, notes), setAsking(false)), "Checked")}
-        />
-      ) : (
-        <div className="row">
-          <button className={`btn ${r ? "" : "btn-primary"}`} disabled={busy || !hasScript} title={hasScript ? "" : "The check reads the scene lists, which are not written yet"} onClick={() => act(() => api.checkRetention(slug), "Checked")}>
-            {busy ? "Claude is reading…" : r ? "Check again" : "Check the script"}
-          </button>
-          <button className="btn" disabled={busy || !hasScript} onClick={() => setAsking(true)}>
-            Add analytics numbers
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
-
 /** One field of the upload form, with a button that copies it. */
 function CopyField({ label, value, rows, count, onChange }: { label: string; value: string; rows: number; count?: string; onChange: (value: string) => void }) {
   const toast = useToast();
@@ -1746,7 +1461,7 @@ function ExportCard({ snap, slug, ready }: { snap: Snapshot; slug: string; ready
         <h3>Export</h3>
         <p className="muted">
           The approved video in the shape a site wants, as a folder with the video, its subtitles, a thumbnail and a description with chapter times. Another shape is made from the same scenes: nothing is built again, and the
-          subtitles are laid out again to fit. A wide video cannot fill a vertical frame without losing its sides; for a video laid out for phones, choose 9:16 when you create the project.
+          subtitles are laid out again to fit. A wide video cannot fill a vertical frame without losing its sides; for a video laid out for phones, choose 9:16 when you create the video.
         </p>
         <div className="formats">
           {snap.exportFormats.map((f) => (
@@ -1914,8 +1629,6 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
           </div>
         )}
       </section>
-      <AnswerCard snap={snap} slug={slug} />
-      <RetentionCard snap={snap} slug={slug} />
       <ThumbnailCard snap={snap} slug={slug} />
       <UploadDetails snap={snap} slug={slug} />
       <ExportCard snap={snap} slug={slug} ready={allApproved} />

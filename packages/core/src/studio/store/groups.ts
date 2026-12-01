@@ -1,0 +1,204 @@
+/**
+ * Projects, as the person sees them: a project groups videos, and holds assets that every
+ * video in it can use.
+ *
+ * A word on names. The table and type called "project" hold one video; that name is older
+ * than this file. What the person calls a project is a "group" in the code. Each group has
+ * a library: a hidden row of kind "library" in the projects table, so that a shared file
+ * is added, described, marked as a reference and prepared exactly like a video's own file.
+ * A shared asset is copied into each video of the group, which keeps a video's folder
+ * complete in itself: nothing a scene draws lives outside it.
+ */
+import fs from "node:fs";
+import { slugify } from "../../production.js";
+import { newId, nowIso } from "../ids.js";
+import type { Studio } from "../studio.js";
+import { findAsset, getAsset, importAsset, listAssets, listProjectReferences, setProjectReference, updateAsset, type Asset } from "./assets.js";
+import { fromRow, fromRows } from "./mapping.js";
+import { createProject, getProject, projectPaths, type Project } from "./projects.js";
+
+export interface Group {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function listGroups(studio: Studio): Group[] {
+  return fromRows<Group>(studio.db.all("SELECT * FROM project_groups ORDER BY created_at DESC, rowid DESC"));
+}
+
+export function getGroup(studio: Studio, idOrSlug: string): Group {
+  const group = fromRow<Group>(studio.db.get("SELECT * FROM project_groups WHERE id = ? OR slug = ?", [idOrSlug, idOrSlug]));
+  if (!group) throw new Error(`No project called "${idOrSlug}"`);
+  return group;
+}
+
+export function createGroup(studio: Studio, input: { name: string; description?: string }): Group {
+  const name = (input.name ?? "").trim();
+  if (name.length < 2) throw new Error("Give the project a name of at least two letters.");
+  if (name.length > 120) throw new Error("A project's name is at most 120 characters.");
+  const base = slugify(name, 6) || "project";
+  let slug = base;
+  for (let n = 2; studio.db.get("SELECT 1 FROM project_groups WHERE slug = ?", [slug]); n++) slug = `${base}-${n}`;
+  const id = newId("grp");
+  const stamp = nowIso();
+  studio.db.run("INSERT INTO project_groups (id, slug, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [id, slug, name, (input.description ?? "").trim(), stamp, stamp]);
+  studio.emit("group.changed", { targetId: id });
+  return getGroup(studio, id);
+}
+
+export function updateGroup(studio: Studio, idOrSlug: string, patch: { name?: string; description?: string }): Group {
+  const group = getGroup(studio, idOrSlug);
+  const name = patch.name === undefined ? group.name : patch.name.trim();
+  if (name.length < 2) throw new Error("Give the project a name of at least two letters.");
+  studio.db.run("UPDATE project_groups SET name = ?, description = ?, updated_at = ? WHERE id = ?", [name, patch.description === undefined ? group.description : patch.description.trim(), nowIso(), group.id]);
+  studio.emit("group.changed", { targetId: group.id });
+  return getGroup(studio, group.id);
+}
+
+/** Remove a project. Its videos are kept, in no project, with the shared assets they were given. */
+export function deleteGroup(studio: Studio, idOrSlug: string): void {
+  const group = getGroup(studio, idOrSlug);
+  const library = findLibrary(studio, group.id);
+  studio.db.tx(() => {
+    if (library) studio.db.run("DELETE FROM projects WHERE id = ?", [library.id]);
+    studio.db.run("DELETE FROM project_groups WHERE id = ?", [group.id]);
+  });
+  if (library) fs.rmSync(studio.projectDir(library.slug), { recursive: true, force: true });
+  studio.emit("group.changed", { targetId: group.id });
+}
+
+/** The videos of a project, newest first. */
+export function groupVideos(studio: Studio, groupId: string): Project[] {
+  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'video' AND archived_at IS NULL ORDER BY created_at DESC, rowid DESC", [groupId]).map((r) => getProject(studio, r.id));
+}
+
+function findLibrary(studio: Studio, groupId: string): Project | undefined {
+  const row = studio.db.get<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'library'", [groupId]);
+  return row ? getProject(studio, row.id) : undefined;
+}
+
+/** The row that holds a project's shared assets. Made the first time it is asked for. */
+export function groupLibrary(studio: Studio, groupId: string): Project {
+  const group = getGroup(studio, groupId);
+  return (
+    findLibrary(studio, group.id) ??
+    createProject(studio, { title: `${group.name}: shared assets`.slice(0, 120), description: `The assets shared by every video of the project "${group.name}".`, groupId: group.id }, { kind: "library" })
+  );
+}
+
+/** Put a video in a project, or take it out with null. The project's shared assets are copied into it. */
+export async function moveVideo(studio: Studio, projectId: string, groupId: string | null): Promise<Asset[]> {
+  const project = getProject(studio, projectId);
+  if (project.kind !== "video") throw new Error("Only a video can be moved between projects.");
+  const group = groupId ? getGroup(studio, groupId) : undefined;
+  studio.db.run("UPDATE projects SET group_id = ?, updated_at = ? WHERE id = ?", [group?.id ?? null, nowIso(), project.id]);
+  studio.emit("project.updated", { projectId: project.id });
+  return group ? syncSharedAssets(studio, project.id) : [];
+}
+
+// ---------- Copying assets between videos ----------
+
+/**
+ * Copy an asset into another video, with its name, its note, what it is used as and whether
+ * it is a reference. The same file is never stored twice in one video. Returns the copy.
+ */
+export async function copyAsset(studio: Studio, sourceAssetId: string, targetProjectId: string): Promise<Asset> {
+  const source = getAsset(studio, sourceAssetId);
+  const target = getProject(studio, targetProjectId);
+  if (source.projectId === target.id) return source;
+  const from = getProject(studio, source.projectId);
+  const file = projectPaths(studio, from).abs(source.path);
+  if (!fs.existsSync(file)) throw new Error(`The file of "${source.label}" is no longer on this computer.`);
+  const before = new Set(listAssets(studio, target.id).map((a) => a.id));
+  let copy = await importAsset(studio, target.id, file, { originalName: source.originalName || undefined, label: source.label, kind: source.kind, sourceNote: source.sourceNote });
+  // A file the video already had keeps what the person said about it there.
+  if (!before.has(copy.id)) {
+    copy = updateAsset(studio, copy.id, { meta: { ...source.meta, ...copy.meta, ...keep(source.meta, ["use", "link", "generated"]) } });
+    const reference = listProjectReferences(studio, from.id).find((r) => r.assetId === source.id);
+    if (reference) setProjectReference(studio, target.id, { ...reference, assetId: copy.id });
+  }
+  studio.db.run("INSERT INTO asset_copies (source_asset_id, project_id, asset_id) VALUES (?, ?, ?) ON CONFLICT (source_asset_id, project_id) DO UPDATE SET asset_id = excluded.asset_id", [source.id, target.id, copy.id]);
+  return copy;
+}
+
+const keep = (meta: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => meta[k] !== undefined).map((k) => [k, meta[k]]));
+
+/**
+ * Give a video the shared assets of its project that it has not been given before. One the
+ * person removed from the video stays removed. Returns the copies made now.
+ */
+export async function syncSharedAssets(studio: Studio, projectId: string): Promise<Asset[]> {
+  const project = getProject(studio, projectId);
+  if (!project.groupId || project.kind !== "video") return [];
+  const library = findLibrary(studio, project.groupId);
+  if (!library) return [];
+  const given = new Set(studio.db.all<{ source_asset_id: string }>("SELECT source_asset_id FROM asset_copies WHERE project_id = ?", [project.id]).map((r) => r.source_asset_id));
+  const made: Asset[] = [];
+  for (const asset of listAssets(studio, library.id)) {
+    if (given.has(asset.id)) continue;
+    const before = listAssets(studio, project.id).length;
+    const copy = await copyAsset(studio, asset.id, project.id);
+    if (listAssets(studio, project.id).length > before) made.push(copy);
+  }
+  return made;
+}
+
+/** After a shared asset was added: copy it into every video of the project. Returns the copies made. */
+export async function shareWithGroup(studio: Studio, libraryId: string): Promise<Asset[]> {
+  const library = getProject(studio, libraryId);
+  if (library.kind !== "library" || !library.groupId) return [];
+  const made: Asset[] = [];
+  for (const video of groupVideos(studio, library.groupId)) made.push(...(await syncSharedAssets(studio, video.id)));
+  return made;
+}
+
+/** The copies of a shared asset that are still in videos. */
+export function copiesOf(studio: Studio, sourceAssetId: string): Asset[] {
+  return studio.db
+    .all<{ project_id: string; asset_id: string | null }>("SELECT project_id, asset_id FROM asset_copies WHERE source_asset_id = ?", [sourceAssetId])
+    .map((r) => (r.asset_id ? findAsset(studio, r.project_id, r.asset_id) : undefined))
+    .filter((a): a is Asset => Boolean(a));
+}
+
+/**
+ * After a shared asset's name, note, use or reference was changed: say the same in every
+ * video that holds a copy, so a note written once reaches every video.
+ */
+export function pushSharedDetails(studio: Studio, sourceAssetId: string): void {
+  const source = getAsset(studio, sourceAssetId);
+  if (getProject(studio, source.projectId).kind !== "library") return;
+  const reference = listProjectReferences(studio, source.projectId).find((r) => r.assetId === source.id);
+  for (const copy of copiesOf(studio, source.id)) {
+    updateAsset(studio, copy.id, { label: source.label, sourceNote: source.sourceNote, meta: keep(source.meta, ["use"]) });
+    setProjectReference(studio, copy.projectId, reference ? { ...reference, assetId: copy.id } : { assetId: copy.id, role: null });
+  }
+}
+
+/**
+ * What a video can take assets from: the shared assets of every project and every other
+ * video, each with the files this video does not hold yet.
+ */
+export function assetSources(studio: Studio, projectId: string) {
+  const project = getProject(studio, projectId);
+  const have = new Set(listAssets(studio, project.id).map((a) => a.sha256));
+  const groups = new Map(listGroups(studio).map((g) => [g.id, g]));
+  const rows = studio.db.all<{ id: string }>("SELECT id FROM projects WHERE id != ? ORDER BY kind = 'library' DESC, created_at DESC", [project.id]).map((r) => getProject(studio, r.id));
+  return rows
+    .map((from) => {
+      const group = from.groupId ? groups.get(from.groupId) : undefined;
+      return {
+        project: from,
+        name: from.kind === "library" ? `Shared assets of ${group?.name ?? "a project"}` : from.title,
+        group: group?.name ?? null,
+        /** True for what belongs to the same project as the video that asks. */
+        near: Boolean(project.groupId && from.groupId === project.groupId),
+        assets: listAssets(studio, from.id).filter((a) => !have.has(a.sha256)),
+      };
+    })
+    .filter((s) => s.assets.length > 0)
+    .sort((a, b) => Number(b.near) - Number(a.near));
+}

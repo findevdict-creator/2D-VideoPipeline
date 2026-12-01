@@ -19,6 +19,16 @@ export interface Project {
   targetDurationSec: number;
   stage: ProjectStage;
   settings: ProjectSettings;
+  /** The project this video is grouped under, if any. "Project" there is the person's word: see store/groups.ts. */
+  groupId: string | null;
+  /** "library" for the hidden row that holds a group's shared assets. */
+  kind: "video" | "library";
+  /** For a Short planned from another video: that video's id. */
+  shortOf: string | null;
+  /** For a Short: the angle it was planned around. */
+  shortIdea: string;
+  /** Set while the video is archived: kept whole, and left out of the lists. */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,8 +57,16 @@ export function projectPaths(studio: Studio, project: Pick<Project, "slug">) {
   };
 }
 
-export function createProject(studio: Studio, input: NewProject): Project {
+export interface NewProjectExtras {
+  kind?: Project["kind"];
+  shortOf?: string;
+  shortIdea?: string;
+}
+
+export function createProject(studio: Studio, input: NewProject, extras: NewProjectExtras = {}): Project {
   const data = NewProjectSchema.parse(input);
+  const group = data.groupId ? studio.db.get<{ id: string }>("SELECT id FROM project_groups WHERE id = ? OR slug = ?", [data.groupId, data.groupId]) : undefined;
+  if (data.groupId && !group) throw new Error(`No project called "${data.groupId}"`);
   const title = data.title ?? titleFrom(data.description);
   const base = slugify(title, 6);
   let slug = base;
@@ -65,9 +83,25 @@ export function createProject(studio: Studio, input: NewProject): Project {
   const id = newId("prj");
   const stamp = nowIso();
   studio.db.run(
-    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, created_at, updated_at)
-     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :stamp, :stamp)`,
-    { id, slug, title, description: data.description.trim(), aspect: data.aspect, width, height, fps, target: data.targetDurationSec, settings: JSON.stringify(settings), stamp },
+    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, created_at, updated_at)
+     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :stamp, :stamp)`,
+    {
+      id,
+      slug,
+      title,
+      description: data.description.trim(),
+      aspect: data.aspect,
+      width,
+      height,
+      fps,
+      target: data.targetDurationSec,
+      settings: JSON.stringify(settings),
+      group: group?.id ?? null,
+      kind: extras.kind ?? "video",
+      shortOf: extras.shortOf ?? null,
+      shortIdea: extras.shortIdea ?? "",
+      stamp,
+    },
   );
   const project = getProject(studio, id);
   const p = projectPaths(studio, project);
@@ -82,8 +116,36 @@ export function getProject(studio: Studio, idOrSlug: string): Project {
   return withDefaults(fromRow<Project>(row)!);
 }
 
-export function listProjects(studio: Studio): Project[] {
-  return fromRows<Project>(studio.db.all("SELECT * FROM projects ORDER BY created_at DESC")).map(withDefaults);
+/** The videos, newest first. The hidden rows that hold shared assets are not videos and are left out, and so are archived videos unless asked for. */
+export function listProjects(studio: Studio, opts: { archived?: boolean } = {}): Project[] {
+  return fromRows<Project>(studio.db.all(`SELECT * FROM projects WHERE kind = 'video' AND archived_at IS ${opts.archived ? "NOT NULL" : "NULL"} ORDER BY created_at DESC, rowid DESC`)).map(withDefaults);
+}
+
+const busyWith = (studio: Studio, id: string) =>
+  studio.db.get<{ n: number }>("SELECT (SELECT COUNT(*) FROM agent_runs WHERE project_id = :p AND status IN ('queued', 'running')) + (SELECT COUNT(*) FROM jobs WHERE project_id = :p AND status IN ('queued', 'running')) AS n", { p: id })!.n;
+
+/** Put a video away, or bring it back. Nothing of it is removed. */
+export function archiveProject(studio: Studio, id: string, archived: boolean): Project {
+  const project = getProject(studio, id);
+  if (project.kind !== "video") throw new Error("Only a video can be archived.");
+  if (archived && busyWith(studio, project.id)) throw new Error("Claude or a render is still working on this video. Wait for it to finish, or stop it under Activity, before archiving.");
+  studio.db.run("UPDATE projects SET archived_at = ? WHERE id = ?", [archived ? (project.archivedAt ?? nowIso()) : null, project.id]);
+  studio.emit("project.updated", { projectId: project.id });
+  return getProject(studio, project.id);
+}
+
+/** Remove a video for good: its plan, scenes, clips, renders, exports and files. This cannot be undone. */
+export function deleteProject(studio: Studio, id: string): void {
+  const project = getProject(studio, id);
+  if (project.kind !== "video") throw new Error("Only a video can be deleted.");
+  if (busyWith(studio, project.id)) throw new Error("Claude or a render is still working on this video. Wait for it to finish, or stop it under Activity, before deleting.");
+  studio.db.tx(() => {
+    // Shorts planned from it stay, as videos of their own.
+    studio.db.run("UPDATE projects SET short_of = NULL WHERE short_of = ?", [project.id]);
+    studio.db.run("DELETE FROM projects WHERE id = ?", [project.id]);
+  });
+  fs.rmSync(studio.projectDir(project.slug), { recursive: true, force: true });
+  studio.emit("project.deleted", { targetId: project.id });
 }
 
 export function updateProject(

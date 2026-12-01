@@ -1,11 +1,27 @@
-import type { assetKeyframes, projectList, projectSnapshot, sceneComparison, sceneDetail } from "../../server/src/snapshot";
+import type { assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
 
 export type Snapshot = ReturnType<typeof projectSnapshot>;
 export type SceneCard = Snapshot["scenes"][number];
 export type SceneDetail = Awaited<ReturnType<typeof sceneDetail>>;
 export type Keyframes = Awaited<ReturnType<typeof assetKeyframes>>;
 export type Comparison = ReturnType<typeof sceneComparison>;
+/** A video as lists show it. In the code a video is a "project"; what the person calls a project is a "group". */
 export type ProjectSummary = ReturnType<typeof projectList>[number];
+export type GroupSummary = ReturnType<typeof groupList>[number];
+export type GroupSnapshot = ReturnType<typeof groupSnapshot>;
+export type AssetSource = ReturnType<typeof sourceList>[number];
+export interface NewVideo {
+  description: string;
+  title?: string;
+  targetDurationSec: number;
+  aspect: string;
+  /** The project to put it in. */
+  groupId?: string;
+  /** False creates the video without writing its outline, so files can be added first. */
+  start?: boolean;
+  /** Shorts to plan from the same description. */
+  shorts?: { count: number; lengthSec: number };
+}
 export type Run = Snapshot["runs"][number];
 export type Asset = Snapshot["assets"][number];
 export type Stage = Snapshot["project"]["stage"];
@@ -29,9 +45,22 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
 }
 
 export const api = {
-  projects: () => request<{ workspace: string; runner: string; projects: ProjectSummary[] }>("GET", "/api/projects"),
+  projects: () => request<{ workspace: string; runner: string; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
+  group: (slug: string) => request<GroupSnapshot>("GET", `/api/groups/${encodeURIComponent(slug)}`),
+  createGroup: (input: { name: string; description?: string }) => request<{ slug: string }>("POST", "/api/groups", input),
+  updateGroup: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/groups/${encodeURIComponent(slug)}`, patch),
+  deleteGroup: (slug: string) => request("DELETE", `/api/groups/${encodeURIComponent(slug)}`),
+  archiveVideo: (slug: string, archived: boolean) => request("POST", `/api/projects/${encodeURIComponent(slug)}/archive`, { archived }),
+  deleteVideo: (slug: string) => request("DELETE", `/api/projects/${encodeURIComponent(slug)}`),
+  approveWaitingScenes: (slug: string) => request<{ approved: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/approve-scenes`, {}),
+  sendFinding: (slug: string, finding: { sceneId?: string; chapterId?: string; notes: string }) => request<{ sent: "scene" | "chapter" }>("POST", `/api/projects/${encodeURIComponent(slug)}/findings/send`, finding),
+  moveVideo: (slug: string, group: string | null) => request("POST", `/api/projects/${encodeURIComponent(slug)}/move`, { group }),
+  planShorts: (slug: string, input: { count: number; lengthSec: number; start?: boolean }) => request<{ shorts: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts`, input),
+  assetSources: (slug: string) => request<{ sources: AssetSource[] }>("GET", `/api/projects/${encodeURIComponent(slug)}/sources`),
+  copyAssets: (slug: string, assetIds: string[]) => request<{ added: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/assets/copy`, { assetIds }),
+  approveChapterScenes: (id: string) => request<{ approved: number }>("POST", `/api/chapters/${id}/approve-scenes`, {}),
   recommendLength: (description: string) => request<{ seconds: number; reason: string }>("POST", "/api/recommend-length", { description }),
-  createProject: (input: { description: string; title?: string; targetDurationSec: number; aspect: string }) => request<{ slug: string }>("POST", "/api/projects", input),
+  createProject: (input: NewVideo) => request<{ slug: string; shorts: string[]; shortsError?: string }>("POST", "/api/projects", input),
   project: (slug: string) => request<Snapshot>("GET", `/api/projects/${encodeURIComponent(slug)}`),
   chooseColours: (slug: string, choice: { scheme?: string; palette?: Record<string, string>; fontFamily?: string; locked?: boolean }) =>
     request<{ scenesNowStale: number; warnings: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/colours`, choice),

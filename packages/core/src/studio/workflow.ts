@@ -643,6 +643,43 @@ export class Orchestrator {
   }
 
   /**
+   * Approve every scene of a chapter that is rendered and waiting for review, in one go.
+   * Scenes still being built, failed or out of date are left for the person to look at.
+   */
+  approveChapterScenes(chapterId: string): Scene[] {
+    const { studio } = this;
+    const chapter = getChapter(studio, chapterId);
+    const waiting = listScenes(studio, chapter.projectId, chapterId).filter((s) => s.status === "needs_review" || s.status === "rendered");
+    if (!waiting.length) throw new Error("No scene of this chapter is waiting for your review.");
+    return waiting.map((s) => approveScene(studio, s.id, "Approved with the rest of the chapter."));
+  }
+
+  /** The same for the whole video: every rendered scene waiting for review, in every chapter. */
+  approveWaitingScenes(projectId: string): Scene[] {
+    const { studio } = this;
+    const waiting = listScenes(studio, getProject(studio, projectId).id).filter((s) => s.status === "needs_review" || s.status === "rendered");
+    if (!waiting.length) throw new Error("No scene is waiting for your review.");
+    return waiting.map((s) => approveScene(studio, s.id, "Approved with every scene waiting for review."));
+  }
+
+  /**
+   * Hand a finding of a script check to whoever can act on it. A scene that is already built
+   * is changed by itself; one that is only planned is changed through its chapter's scene list.
+   */
+  sendFinding(target: { sceneId?: string; chapterId?: string }, notes: string): { run: AgentRun; sent: "scene" | "chapter" } {
+    const { studio } = this;
+    const text = notes.trim();
+    if (!text) throw new Error("There is nothing to send.");
+    if (target.sceneId) {
+      const scene = getScene(studio, target.sceneId);
+      if (scene.currentVersionId) return { run: this.reviseScene(scene.id, text), sent: "scene" };
+      return { run: this.reviseChapter(scene.chapterId, `About the scene "${scene.title}": ${text}`), sent: "chapter" };
+    }
+    if (!target.chapterId) throw new Error("Say which scene or chapter the finding is about.");
+    return { run: this.reviseChapter(getChapter(studio, target.chapterId).id, text), sent: "chapter" };
+  }
+
+  /**
    * Render a scene's clip and the review copy with narration, and put the scene up for
    * review. Also what brings a stale scene up to date after a shared component changed.
    */
