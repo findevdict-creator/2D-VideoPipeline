@@ -9,6 +9,7 @@ import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, VOICES } from "@studio/core/studio/voices";
 import { CLIP_MAX_SEC, CLIP_MIN_SEC, cloneEngines, cloneId, listClones } from "@studio/core/studio/clones";
 import { generatedInfo, IMAGE_ASPECTS, imageStatus } from "@studio/core/studio/images";
+import { photoInfo, photoStatus } from "@studio/core/studio/photos";
 import { documentInfo, documentUse, pageThumbnail } from "@studio/core/studio/documents";
 import { linkInfo } from "@studio/core/studio/links";
 import { getYouTubeDetails } from "@studio/core/studio/youtube";
@@ -285,6 +286,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     answer: answerStatus(studio, project.id),
     /** AI-generated images: whether this video allows them, and whether one can be made now. Never the key itself. */
     images: { ...imageStatus(studio, project.id), aspects: IMAGE_ASPECTS },
+    /** Photographs from Unsplash: whether they can be searched for now. Never the key itself. */
+    photos: photoStatus(studio),
     /** Who can narrate. */
     voices: {
       list: VOICES,
@@ -339,6 +342,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
         fromDocument: (a.meta.fromDocument as { assetId: string; page: number } | undefined) ?? null,
         /** For an image an AI model made: what it was asked for. */
         generated: generatedInfo(a) ?? null,
+        /** For a photograph from Unsplash: who took it, with the links its terms ask for. */
+        unsplash: photoInfo(a) ?? null,
       };
     }),
     runs: listRuns(studio, project.id, { limit: 60 }),

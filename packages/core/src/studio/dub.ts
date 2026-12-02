@@ -31,6 +31,7 @@ import { sceneSettings } from "./store/settingsLayers.js";
 import { getTranslation, noteRecording, putTranslation, textHash, translatorFor, type LineStatus, type LineToShorten, type TranslateContext, type Translator } from "./translations.js";
 import { getVoiceTrack } from "./voice.js";
 import { fullDescription, getYouTubeDetails, type YouTubeDetails } from "./youtube.js";
+import { photoCredits } from "./photos.js";
 
 /** One scene's place in the video being dubbed, as a render or an export records it. */
 export interface DubPart {
@@ -557,7 +558,7 @@ export async function dubLanguage(studio: Studio, projectId: string, languageCod
       const chapters = target.chapters ?? [];
       const t = await translatedDetails(studio, project, language, details, chapters.map((c) => c.title), opts.signal);
       youtube = path.join(target.folder, `youtube.${language.code}.txt`);
-      const description = fullDescription({ ...details, description: t.description }, chapters.map((c, i) => ({ time: c.time, title: t.chapters[i] ?? c.title })));
+      const description = fullDescription({ ...details, description: t.description }, chapters.map((c, i) => ({ time: c.time, title: t.chapters[i] ?? c.title })), photoCredits(studio, project.id));
       fs.writeFileSync(youtube, `TITLE (${language.name})\n${t.title}\n\nDESCRIPTION (${language.name})\n${description}\n`);
     } catch (err) {
       notes.push(`The ${language.name} title and description were not written: ${(err as Error).message.split("\n")[0]}`);

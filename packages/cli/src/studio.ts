@@ -28,6 +28,7 @@ import { recommendLength } from "@studio/core/studio/length";
 import { prepareDocument } from "@studio/core/studio/documents";
 import { addLink } from "@studio/core/studio/links";
 import { generateImage, imageStatus, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
+import { addPhoto, savePhotoKey, searchPhotos, type PhotoOrientation } from "@studio/core/studio/photos";
 import { gpuReport } from "@studio/core/studio/renderers/gpu";
 import { checkScene, renderSceneClip, renderSceneStills } from "@studio/core/studio/scenes/render";
 
@@ -76,6 +77,9 @@ Usage:
   npm run studio -- images <project> [on|off]        allow or forbid AI-generated images for one video (off unless you switch it on)
   npm run studio -- image <project> "<prompt>"       generate an image into the project's assets (--label; --again <asset id> to make that one again)
   npm run studio -- image-key <key>                  keep your Google AI Studio key in the workspace ("" forgets it)
+  npm run studio -- photos <project> "<words>"       search Unsplash for photographs (--page, --shape landscape|portrait|squarish)
+  npm run studio -- photo <project> <photo id>       add an Unsplash photo to the project's assets (--label)
+  npm run studio -- photo-key <key>                  keep your Unsplash access key in the workspace ("" forgets it)
   npm run studio -- subtitles <project> <on|off>     show or hide the subtitles drawn in the video (the .srt file is always written)
   npm run studio -- exports <project>                list what was exported
 
@@ -132,6 +136,8 @@ async function main() {
       zoom: { type: "string" },
       fit: { type: "string" },
       subtitles: { type: "string" },
+      page: { type: "string" },
+      shape: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -154,7 +160,7 @@ async function run(
   studio: Studio,
   command: string,
   rest: string[],
-  flags: { final: boolean; yes?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string },
+  flags: { final: boolean; yes?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string },
 ) {
   const log = (message: string) => console.log(message);
   const quality = flags.final ? "final" : "preview";
@@ -504,6 +510,26 @@ async function run(
     const { asset, stale } = await generateImage(studio, project.id, { prompt: required(rest[1], "prompt"), label: flags.label, replaceAssetId: flags.again, by: "you" });
     console.log(`${asset.label} (${asset.id}), ${asset.width} by ${asset.height}: ${projectPaths(studio, project).abs(asset.path)}`);
     if (stale.length) console.log(`${stale.length} scene(s) that use it are marked out of date: npm run studio -- refresh ${project.slug}`);
+    return;
+  }
+  if (command === "photo-key") {
+    savePhotoKey(studio, rest[0] ?? "");
+    console.log(rest[0] ? `The key is saved in ${studio.workspaceDir}, outside the repository.` : "The key is forgotten.");
+    return;
+  }
+  if (command === "photos") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const found = await searchPhotos(studio, { query: required(rest[1], "words"), page: Number(flags.page) || 1, orientation: flags.shape as PhotoOrientation | undefined }, project.id);
+    if (!found.results.length) console.log("Nothing was found. Try fewer or plainer words.");
+    for (const r of found.results) console.log(`${r.id.padEnd(14)} ${`${r.width}x${r.height}`.padEnd(11)} ${r.description || "(no description)"}\n${" ".repeat(27)}Photo by ${r.photographer} on Unsplash: ${r.pageUrl}${r.assetId ? `  (already added: ${r.assetId})` : ""}`);
+    if (found.pages > found.page) console.log(`Page ${found.page} of ${found.pages}. Add one with: npm run studio -- photo ${project.slug} <photo id>`);
+    return;
+  }
+  if (command === "photo") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const { asset, added } = await addPhoto(studio, project.id, { photoId: required(rest[1], "photo id"), label: flags.label, by: "you" });
+    console.log(`${asset.label} (${asset.id}), ${asset.width} by ${asset.height}${added ? "" : ", which was added before"}: ${projectPaths(studio, project).abs(asset.path)}`);
+    console.log(asset.sourceNote.split(":")[0]);
     return;
   }
   if (command === "voice") {

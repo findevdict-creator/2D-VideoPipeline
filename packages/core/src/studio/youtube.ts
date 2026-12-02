@@ -178,19 +178,20 @@ export function saveYouTubeDetails(studio: Studio, projectId: string, edits: Par
 /** The tags as YouTube's tag box takes them: separated by commas. */
 export const tagLine = (tags: string[]) => tags.join(", ");
 
-/** The description as it is pasted into YouTube: the text, the chapter times, the hashtags. */
-export function fullDescription(details: YouTubeDetails, chapters: { title: string; time: string }[]): string {
+/** The description as it is pasted into YouTube: the text, the chapter times, a line of thanks for photos, the hashtags. */
+export function fullDescription(details: YouTubeDetails, chapters: { title: string; time: string }[], credits = ""): string {
   const parts = [details.description];
   // YouTube turns a list of times into chapters when it starts at 0:00 and has at least three entries.
   if (chapters.length > 1) parts.push(["Chapters", ...chapters.map((c) => `${c.time} ${c.title}`)].join("\n"));
+  if (credits) parts.push(credits);
   if (details.hashtags.length) parts.push(details.hashtags.map((h) => `#${h}`).join(" "));
   return parts.join("\n\n").slice(0, DESCRIPTION_MAX);
 }
 
 /** Everything for the upload form in one text file, each part under its own heading, ready to copy. */
-export function uploadSheet(details: YouTubeDetails, chapters: { title: string; time: string }[]): string {
+export function uploadSheet(details: YouTubeDetails, chapters: { title: string; time: string }[], credits = ""): string {
   const lines = ["TITLE", details.title];
   if (details.alternativeTitles.length) lines.push("", "OTHER TITLES TO CONSIDER", ...details.alternativeTitles.map((t) => `- ${t}`));
-  lines.push("", "DESCRIPTION", fullDescription(details, chapters), "", "TAGS (paste into the Tags box)", tagLine(details.tags));
+  lines.push("", "DESCRIPTION", fullDescription(details, chapters, credits), "", "TAGS (paste into the Tags box)", tagLine(details.tags));
   return lines.join("\n") + "\n";
 }

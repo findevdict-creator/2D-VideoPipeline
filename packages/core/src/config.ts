@@ -173,6 +173,23 @@ export const StudioConfigSchema = z.object({
       timeoutSec: z.number().positive().max(600).default(180),
     })
     .prefault({}),
+  /** Photographs from Unsplash, found by searching and added as image assets. Free with your own access key. */
+  photos: z
+    .object({
+      /** "mock" answers with plain placeholder pictures and calls nobody. The stand-in runner uses it. */
+      engine: z.enum(["unsplash", "mock"]).default("unsplash"),
+      /** An Unsplash access key. Better kept out of this file: set UNSPLASH_ACCESS_KEY, or paste the key in the studio, which keeps it in the workspace. */
+      accessKey: z.string().default(""),
+      endpoint: z.string().default("https://api.unsplash.com"),
+      /** The name of your application at unsplash.com/oauth/applications. It goes into the links back to Unsplash, as its terms ask. */
+      appName: z.string().default("2d-video-pipeline"),
+      /** How wide a photo is stored, in pixels. Its height follows. */
+      width: z.number().int().min(640).max(6000).default(2560),
+      /** "high" leaves out photos that may not suit every audience. */
+      contentFilter: z.enum(["low", "high"]).default("high"),
+      timeoutSec: z.number().positive().max(300).default(30),
+    })
+    .prefault({}),
   /** Port of the local GUI server. */
   port: z.number().int().min(1024).max(65535).default(4600),
 });
@@ -219,7 +236,7 @@ export interface PipelineConfig {
 }
 
 export type ConfigOverrides = Partial<Omit<PipelineConfig, "voice" | "render" | "animator" | "studio">> & {
-  studio?: Partial<Omit<StudioConfig, "images">> & { images?: Partial<StudioConfig["images"]> };
+  studio?: Partial<Omit<StudioConfig, "images" | "photos">> & { images?: Partial<StudioConfig["images"]>; photos?: Partial<StudioConfig["photos"]> };
   voice?: Partial<VoiceConfig>;
   render?: Partial<RenderConfig>;
   animator?: Partial<AnimatorConfig>;
@@ -273,6 +290,13 @@ export function loadConfig(overrides: ConfigOverrides = {}): PipelineConfig {
       ...(runner === "mock" ? { engine: "mock" } : {}),
       ...(process.env.STUDIO_IMAGE_ENGINE ? { engine: process.env.STUDIO_IMAGE_ENGINE } : {}),
       ...(overrides.studio?.images ?? {}),
+    },
+    photos: {
+      ...((file.studio?.photos as object | undefined) ?? {}),
+      // The stand-in runner calls nobody, so it does not call Unsplash either.
+      ...(runner === "mock" ? { engine: "mock" } : {}),
+      ...(process.env.STUDIO_PHOTO_ENGINE ? { engine: process.env.STUDIO_PHOTO_ENGINE } : {}),
+      ...(overrides.studio?.photos ?? {}),
     },
   });
 

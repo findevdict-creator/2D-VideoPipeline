@@ -36,12 +36,8 @@ const keyFile = (studio: Studio) => path.join(studio.workspaceDir, "keys.json");
 export function imageKey(studio: Studio): { key: string; from: "environment" | "studio" | "config" | null } {
   const env = tidyKey(process.env.GEMINI_API_KEY ?? "") || tidyKey(process.env.GOOGLE_API_KEY ?? "");
   if (env) return { key: env, from: "environment" };
-  try {
-    const saved = tidyKey(String((JSON.parse(fs.readFileSync(keyFile(studio), "utf8")) as { gemini?: string }).gemini ?? ""));
-    if (saved) return { key: saved, from: "studio" };
-  } catch {
-    // No key saved yet.
-  }
+  const saved = savedKey(studio, "gemini");
+  if (saved) return { key: saved, from: "studio" };
   const config = tidyKey(studio.config.studio.images.apiKey);
   return config ? { key: config, from: "config" } : { key: "", from: null };
 }
@@ -59,21 +55,36 @@ export function tidyKey(pasted: string): string {
     .trim();
 }
 
-/** Keep a key in the workspace, or forget it with an empty one. */
-export function saveImageKey(studio: Studio, key: string): void {
+/** One of the keys pasted in the studio, by its name in keys.json. Empty when there is none. */
+export function savedKey(studio: Studio, name: string): string {
+  try {
+    return tidyKey(String((JSON.parse(fs.readFileSync(keyFile(studio), "utf8")) as Record<string, string>)[name] ?? ""));
+  } catch {
+    // No key saved yet.
+    return "";
+  }
+}
+
+/** Keep one key in the workspace under its name, or forget it with an empty one. `from` names where to copy it again. */
+export function storeKey(studio: Studio, name: string, key: string, from: string): void {
   const k = tidyKey(key);
-  // Whether it is a real key is for Google to say, the first time an image is made. Only what cannot be sent at all is refused here.
-  if (k && !/^[\x21-\x7e]+$/.test(k)) throw new Error("The key has a space or an unusual character in the middle of it. Copy it again from Google AI Studio, as one unbroken word.");
+  // Whether it is a real key is for the service to say, the first time it is used. Only what cannot be sent at all is refused here.
+  if (k && !/^[\x21-\x7e]+$/.test(k)) throw new Error(`The key has a space or an unusual character in the middle of it. Copy it again from ${from}, as one unbroken word.`);
   let all: Record<string, string> = {};
   try {
     all = JSON.parse(fs.readFileSync(keyFile(studio), "utf8")) as Record<string, string>;
   } catch {
     // The first key.
   }
-  if (k) all.gemini = k;
-  else delete all.gemini;
+  if (k) all[name] = k;
+  else delete all[name];
   fs.writeFileSync(keyFile(studio), JSON.stringify(all, null, 2), { mode: 0o600 });
   studio.emit("project.updated", {});
+}
+
+/** Keep the Google AI Studio key in the workspace, or forget it with an empty one. */
+export function saveImageKey(studio: Studio, key: string): void {
+  storeKey(studio, "gemini", key, "Google AI Studio");
 }
 
 // ---------- The switch, and where a project stands ----------
@@ -156,7 +167,7 @@ export function findImage(answer: unknown): { mime: string; data: Buffer } | und
   return walk(answer);
 }
 
-function sniffMime(data: Buffer): string | undefined {
+export function sniffMime(data: Buffer): string | undefined {
   if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
   if (data[0] === 0xff && data[1] === 0xd8) return "image/jpeg";
   if (data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";

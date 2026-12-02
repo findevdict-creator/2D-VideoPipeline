@@ -21,6 +21,7 @@ import { archiveProject, createProject, deleteProject, getProject, updateProject
 import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
 import { generateImage, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
+import { addPhoto, PHOTO_ORIENTATIONS, savePhotoKey, searchPhotos, type PhotoOrientation } from "@studio/core/studio/photos";
 import { prepareDocument, setDocumentUse } from "@studio/core/studio/documents";
 import { addLink } from "@studio/core/studio/links";
 import { saveYouTubeDetails, writeYouTubeDetails } from "@studio/core/studio/youtube";
@@ -569,6 +570,39 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("POST", "/api/image-key", ({ body }) => {
     try {
       saveImageKey(studio, String(body?.key ?? ""));
+      return { ok: true };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  // ---------- Photos from Unsplash ----------
+  route("GET", "/api/projects/:project/photos", async ({ params, url }) => {
+    const project = getProject(studio, params.project!);
+    const orientation = url.searchParams.get("orientation") ?? "";
+    try {
+      return await searchPhotos(
+        studio,
+        { query: url.searchParams.get("query") ?? "", page: Number(url.searchParams.get("page")) || 1, orientation: (PHOTO_ORIENTATIONS as readonly string[]).includes(orientation) ? (orientation as PhotoOrientation) : undefined },
+        project.id,
+      );
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  route("POST", "/api/projects/:project/photos", async ({ params, body }) => {
+    const project = getProject(studio, params.project!);
+    try {
+      const { asset, added } = await addPhoto(studio, project.id, { photoId: String(body?.photoId ?? ""), label: typeof body?.label === "string" ? body.label : undefined, by: "you" });
+      if (added) await share(project.id);
+      return { id: asset.id, added };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  /** The key is written to the workspace and never sent back. */
+  route("POST", "/api/photo-key", ({ body }) => {
+    try {
+      savePhotoKey(studio, String(body?.key ?? ""));
       return { ok: true };
     } catch (err) {
       throw new Refused((err as Error).message);

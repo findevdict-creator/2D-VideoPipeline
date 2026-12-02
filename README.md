@@ -233,6 +233,36 @@ Settings, under `studio.images` in `pipeline.config.json`:
 
 Generated images carry Google's invisible SynthID watermark.
 
+### Photos from Unsplash
+
+Where a real photograph fits better than a drawing or a generated picture (a place, an animal, an object, a material), the studio can search [Unsplash](https://unsplash.com) and add a photo as an image asset. It is free: Unsplash photos may be used in videos, commercial ones too, and searching costs nothing.
+
+1. Sign in at [unsplash.com/oauth/applications](https://unsplash.com/oauth/applications), create an application, and copy its **Access Key** (not the Secret key).
+2. Open **Assets → Photos from Unsplash** and paste the key. It is kept in `keys.json` in your projects folder, not in the repository, and is sent only to Unsplash. Setting `UNSPLASH_ACCESS_KEY` before starting the studio works too. The key is asked for once, not per video.
+
+Then:
+
+- **You** search under Assets, in the shape of the video or another, and press Add on a photo. It appears with your other images and is used in `illustration` scenes like any of them.
+- **Claude** can search and add photos when it plans a chapter or builds an image scene (`photo_search`, `photo_add`). It is told to prefer a photograph where the viewer should see the real thing, and to keep generated images, when you allowed them, for pictures no photograph would show.
+- A new Unsplash application may ask 50 times an hour, searches and added photos together. The studio says so when the limit is reached; applying for production on your application's page raises it.
+
+What Unsplash's API terms ask for is built in: search results are shown from Unsplash's own addresses, every photo is shown with its photographer and Unsplash, both linked, and adding a photo reports the download to Unsplash, which is what counts it for the photographer. The photo itself is shown in the video as it is, with no credit on screen. Unsplash's licence does not demand one, but it asks for thanks, so the exported `description.txt` and `youtube.txt` get a line such as "Photo by Ada Keeper on Unsplash" for the photos the video's scenes show. Delete the line if you do not want it.
+
+```bash
+npm run studio -- photo-key <key>                     # keep the key in the workspace
+npm run studio -- photos <project> "lighthouse storm" # search; --shape portrait, --page 2
+npm run studio -- photo <project> <photo id> --label "Lighthouse in a storm"
+```
+
+Settings, under `studio.photos` in `pipeline.config.json`:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `appName` | `2d-video-pipeline` | The name of your Unsplash application. It goes into the links back to Unsplash |
+| `width` | `2560` | How wide a photo is stored, in pixels |
+| `contentFilter` | `high` | `high` leaves out photos that may not suit every audience; `low` is Unsplash's own default |
+| `engine` | `unsplash` | `mock` answers with plain coloured placeholders and calls nobody. The stand-in runner uses it |
+
 ### Characters
 
 A character that appears in more than one scene is a shared part of its own kind. It is built once, at the Shared parts stage, with [`defineCharacter`](packages/lib/README.md#characters-studio): a fixed drawing size, fixed colours, and a written-out list of poses and expressions. Its preview is a sheet of every pose and every expression, which is what you approve.
