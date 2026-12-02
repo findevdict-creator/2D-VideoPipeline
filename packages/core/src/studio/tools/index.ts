@@ -42,6 +42,7 @@ import { characterInfo, findShared, listShared, planShared, readShared, requestS
 import { cueFrames, ensureVoice } from "../voice.js";
 import { checkCrop, checkSourceRefs, documentInfo, figureFromPage, listSources, pagePicture, readSource, searchSources } from "../documents.js";
 import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../images.js";
+import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } from "../photos.js";
 import { defineTool, ToolRefusal, type ToolContext, type ToolDef } from "./types.js";
 
 export { ToolRefusal, type ToolContext, type ToolDef, type ToolOutput } from "./types.js";
@@ -131,6 +132,16 @@ function imageGuide(studio: ToolContext["studio"], projectId: string) {
   };
 }
 
+/** Whether a run can look for photographs on Unsplash, as project_get tells it. */
+function photoGuide(studio: ToolContext["studio"]) {
+  return photoStatus(studio).ready
+    ? {
+        available: true,
+        note: "Real photographs can be found on Unsplash, free of charge. photo_search looks for them and photo_add puts one under the assets as an image, for an illustration scene. Prefer a photograph where the viewer should see the real thing: a place, an animal, an object, a material, weather. Each search and each photo added counts against a limit of about 50 an hour, so search with care and add only what a scene will show.",
+      }
+    : { available: false, note: "No Unsplash access key is set up, so photographs cannot be searched for. Use the project's own images, or draw in code." };
+}
+
 const sceneId = z.string().optional().describe("Leave out in a scene run: it means your own scene");
 
 const tools: ToolDef<any>[] = [
@@ -155,6 +166,7 @@ const tools: ToolDef<any>[] = [
         theme: project.settings.theme,
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
         generatedImages: imageGuide(studio, project.id),
+        photos: photoGuide(studio),
         packaging: packaging(studio, project.id),
         ...(listSources(studio, project.id).length
           ? {
@@ -290,6 +302,7 @@ const tools: ToolDef<any>[] = [
           ...(documentInfo(a) ? { document: documentInfo(a) } : {}),
           // What a generated picture was asked to show helps to choose it. It is never something to put on screen.
           ...(generatedInfo(a) ? { generated: { prompt: generatedInfo(a)!.prompt, by: generatedInfo(a)!.by } } : {}),
+          ...(photoInfo(a) ? { photograph: true } : {}),
           ...(a.kind === "image" || a.kind === "video" ? { showAsItIs: "Show this file as it is: no credit, source line, watermark or \"AI-generated\" tag on it, and no filter or recolouring." } : {}),
           reference: refs.get(a.id) ? { role: refs.get(a.id)!.role, note: refs.get(a.id)!.note } : null,
           ...(a.meta.model ? { model: modelSummary(a.meta.model as ModelInfo) } : {}),
@@ -611,6 +624,59 @@ const tools: ToolDef<any>[] = [
     },
   }),
   defineTool({
+    name: "photo_search",
+    description:
+      "Search Unsplash for real photographs. Only works when project_get says photos.available. Returns up to nine photos with their ids and what each shows, in words; add the one that fits with photo_add, which shows it to you. Search for what is in the picture in two to four plain English words (\"lighthouse storm\", \"honeybee on flower\"), not for an idea.",
+    input: z.object({
+      query: z.string().min(2).max(120).describe("What the photo shows, in a few plain words"),
+      orientation: z.enum(PHOTO_ORIENTATIONS).optional().describe("Its shape. Left out: the video's own (landscape for 16:9, portrait for 9:16)"),
+      page: z.number().int().min(1).max(20).optional().describe("A later page of the same search"),
+    }),
+    handler: async (ctx, input) => {
+      const guide = photoGuide(ctx.studio);
+      if (!guide.available) throw new ToolRefusal(guide.note);
+      const project = getProject(ctx.studio, ctx.projectId);
+      const [w, h] = project.aspect.split(":").map(Number) as [number, number];
+      const orientation = input.orientation ?? (w > h ? "landscape" : w < h ? "portrait" : "squarish");
+      let found: Awaited<ReturnType<typeof searchPhotos>>;
+      try {
+        found = await searchPhotos(ctx.studio, { ...input, orientation, perPage: 9 }, ctx.projectId);
+      } catch (err) {
+        throw new ToolRefusal((err as Error).message);
+      }
+      return {
+        total: found.total,
+        page: found.page,
+        pages: found.pages,
+        photos: found.results.map((r) => ({ id: r.id, shows: r.description, width: r.width, height: r.height, ...(r.assetId ? { alreadyAssetId: r.assetId } : {}) })),
+        note: found.results.length ? "Add the one that fits with photo_add, then look at it with asset_view before you use it: the description is all you can judge by here." : "Nothing was found. Try fewer or plainer words.",
+      };
+    },
+  }),
+  defineTool({
+    name: "photo_add",
+    description:
+      "Add one Unsplash photo to the project's assets as an image, by its id from photo_search. Returns the new asset's id and the picture: look at it, and use it only if it shows what the scene needs. Like every image, it is shown as it is, with no credit on screen: the studio credits the photographer under Assets and in the video's description.",
+    writers: ["chapter", "scene"],
+    input: z.object({
+      photoId: z.string().min(3).max(60).describe("The photo's id, from photo_search"),
+      label: z.string().min(2).max(60).describe("A short name for it under Assets, saying what it shows"),
+    }),
+    handler: async (ctx, input) => {
+      scopeOf(ctx, ["chapter", "scene"]);
+      const guide = photoGuide(ctx.studio);
+      if (!guide.available) throw new ToolRefusal(guide.note);
+      let asset: Asset;
+      try {
+        asset = (await addPhoto(ctx.studio, ctx.projectId, { ...input, by: "claude" })).asset;
+      } catch (err) {
+        throw new ToolRefusal((err as Error).message);
+      }
+      const file = projectPaths(ctx.studio, getProject(ctx.studio, ctx.projectId)).abs(asset.path);
+      return { assetId: asset.id, label: asset.label, width: asset.width, height: asset.height, images: [{ file, caption: `${asset.label}, the photograph as scenes will show it. Check that it shows what the scene needs.` }] };
+    },
+  }),
+  defineTool({
     name: "thumbnail_save",
     description:
       "Save the video's thumbnail: a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720. Returns the picture at full size and at the size it is seen at in a list of videos. Each save replaces the design.",
@@ -675,7 +741,7 @@ const tools: ToolDef<any>[] = [
       });
       scenes.forEach((s, i) => problems.push(...checkSourceRefs(studio, project.id, s.sources, `scenes.${i}`)));
       const hasKind = (kind: string) => listAssets(studio, project.id).some((a) => a.kind === kind);
-      if (scenes.some((s) => s.type === "illustration") && !hasKind("image")) problems.push("An illustration scene needs an image, and this project has none. Use another type.");
+      if (scenes.some((s) => s.type === "illustration") && !hasKind("image")) problems.push("An illustration scene needs an image, and this project has none. Use another type, or add a photograph with photo_add first when project_get says photos.available.");
       if (scenes.some((s) => s.type === "footage") && !hasKind("video")) problems.push("A footage scene needs a video clip, and this project has none. Use another type.");
       if (problems.length) return { saved: false, problems };
       const saved = proposeScenes(studio, chapter.id, scenes);

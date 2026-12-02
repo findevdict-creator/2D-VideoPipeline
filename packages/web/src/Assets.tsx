@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { api, type Asset, type AssetSource, type Snapshot } from "./api";
+import { api, type Asset, type AssetSource, type Photo, type Snapshot } from "./api";
 import { Chip, duration, useAction } from "./ui";
 
 // ---------- Assets ----------
@@ -75,6 +75,12 @@ export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug
             AI images <Chip tone={snap.images.enabled ? "good" : "quiet"}>{snap.images.enabled ? "Allowed" : "Off"}</Chip>
           </summary>
           <GeneratedImages snap={snap} slug={slug} shared={shared} />
+        </details>
+        <details className="card fold-card">
+          <summary>
+            Photos from Unsplash <Chip tone={snap.photos.ready ? "good" : "quiet"}>{snap.photos.ready ? "Free" : "Needs a key"}</Chip>
+          </summary>
+          <UnsplashPhotos snap={snap} slug={slug} />
         </details>
         <details className="card fold-card">
           <summary>{shared ? "Add from a video or another project" : "Add from another video or project"}</summary>
@@ -310,6 +316,151 @@ function GeneratedImages({ snap, slug, shared }: { snap: Snapshot; slug: string;
   );
 }
 
+/** Search Unsplash for real photographs and add one as an image. Free with the person's own access key. */
+function UnsplashPhotos({ snap, slug }: { snap: Snapshot; slug: string }) {
+  const [busy, act] = useAction();
+  const ph = snap.photos;
+  const [w, h] = snap.project.aspect.split(":").map(Number) as [number, number];
+  const [query, setQuery] = useState("");
+  const [orientation, setOrientation] = useState(w > h ? "landscape" : w < h ? "portrait" : "squarish");
+  const [found, setFound] = useState<{ query: string; orientation: string; page: number; pages: number; total: number; photos: Photo[] }>();
+  const [adding, setAdding] = useState("");
+  const [key, setKey] = useState("");
+  const [editKey, setEditKey] = useState(false);
+  const needsKey = ph.engine !== "mock" && !ph.keyFrom;
+  const unsplash = (
+    <a href={ph.unsplashUrl} target="_blank" rel="noreferrer">
+      Unsplash
+    </a>
+  );
+  const search = (q: string, o: string, page: number) =>
+    act(async () => {
+      const r = await api.searchPhotos(slug, { query: q, orientation: o, page });
+      setFound((before) => ({ query: q, orientation: o, page: r.page, pages: r.pages, total: r.total, photos: page > 1 && before ? [...before.photos, ...r.results.filter((n) => !before.photos.some((p) => p.id === n.id))] : r.results }));
+    });
+  const add = (photo: Photo) => {
+    setAdding(photo.id);
+    return act(async () => {
+      try {
+        const { id } = await api.addPhoto(slug, photo.id);
+        setFound((f) => f && { ...f, photos: f.photos.map((p) => (p.id === photo.id ? { ...p, assetId: id } : p)) });
+      } finally {
+        setAdding("");
+      }
+    }, "Photo added below");
+  };
+  return (
+    <section>
+      <p className="muted small">
+        Real photographs from {unsplash}, for image scenes where a photo fits better than a drawing: a place, an animal, an object. They are free to use in your videos, and nothing is charged. Claude can search for them too when it plans
+        and builds image scenes.
+      </p>
+      {ph.engine === "mock" && <p className="notice small">The stand-in photo engine is in use, so results are plain coloured placeholders and Unsplash is not asked.</p>}
+      {(needsKey || editKey) && (
+        <>
+          <div className="row wrap">
+            <label className="grow">
+              Unsplash access key
+              <input type="password" value={key} placeholder="Paste the Access Key of your Unsplash application" autoComplete="off" onChange={(e) => setKey(e.target.value)} />
+            </label>
+            <button className="btn btn-primary" disabled={busy || !key.trim()} onClick={() => act(async () => (await api.savePhotoKey(key), setKey(""), setEditKey(false)), "Key saved")}>
+              Save key
+            </button>
+          </div>
+          <p className="muted small">
+            The key is free: sign in at{" "}
+            <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noreferrer">
+              unsplash.com/oauth/applications
+            </a>
+            , create an application, and copy its <strong>Access Key</strong> (not the Secret key). It is kept in your projects folder on this computer, not in the repository, and is sent only to Unsplash.
+          </p>
+        </>
+      )}
+      {!needsKey && ph.engine !== "mock" && !editKey && (
+        <p className="muted small">
+          A key is set{ph.keyFrom === "environment" ? " (UNSPLASH_ACCESS_KEY)" : ph.keyFrom === "config" ? " (pipeline.config.json)" : ""}.{" "}
+          {ph.keyFrom === "studio" && (
+            <>
+              <button className="link" onClick={() => setEditKey(true)}>
+                Change it
+              </button>{" "}
+              ·{" "}
+              <button className="link danger" disabled={busy} onClick={() => confirm("Forget the key?") && act(() => api.savePhotoKey(""), "Key removed")}>
+                Forget it
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {ph.ready && (
+        <>
+          <form
+            className="row wrap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (query.trim().length >= 2) void search(query.trim(), orientation, 1);
+            }}
+          >
+            <label className="grow">
+              Search for a photo
+              <input value={query} placeholder="What it shows, in a few plain words: lighthouse storm" onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            <label>
+              Shape
+              <select value={orientation} onChange={(e) => setOrientation(e.target.value)}>
+                <option value="landscape">wide</option>
+                <option value="portrait">upright</option>
+                <option value="squarish">square</option>
+              </select>
+            </label>
+            <button className="btn btn-primary" type="submit" disabled={busy || query.trim().length < 2}>
+              {busy && !adding ? "Searching…" : "Search"}
+            </button>
+          </form>
+          {found && !found.photos.length && <p className="muted small">Nothing was found for “{found.query}”. Try fewer or plainer words.</p>}
+          {found && found.photos.length > 0 && (
+            <>
+              <ul className="photos">
+                {found.photos.map((p) => (
+                  <li key={p.id}>
+                    <a href={p.pageUrl} target="_blank" rel="noreferrer" title="See it on Unsplash">
+                      <img src={p.thumbUrl} alt={p.description || `Photo by ${p.photographer}`} loading="lazy" style={{ background: p.color, aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : undefined }} />
+                    </a>
+                    <span className="muted small">
+                      Photo by{" "}
+                      <a href={p.photographerUrl} target="_blank" rel="noreferrer">
+                        {p.photographer}
+                      </a>{" "}
+                      on {unsplash}
+                    </span>
+                    {p.assetId ? (
+                      <Chip tone="good">Added</Chip>
+                    ) : (
+                      <button className="btn small" disabled={busy} onClick={() => add(p)}>
+                        {adding === p.id ? "Adding…" : "Add"}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div className="row">
+                <span className="muted small">
+                  {found.photos.length} of {found.total.toLocaleString()} photos
+                </span>
+                {found.page < found.pages && (
+                  <button className="link small" disabled={busy} onClick={() => search(found.query, found.orientation, found.page + 1)}>
+                    Show more
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function AssetCard({ asset, shared }: { asset: Asset; shared: boolean }) {
   const [again, setAgain] = useState<string | null>(null);
   const [docNote, setDocNote] = useState(asset.sourceNote);
@@ -409,6 +560,19 @@ function AssetCard({ asset, shared }: { asset: Asset; shared: boolean }) {
         </>
       )}
       {asset.fromDocument && <p className="muted small">{asset.sourceNote}</p>}
+      {asset.unsplash && (
+        <p className="muted small">
+          Photo by{" "}
+          <a href={asset.unsplash.photographerUrl} target="_blank" rel="noreferrer">
+            {asset.unsplash.photographer}
+          </a>{" "}
+          on{" "}
+          <a href={asset.unsplash.pageUrl} target="_blank" rel="noreferrer">
+            Unsplash
+          </a>
+          . Free to use; a line of thanks is added to the video's description when you export.
+        </p>
+      )}
       {asset.generated && (
         <>
           <p className="muted small" title={asset.generated.prompt}>

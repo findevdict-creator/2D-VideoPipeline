@@ -24,6 +24,8 @@ export interface NewVideo {
 }
 export type Run = Snapshot["runs"][number];
 export type Asset = Snapshot["assets"][number];
+export type PhotoSearch = Awaited<ReturnType<typeof import("../../core/src/studio/photos").searchPhotos>>;
+export type Photo = PhotoSearch["results"][number];
 export type Stage = Snapshot["project"]["stage"];
 
 export interface LogLine {
@@ -75,6 +77,10 @@ export const api = {
   generateImage: (slug: string, input: { prompt: string; label?: string; aspect?: string }) => request<{ id: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/images/generate`, input),
   regenerateImage: (assetId: string, prompt: string) => request<{ scenesNowStale: number }>("POST", `/api/assets/${assetId}/regenerate`, { prompt }),
   saveImageKey: (key: string) => request("POST", "/api/image-key", { key }),
+  searchPhotos: (slug: string, search: { query: string; page?: number; orientation?: string }) =>
+    request<PhotoSearch>("GET", `/api/projects/${encodeURIComponent(slug)}/photos?${new URLSearchParams({ query: search.query, page: String(search.page ?? 1), ...(search.orientation ? { orientation: search.orientation } : {}) })}`),
+  addPhoto: (slug: string, photoId: string) => request<{ id: string; added: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/photos`, { photoId }),
+  savePhotoKey: (key: string) => request("POST", "/api/photo-key", { key }),
   setVoice: (slug: string, choice: { voice?: string; pace?: string }) => request("POST", `/api/projects/${encodeURIComponent(slug)}/voice`, choice),
   saveVoice: (name: string, wav: Blob, baseVoice?: string) =>
     request<{ id: string; warnings: string[] }>("POST", "/api/voices", wav, { "x-voice-name": encodeURIComponent(name), ...(baseVoice ? { "x-base-voice": baseVoice } : {}), "content-type": "audio/wav" }),
