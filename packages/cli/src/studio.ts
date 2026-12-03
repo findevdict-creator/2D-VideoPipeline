@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { loadConfig, type RunnerKind } from "@studio/core/config";
+import { removeStrayBrowsers, sharedBrowser } from "@studio/core/render/browser";
 import { importProduction } from "@studio/core/studio/importProduction";
 import { Studio } from "@studio/core/studio/studio";
 import { listChapters } from "@studio/core/studio/store/chapters";
@@ -675,6 +676,14 @@ async function serveStudio(values: { workspace?: string; runner?: string; model?
   console.log(`Scene Studio is running at ${server.url}\nProjects are kept in ${studio.workspaceDir}\nPress Ctrl+C to stop.`);
   if (config.runner === "mock") console.log("Using the stand-in runner: plans and scenes are fixed samples, and Claude is not called.");
   if (!values["no-open"]) openBrowser(server.url);
+  if (config.runner !== "mock") {
+    // One Chrome for every render, found while the page opens. Then the copies older versions left in each scene's folder can go.
+    void sharedBrowser(config).then((chrome) => {
+      if (!chrome) return;
+      const removed = removeStrayBrowsers(studio.workspaceDir, chrome);
+      if (removed.length) console.log(`Removed ${removed.length} extra ${removed.length === 1 ? "copy" : "copies"} of Chrome from the folders of scenes. Every render now shares one.`);
+    });
+  }
   await new Promise<void>((resolve) => {
     const stop = () => resolve();
     process.once("SIGINT", stop);

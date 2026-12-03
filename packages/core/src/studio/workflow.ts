@@ -9,6 +9,7 @@ import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
 import { answerGate } from "./answer.js";
+import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
 import { buildSoundtrack, mixArgs } from "./sound/mix.js";
@@ -94,7 +95,7 @@ export class Orchestrator {
     runner?: StudioRunner,
   ) {
     this.lanes = new Lanes(studio.config.studio.lanes);
-    this.runner = runner ?? (studio.config.runner === "mock" ? new MockStudioRunner() : new ClaudeCliStudioRunner(studio.config.claudeBin));
+    this.runner = runner ?? (studio.config.runner === "mock" ? new MockStudioRunner() : new ClaudeCliStudioRunner(studio.config.claudeBin, remotionBrowser));
     // Another studio process may be at work in this workspace, such as the GUI while a terminal command runs. Its runs are not ours to tidy up.
     if (claimWorkspace(studio)) {
       failInterruptedRuns(studio);
