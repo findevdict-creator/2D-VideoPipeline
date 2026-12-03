@@ -61,6 +61,7 @@ Usage:
   npm run studio -- colours <project> [scheme] [name=#hex ...] [font="Name"]   show or change the colours and font; "claude" lets Claude choose again
   npm run studio -- music <project> <asset|file|off>      choose the music (--volume under the voice, --pause-volume in pauses, --steady for no dipping)
   npm run studio -- sfx <project> <on|off>           play or leave out the sound effects scenes ask for
+  npm run studio -- voice-volume <project> <0.25 to 2>    how loud the narration is: 1 is the standard level, which a finished video measures -14 LUFS at
   npm run studio -- check <project> <scene>          report what would stop a scene from rendering
   npm run studio -- stills <project> <scene>         render still frames of a scene for a quick look
   npm run studio -- render <project> [scene...]      render scene clips (all scenes when none is named)
@@ -408,6 +409,14 @@ async function run(
     else music.assetId = (listAssets(studio, project.id).find((a) => a.id === what) ?? (await importAsset(studio, project.id, what, { kind: "audio_music" }))).id;
     updateProject(studio, project.id, { settings: { music } });
     console.log(music.assetId ? `Music set. It plays at ${music.volume} under the voice${music.duck ? ` and ${music.gapVolume} in pauses` : ""}, from the next preview on.` : "The video has no music now.");
+    return;
+  }
+  if (command === "voice-volume") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const volume = Number(required(rest[1], "a volume from 0.25 to 2"));
+    if (!(volume >= 0.25 && volume <= 2)) throw new Error("The voice volume is a number from 0.25 to 2. 1 is the standard level.");
+    updateProject(studio, project.id, { settings: { voice: { ...project.settings.voice, volume } } });
+    console.log(`The voice plays at ${Math.round(volume * 100)}% of the standard level, from the next preview on.`);
     return;
   }
   if (command === "sfx") {

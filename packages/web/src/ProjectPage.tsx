@@ -650,17 +650,24 @@ function Subtitles({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Music under the narration, and the sound effects scenes ask for. Mixed when the video is put together, so nothing has to be rendered again. */
+/** How loud the voice is, music under the narration, and the sound effects scenes ask for. Mixed when the video is put together, so nothing has to be rendered again. */
 function Sound({ snap }: { snap: Snapshot }) {
   const [busy, act] = useAction();
-  const { music, sfx } = snap.project.settings;
+  const { voice, music, sfx } = snap.project.settings;
   const files = snap.assets.filter((a) => a.kind === "audio_music" || a.kind === "audio_sfx");
-  const set = (settings: { music?: Record<string, unknown>; sfx?: Record<string, unknown> }) => void act(() => api.updateSettings(snap.project.slug, settings));
+  const set = (settings: { voice?: Record<string, unknown>; music?: Record<string, unknown>; sfx?: Record<string, unknown> }) => void act(() => api.updateSettings(snap.project.slug, settings));
   const percent = (v: number) => `${Math.round(v * 100)}%`;
   return (
     <section className="card">
       <h3>Sound</h3>
       <div className="form">
+        <label>
+          <span>
+            How loud the voice is <span className="muted small">· {percent(voice.volume)}{voice.volume === 1 ? ", the standard level" : ""}</span>
+          </span>
+          <input type="range" min={0.25} max={2} step={0.05} defaultValue={voice.volume} disabled={busy} onPointerUp={(e) => set({ voice: { volume: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ voice: { volume: Number(e.currentTarget.value) } })} />
+          <span className="muted small">Every narration is evened out to one loudness, whichever voice speaks it, and at 100% the finished video is as loud as YouTube plays videos (-14 LUFS). Loud moments are turned down so nothing clips.</span>
+        </label>
         <label>
           Music
           <select value={music.assetId ?? ""} disabled={busy} onChange={(e) => set({ music: { assetId: e.target.value || null } })}>
@@ -711,7 +718,7 @@ function Sound({ snap }: { snap: Snapshot }) {
           </label>
         )}
       </div>
-      <p className="muted small">Music is added when a preview or the final video is put together. Effects are also in each scene's own clip the next time it is rendered. No scene has to be built again.</p>
+      <p className="muted small">The voice's level and the music are set when a preview or the final video is put together. Effects are also in each scene's own clip the next time it is rendered. No scene has to be built again.</p>
     </section>
   );
 }

@@ -338,6 +338,8 @@ Changing the look, the colours or the font marks the scenes already drawn as out
 
 **Music.** Under **Plan → Sound**, choose one of your sounds as music. It is repeated to the length of the video, fades in at the start and out at the end, plays quietly under the narration and comes up where nobody speaks for a moment, then goes back down before the next words. Short gaps between sentences are ignored, so it does not pump. You set both levels, or keep the music at one level.
 
+**Voice volume.** Voice engines speak at different levels, and most of them quietly. So every narration clip is evened out to one loudness when the sound is mixed, whichever engine or cloned voice spoke it, and the finished mix is set to -14 LUFS, the level YouTube plays videos at, with its loudest moments held 1.5 dB under full scale so nothing clips. Narration you already have is not recorded again. Under **Plan → Sound**, "How loud the voice is" moves the voice from there: 100% is that standard level, more makes the voice (and so the video) louder against the music and effects, less makes it quieter. The same goes for review copies, previews, the final video, exports and the audio of extra languages. A video whose narration is silent is left as it is.
+
 Sound is mixed when a scene's review copy, a preview or the final video is put together. Changing an effect, the music or a level never renders a scene again.
 
 ### Exporting
@@ -565,6 +567,7 @@ npm run studio -- look <project> hand-drawn
 npm run studio -- colours <project> paper   # or primary=#FF6B00 font=Georgia
 npm run studio -- music <project> calm.mp3 --volume 0.12 --pause-volume 0.4    # or "off"; --steady for one level
 npm run studio -- sfx <project> off                  # leave out the sound effects scenes ask for
+npm run studio -- voice-volume <project> 1.2         # the narration a little louder; 1 is the standard level
 npm run studio -- import examples/how-gps-works     # bring a pipeline production in as a project
 npm run studio -- --help
 ```
@@ -592,7 +595,7 @@ Projects live in a **workspace** folder outside the repository: `~/VideoStudio` 
 
 The database is the record of what exists and what state it is in. The files are the things themselves, so you can open any scene file or clip directly.
 
-Some settings belong to a project and are changed in the GUI or with the commands above, not in the settings file: the kinds of scene Claude may use, the colours, font and look, the music and its two levels, and whether sound effects play.
+Some settings belong to a project and are changed in the GUI or with the commands above, not in the settings file: the kinds of scene Claude may use, the colours, font and look, the voice volume, the music and its two levels, and whether sound effects play.
 
 The GUI's server listens on your own computer only (`127.0.0.1`) and refuses requests that come from other websites.
 

@@ -99,6 +99,7 @@ export const SETTINGS: SettingDef[] = [
   text("tone", "Writing", "Tone", "How the narration sounds.", "video"),
   text("audience", "Writing", "Audience", "Who the video is written for.", "video"),
 
+  num("voice.volume", "Sound", "Voice volume", "1 is the standard level: every narration is evened out to it and the finished video measures -14 LUFS, which is what YouTube plays at. Raise or lower it to taste.", "video", 0.25, 2, 0.05),
   num("music.volume", "Sound", "Music volume under the voice", "From 0 to 1.", "video", 0, 1, 0.01),
   bool("music.duck", "Sound", "Lower music under the voice", "Bring the music up in pauses and down while the narrator speaks.", "video"),
   num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01),

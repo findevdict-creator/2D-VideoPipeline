@@ -145,6 +145,11 @@ export const ProjectSettingsSchema = z.object({
       /** Silence before and after each scene's narration, in seconds. */
       padBeforeSec: z.number().min(0).max(5).default(0.3),
       padAfterSec: z.number().min(0).max(5).default(0.3),
+      /**
+       * How loud the narration is in the mix. 1 is the standard level, at which the finished
+       * video measures what YouTube plays at; every clip is brought to it whichever engine spoke.
+       */
+      volume: z.number().min(0.25).max(2).default(1),
     })
     .prefault({}),
   theme: ThemeSchema.prefault({}),
