@@ -1,0 +1,17 @@
+# Adds an NVIDIA graphics card to the studio's container, for encoding video and for Blender.
+# Needs Docker Desktop with the WSL 2 backend and a current NVIDIA driver on Windows, or the
+# NVIDIA Container Toolkit on Linux. Use it together with the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+services:
+  studio:
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

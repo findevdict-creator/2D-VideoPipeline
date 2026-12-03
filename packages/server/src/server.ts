@@ -68,7 +68,7 @@ export interface StudioServer {
   close(): Promise<void>;
 }
 
-export async function startServer(studio: Studio, opts: { port?: number; orchestrator?: Orchestrator } = {}): Promise<StudioServer> {
+export async function startServer(studio: Studio, opts: { port?: number; host?: string; orchestrator?: Orchestrator } = {}): Promise<StudioServer> {
   const o = opts.orchestrator ?? new Orchestrator(studio);
   const projectsDir = path.join(studio.workspaceDir, "projects");
   const routes: { method: string; pattern: RegExp; keys: string[]; handler: Handler }[] = [];
@@ -719,7 +719,10 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     server.once("error", (err: NodeJS.ErrnoException) =>
       reject(err.code === "EADDRINUSE" ? new Error(`Port ${wanted} is in use. Is the studio already running? Otherwise pass --port or set STUDIO_PORT.`) : err),
     );
-    server.listen(wanted, "127.0.0.1", () => resolve((server.address() as { port: number }).port));
+    // Only this computer by default. In a container the port is published by Docker, so the
+    // studio has to listen on every address there (STUDIO_HOST=0.0.0.0); requests are still
+    // refused unless the browser asked for localhost.
+    server.listen(wanted, opts.host ?? (process.env.STUDIO_HOST || "127.0.0.1"), () => resolve((server.address() as { port: number }).port));
   });
   return {
     url: `http://localhost:${port}`,

@@ -1,0 +1,9 @@
+.git
+node_modules
+**/node_modules
+.venv-*
+productions
+voice-auditions
+**/__pycache__
+.env
+*.log

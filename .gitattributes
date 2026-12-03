@@ -1,0 +1,4 @@
+# The Docker image is built on Linux, also from a Windows checkout.
+Dockerfile text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf

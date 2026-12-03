@@ -1,0 +1,37 @@
+# The studio in a container. Start it with:  docker compose up -d
+# Then open http://localhost:4600. The README's "Running in Docker" section has the steps.
+services:
+  studio:
+    build:
+      context: .
+      args:
+        INSTALL_VOICE: ${INSTALL_VOICE:-1}
+        INSTALL_MANIM: ${INSTALL_MANIM:-1}
+        INSTALL_LATEX: ${INSTALL_LATEX:-0}
+        INSTALL_BLENDER: ${INSTALL_BLENDER:-0}
+        INSTALL_CLONE: ${INSTALL_CLONE:-0}
+        INSTALL_CHATTERBOX: ${INSTALL_CHATTERBOX:-0}
+        INSTALL_LANGUAGES: ${INSTALL_LANGUAGES:-}
+    image: 2d-video-studio
+    init: true
+    restart: unless-stopped
+    # Published on this computer only, not on the network.
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-4600}:4600"
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      UNSPLASH_ACCESS_KEY: ${UNSPLASH_ACCESS_KEY:-}
+      PIPELINE_RUNNER: ${PIPELINE_RUNNER:-}
+      PIPELINE_MODEL: ${PIPELINE_MODEL:-}
+    volumes:
+      # Projects, the database, voices and keys.
+      - ${STUDIO_WORKSPACE_DIR:-studio-workspace}:/workspace
+      # The Claude Code sign-in, so it is asked for once.
+      - claude-login:/home/studio/.claude
+    # Chrome draws the frames and needs more shared memory than Docker gives by default.
+    shm_size: 2gb
+
+volumes:
+  studio-workspace:
+  claude-login:

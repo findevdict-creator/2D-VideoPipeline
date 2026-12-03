@@ -6,6 +6,8 @@ A studio for making explainer videos scene by scene. You describe the video. Cla
 
 ## Quick start
 
+To run it in Docker instead, with nothing else to install, see [Running in Docker](#running-in-docker).
+
 You need Node 22 or later, and [Claude Code](https://code.claude.com) installed and signed in (`claude` on your PATH).
 
 ```bash
@@ -28,6 +30,52 @@ npm run studio -- --runner mock
 `setup:manim` is only needed for scenes of type `manim`. It needs Python 3.11 or later, creates `.venv-manim/`, installs [Manim Community](https://www.manim.community/) and draws a test scene. On Windows and macOS it usually needs nothing else. On Linux, Manim's text drawing is built from source, so install a compiler and Pango first: `sudo apt install build-essential python3-dev pkg-config libcairo2-dev libpango1.0-dev`. Without Manim the studio works as before and simply does not offer that scene type. Equations are typeset when LaTeX is installed ([MiKTeX](https://miktex.org/download) on Windows, MacTeX on macOS, `texlive` on Linux); without it they are shown as plain text in the video's font, such as a² + b² = c², and the scene's check says so.
 
 On Windows, check that `claude --version` prints a version in the same terminal. If Claude Code is installed but not on your PATH, set `CLAUDE_BIN` to its full path, for example `$env:CLAUDE_BIN = "C:\Users\you\.local\bin\claude.exe"` in PowerShell.
+
+## Running in Docker
+
+Docker runs the studio in a container that already holds everything it needs: Node, Claude Code, Chrome for rendering, Python, Kokoro for the narration, and Manim. Nothing else is installed on your computer, so the Python version you have and what Windows allows to run do not matter. You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (on Windows, with the WSL 2 backend it offers during installation) and a Claude subscription to sign in with.
+
+```bash
+docker compose up -d --build              # the first time this downloads and builds for 15 to 30 minutes
+docker compose exec studio claude auth login   # once: open the address it prints, sign in, paste the code back
+```
+
+Then open <http://localhost:4600>. The studio keeps running in the background and starts again with Docker.
+
+| To | Run |
+|---|---|
+| Stop the studio | `docker compose stop` |
+| Start it again | `docker compose up -d` |
+| See what it is doing | `docker compose logs -f studio` |
+| Get a newer version | `git pull`, then `docker compose up -d --build` |
+| Run a studio command | `docker compose exec studio npm run studio -- projects` |
+| Check that Claude is signed in | `docker compose exec studio claude auth status` |
+| Try it without Claude | add `PIPELINE_RUNNER=mock` to `.env`, then `docker compose up -d` |
+
+**Where things are kept.** Projects, the database, your voices and your keys are in a Docker volume named `studio-workspace`, and the Claude sign-in in one named `claude-login`. Both survive stopping, rebuilding and updating; `docker compose down -v` deletes them. Finished videos are downloaded in the browser, from the **Video** tab. To keep projects in a folder of your own instead, set `STUDIO_WORKSPACE_DIR` in `.env`; a folder on a Windows drive works but is slow, and the studio's database can lock up there, so the volume is the default.
+
+**Choosing what is installed.** Copy `.env.example` to `.env`, set what you want to `1`, and build again with `docker compose up -d --build`:
+
+| Setting | Default | What it adds |
+|---|---|---|
+| `INSTALL_VOICE` | `1` | Kokoro, for the narration |
+| `INSTALL_MANIM` | `1` | Manim, for mathematical scenes |
+| `INSTALL_LATEX` | `0` | LaTeX, so Manim typesets equations (about 1 GB) |
+| `INSTALL_BLENDER` | `0` | Blender, to render 3D scenes with it |
+| `INSTALL_CLONE` | `0` | Voice cloning on top of Kokoro |
+| `INSTALL_CHATTERBOX` | `0` | Chatterbox, the second voice cloning engine |
+| `INSTALL_LANGUAGES` | empty | `ja`, `zh` or `ja zh` for Japanese and Chinese narration |
+
+The same file takes `STUDIO_PORT` when 4600 is taken, `GEMINI_API_KEY` and `UNSPLASH_ACCESS_KEY`, and `CLAUDE_CODE_OAUTH_TOKEN`: a token made with `claude setup-token` on a computer where Claude Code is signed in, as another way to sign in.
+
+**Graphics card.** The container renders on the processor, which works everywhere. With an NVIDIA card, a current driver and Docker Desktop on WSL 2, add the second file to hand the card to the container, for encoding video and for Blender:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+docker compose exec studio npm run studio -- gpu     # says what the card is used for
+```
+
+The studio answers only on `localhost` of the computer Docker runs on, not on your network. Inside the container it listens on every address (`STUDIO_HOST=0.0.0.0`), which is needed for Docker to pass requests in.
 
 ## How a video is made
 
@@ -619,6 +667,7 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 |---|---|---|
 | `studio.workspace` | `~/VideoStudio` | Where the database and projects live |
 | `studio.port` | `4600` | Port of the GUI. Also `--port` or `STUDIO_PORT` |
+| `STUDIO_HOST` (environment only) | `127.0.0.1` | The address the GUI listens on. The Docker image sets `0.0.0.0` |
 | `studio.lanes.agents` | `3` | Claude runs at the same time |
 | `studio.lanes.renders` | `2` | Scene renders at the same time. Each one runs a browser, so memory is the limit |
 | `studio.lanes.light` | `1` | Short jobs, such as recording narration and joining clips |
