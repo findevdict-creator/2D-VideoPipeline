@@ -128,6 +128,8 @@ export const SETTINGS: SettingDef[] = [
   num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
   num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
 
+  bool("script.fullFirst", "Script", "Write the full script first", "The whole narration is written as one piece and approved before any scene is planned, so the chapters read as one video. Switch it off for a quick video. A video of one chapter skips the step either way.", "video"),
+  bool("checks.coherence", "Checks", "Check how the chapters hang together", "As soon as every scene list is written, the whole narration is read for weak joins between chapters, terms used before they are explained, repeats and dropped threads.", "video"),
   bool("checks.answerGate", "Checks", "Hold scenes back after a failed answer check", "When the answer check finds that the video does not deliver its promise, ask before scenes are built.", "video"),
   bool("checks.stallPhrases", "Checks", "Report stalling phrases", "Greetings, \"in this video\", recaps and calls to subscribe.", "video"),
   num("checks.longSceneWords", "Checks", "Long scene, in words", "A scene with more words than this over one picture is reported. 0 switches the rule off.", "video", 0, 400, 5),

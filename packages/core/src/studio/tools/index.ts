@@ -23,6 +23,7 @@ import { getProject, projectPaths } from "../store/projects.js";
 import { checkThumbnail, checkThumbnailText, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
+import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
 import {
   currentVersion,
   getScene,
@@ -200,13 +201,16 @@ const tools: ToolDef<any>[] = [
   }),
   defineTool({
     name: "document_read",
-    description: "Read the newest version of the outline, the bible or the research notes.",
-    input: z.object({ kind: z.enum(["outline", "bible", "research"]) }),
+    description: 'Read the newest version of the outline, the bible, the research notes or the script. The script is the whole narration, a section per chapter; a chapter run also gets its own chapter\'s text under "yourChapter".',
+    input: z.object({ kind: z.enum(["outline", "bible", "research", "script"]) }),
     handler: (ctx, { kind }) => {
-      const doc = latestDocument(ctx.studio, ctx.projectId, kind);
-      if (!doc) return { exists: false, note: `There is no ${kind} yet.` };
+      // A scene list is cut from the script the person approved, not from a newer one still waiting for them.
+      const cutting = kind === "script" && ctx.run?.targetKind === "chapter";
+      const doc = latestDocument(ctx.studio, ctx.projectId, kind, { approvedOnly: cutting });
+      if (!doc) return { exists: false, note: kind === "script" ? "This video has no script: the narration is written with each chapter's scene list." : `There is no ${kind} yet.` };
       const notes = listReviews(ctx.studio, "document", doc.id).filter((r) => r.decision === "revise").map((r) => r.notes);
-      return { exists: true, version: doc.version, status: doc.status, markdown: readDocument(ctx.studio, doc), reviewNotes: notes };
+      const own = cutting ? chapterScript(ctx.studio, getChapter(ctx.studio, ctx.run!.targetId!)) : undefined;
+      return { exists: true, version: doc.version, status: doc.status, markdown: readDocument(ctx.studio, doc), reviewNotes: notes, ...(own ? { yourChapter: own } : {}) };
     },
   }),
   defineTool({
@@ -453,14 +457,31 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "document_save",
     description: "Save a new version of a planning document as Markdown. The person reviews it before work continues.",
-    writers: ["outline", "bible"],
-    input: z.object({ kind: z.enum(["outline", "bible", "research"]), markdown: z.string().min(40) }),
+    writers: ["outline", "bible", "script"],
+    input: z.object({ kind: z.enum(["outline", "bible", "research", "script"]), markdown: z.string().min(40) }),
     handler: (ctx, { kind, markdown }) => {
-      const run = scopeOf(ctx, ["outline", "bible"]);
-      const allowed = run.targetKind === "outline" ? ["outline", "research"] : ["bible"];
+      const run = scopeOf(ctx, ["outline", "bible", "script"]);
+      const allowed = run.targetKind === "outline" ? ["outline", "research"] : [run.targetKind];
       if (!allowed.includes(kind)) throw new ToolRefusal(`A ${run.targetKind} run saves ${allowed.join(" or ")}, not the ${kind}.`);
+      if (kind !== "script") {
+        const doc = saveDocument(ctx.studio, ctx.projectId, kind, markdown, { createdBy: run.agent });
+        return { saved: true, kind, version: doc.version };
+      }
+      // Each scene list is cut from its chapter's section, so a script that does not line up with the chapters is no use.
+      const chapters = listChapters(ctx.studio, ctx.projectId);
+      const problems = scriptProblems(markdown, chapters);
+      if (problems.length) return { saved: false, problems };
       const doc = saveDocument(ctx.studio, ctx.projectId, kind, markdown, { createdBy: run.agent });
-      return { saved: true, kind, version: doc.version };
+      const sections = scriptSections(markdown);
+      return {
+        saved: true,
+        kind,
+        version: doc.version,
+        chapters: chapters.map((c, i) => ({ chapter: c.position, title: c.title, estimatedSec: spokenSec(sections[i]!.text), targetSec: c.targetDurationSec })),
+        estimatedSec: spokenSec(sections.map((s) => s.text).join(" ")),
+        videoTargetSec: getProject(ctx.studio, ctx.projectId).targetDurationSec,
+        note: "Where a chapter is far from its target, adjust it and save the whole script again.",
+      };
     },
   }),
   defineTool({
@@ -740,6 +761,14 @@ const tools: ToolDef<any>[] = [
         if (twin) problems.push(`scenes.${i}: "${s.title}" says the same as scene ${sceneLabel(studio, twin)}, "${twin.title}", in another chapter. Do not repeat it: leave it out, or say what is new here.`);
       });
       scenes.forEach((s, i) => problems.push(...checkSourceRefs(studio, project.id, s.sources, `scenes.${i}`)));
+      // With an approved script, the list is that script cut into scenes. Notes from the person may change the wording; nothing else does.
+      const script = run.payload.notes ? undefined : chapterScript(studio, chapter);
+      if (script) {
+        const kept = scriptKept(script, scenes.map((s) => s.narration).join(" "));
+        if (kept < SCRIPT_KEPT_MIN) {
+          problems.push(`The narration of these scenes keeps only ${Math.round(kept * 100)}% of this chapter's approved script. The person approved that wording: cut it into scenes sentence by sentence, in order, without adding, dropping or rewriting sentences. Read it under "yourChapter" with document_read (kind "script").`);
+        }
+      }
       const hasKind = (kind: string) => listAssets(studio, project.id).some((a) => a.kind === kind);
       if (scenes.some((s) => s.type === "illustration") && !hasKind("image")) problems.push("An illustration scene needs an image, and this project has none. Use another type, or add a photograph with photo_add first when project_get says photos.available.");
       if (scenes.some((s) => s.type === "footage") && !hasKind("video")) problems.push("A footage scene needs a video clip, and this project has none. Use another type.");

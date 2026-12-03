@@ -40,9 +40,10 @@ export function ChecksTab({ snap, slug }: { snap: Snapshot; slug: string }) {
   return (
     <>
       <p className="muted lead">
-        Two readings of the script, for after the scene lists are written and before the scenes are built. Neither starts by itself, and neither changes anything: press “Send to…” beside a finding to hand it to the scene or chapter it names as a review note.
-        {!hasScript && " Both read the scene lists, which are not written yet."}
+        Three readings of the script, for after the scene lists are written and before the scenes are built. The first runs by itself once every chapter has its scene list; the other two run when you ask. None of them changes anything: press “Send to…” beside a finding to hand it to the scene or chapter it names as a review note.
+        {!hasScript && " All three read the scene lists, which are not written yet."}
       </p>
+      <CoherenceCard snap={snap} slug={slug} />
       <AnswerCard snap={snap} slug={slug} />
       <RetentionCard snap={snap} slug={slug} />
     </>
@@ -59,6 +60,78 @@ function Findings({ title, count, open, children }: { title: string; count?: num
       </summary>
       {children}
     </details>
+  );
+}
+
+const KIND_NAME: Record<string, string> = { join: "join between chapters", term: "term or name", repeat: "said twice", thread: "dropped thread", drift: "strays from the script" };
+
+/** The whole narration read for how the chapters hang together: each join, the thread, and what to change. */
+export function CoherenceCard({ snap, slug }: { snap: Snapshot; slug: string }) {
+  const [busy, act] = useAction();
+  const { check: c, current } = snap.coherence;
+  const hasScript = snap.scenes.length > 0;
+  const high = c?.findings.filter((f) => f.severity === "high").length ?? 0;
+  const broken = c?.joins.filter((j) => !j.holds).length ?? 0;
+  return (
+    <section className="card check">
+      <div className="check-head">
+        <div className="grow">
+          <h3>Do the chapters read as one video?</h3>
+          <p className="muted small">Whether each chapter leads into the next, every term is explained once and before it is used, nothing is said twice, and no thread is dropped.</p>
+        </div>
+        <button className={`btn ${c ? "" : "btn-primary"}`} disabled={busy || !hasScript} title={hasScript ? "" : "The check reads the scene lists, which are not written yet"} onClick={() => act(() => api.checkCoherence(slug), "Checked")}>
+          {busy ? "Claude is reading…" : c ? "Check again" : "Check the script"}
+        </button>
+      </div>
+      {!c && <p className="muted small">Not checked yet. It runs by itself once every chapter has its scene list{snap.project.settings.checks.coherence ? "" : ", when that is switched on under Settings"}.</p>}
+      {c && (
+        <>
+          <div className="check-verdict">
+            <Chip tone={c.verdict === "one-piece" ? "good" : "bad"}>{c.verdict === "one-piece" ? "One piece" : "Seams show"}</Chip>
+            {c.joins.length > 0 && <Chip tone={broken ? "bad" : "good"}>{broken ? `${broken} of ${c.joins.length} joins break` : `${c.joins.length === 1 ? "The join holds" : `All ${c.joins.length} joins hold`}`}</Chip>}
+            {c.findings.length > 0 && <Chip tone={high ? "bad" : "warn"}>{`${c.findings.length} ${c.findings.length === 1 ? "thing" : "things"} to change${high ? `, ${high} serious` : ""}`}</Chip>}
+            {!current && <Chip tone="warn">The script has changed since</Chip>}
+            <span className="muted small">
+              {c.againstScript ? "Read against the approved script · " : ""}
+              {ago(c.createdAt)}
+            </span>
+          </div>
+          <p className="clamp check-summary">{c.summary}</p>
+          <details className="check-more">
+            <summary>Show the findings</summary>
+            <p className="small">{c.summary}</p>
+            <p className="muted small">{c.thread ? `Thread: ${c.thread}` : "Thread: the video has nothing it keeps coming back to."}</p>
+            {c.joins.length > 0 && (
+              <Findings title="Joins between chapters" count={c.joins.length} open={broken > 0}>
+                <ul className="findings">
+                  {c.joins.map((j, i) => (
+                    <li key={i}>
+                      <strong>
+                        {j.from} → {j.to}
+                      </strong>{" "}
+                      <Chip tone={j.holds ? "good" : "bad"}>{j.holds ? "holds" : "breaks"}</Chip>
+                      {j.note && <div className="muted">{j.note}</div>}
+                    </li>
+                  ))}
+                </ul>
+              </Findings>
+            )}
+            {c.findings.length > 0 && (
+              <ul className="findings">
+                {c.findings.map((f, i) => (
+                  <li key={i}>
+                    <strong>{f.where}</strong> <Chip tone={SEVERITY_TONE[f.severity] ?? "quiet"}>{f.severity}</Chip> <Chip tone="quiet">{KIND_NAME[f.kind] ?? f.kind}</Chip>
+                    <div>{f.problem}</div>
+                    <div className="muted">Change: {f.fix}</div>
+                    <SendFinding snap={snap} slug={slug} where={f.where} problem={f.problem} fix={f.fix} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        </>
+      )}
+    </section>
   );
 }
 

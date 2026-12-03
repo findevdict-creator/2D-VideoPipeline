@@ -44,6 +44,16 @@ const OWN_LINES = [
   "Tide pools shelter anemones, limpets, crabs and darting gobies.",
 ];
 
+/** What the sample narrator says in one chapter, a line for each scene. Each chapter says something of its own, as a real one does: a list that repeats another chapter is refused. */
+function sampleLines(description: string, position: number, scenes: number): string[] {
+  const own = (part: number) => OWN_LINES[((position - 1) * 3 + part) % OWN_LINES.length]!;
+  return [
+    `Here is a question worth asking. ${sentence(description)} ${own(0)}`,
+    `The answer is simpler than it looks. One signal leaves, one signal arrives, and the gap between them tells the story. ${own(1)}`,
+    ...Array.from({ length: Math.max(0, scenes - 2) }, (_, i) => `Step ${i + 1} follows from the last one. The same signal, seen from a slightly different side, explains a little more. ${OWN_LINES[(position * 7 + i * 5 + 2) % OWN_LINES.length]!}`),
+  ];
+}
+
 /**
  * Stands in for Claude: makes a small, fixed video plan by calling the same tools a real
  * run calls. For trying the whole flow, and for tests, without using your Claude plan.
@@ -141,24 +151,39 @@ export class MockStudioRunner implements StudioRunner {
         text = `Built ${shared.length} shared component(s).`;
         break;
       }
+      case "script": {
+        await call("document_read", { kind: "outline" });
+        await call("document_read", { kind: "bible" });
+        const chapters = info.chapters as { title: string; position: number }[];
+        // A paragraph for each scene to come, so the scene lists can be cut from it.
+        const saved = await call("document_save", {
+          kind: "script",
+          markdown: `# ${project.title}\n\n${chapters.map((c) => `## ${c.title}\n\n${sampleLines(project.description, c.position, this.scenesPerChapter).join("\n\n")}`).join("\n\n")}${notes ? `\n\nAnd one thing more, as you asked: ${notes}` : ""}`,
+        });
+        text = `Wrote the script for ${chapters.length} chapters, version ${saved.version}.`;
+        break;
+      }
       case "chapter": {
         const chapter = (info.chapters as { id: string; title: string; position: number }[]).find((c) => c.id === req.run.targetId)!;
         const image = (await call("asset_list", { kind: "image" })).assets[0] as { id: string } | undefined;
         // A real run reads what the earlier chapters said before it writes; so does this one.
         await call("scene_list");
-        // Each chapter says something of its own, as a real one does: a list that repeats another chapter is refused.
-        const own = (part: number) => OWN_LINES[((chapter.position - 1) * 3 + part) % OWN_LINES.length]!;
+        // With an approved script, the words are the script's: the run only cuts them into scenes.
+        const script = (await call("document_read", { kind: "script" })).yourChapter as string | undefined;
+        const lines = sampleLines(project.description, chapter.position, this.scenesPerChapter);
+        const said = script && !notes ? script.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : lines;
         const scenes = [
-          { title: `${chapter.title}: opening`, type: "remotion-2d", purpose: "Hook the viewer", narration: `Here is a question worth asking. ${sentence(project.description)} ${own(0)}`, visualIdea: "The topic's name appears as a badge and rings pulse behind it" },
-          { title: `${chapter.title}: the idea`, type: "remotion-2d", purpose: "State the idea", narration: `The answer is simpler than it looks. One signal leaves, one signal arrives, and the gap between them tells the story. ${own(1)}`, visualIdea: "Two dots, a line growing from one to the other" },
-          ...Array.from({ length: Math.max(0, this.scenesPerChapter - 2) }, (_, i) => ({
+          { title: `${chapter.title}: opening`, type: "remotion-2d", purpose: "Hook the viewer", narration: said[0]!, visualIdea: "The topic's name appears as a badge and rings pulse behind it" },
+          ...(said.length > 1 ? [{ title: `${chapter.title}: the idea`, type: "remotion-2d", purpose: "State the idea", narration: said[1]!, visualIdea: "Two dots, a line growing from one to the other" }] : []),
+          ...said.slice(2).map((narration, i) => ({
             title: `${chapter.title}: step ${i + 1}`,
             type: "remotion-2d",
             purpose: "Take the idea one step further",
-            narration: `Step ${i + 1} follows from the last one. The same signal, seen from a slightly different side, explains a little more. ${OWN_LINES[(chapter.position * 7 + i * 5 + 2) % OWN_LINES.length]!}`,
+            narration,
             visualIdea: "The two dots again, with one more line between them",
           })),
-          ...(image && chapter.position === 1
+          // A picture's own line is not in the script, so a video with one leaves it out.
+          ...(image && chapter.position === 1 && !script
             ? [{ title: `${chapter.title}: a closer look`, type: "illustration", purpose: "Show the real thing", narration: "Look closer at the picture. Every part of it has a job to do.", visualIdea: "The image, slowly zooming in" }]
             : []),
         ];

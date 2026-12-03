@@ -6,7 +6,7 @@ import { fromRow, fromRows } from "./mapping.js";
 import { getProject, projectPaths } from "./projects.js";
 
 /** What a run is allowed to work on. The MCP server refuses writes outside it. */
-export const RUN_KINDS = ["outline", "bible", "foundation", "chapter", "scene", "thumbnail"] as const;
+export const RUN_KINDS = ["outline", "bible", "foundation", "script", "chapter", "scene", "thumbnail"] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 export type RunStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
