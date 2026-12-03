@@ -75,6 +75,26 @@ export function chapterScript(studio: Studio, chapter: Chapter): string | undefi
   return section?.text || undefined;
 }
 
+/** The newest script when it is a revision still waiting for the person: written after another version was approved. */
+export function pendingScript(studio: Studio, projectId: string): { id: string; version: number; markdown: string } | undefined {
+  const doc = latestDocument(studio, projectId, "script");
+  if (!doc || doc.status !== "needs_review" || !latestDocument(studio, projectId, "script", { approvedOnly: true })) return undefined;
+  return { id: doc.id, version: doc.version, markdown: readDocument(studio, doc) };
+}
+
+/**
+ * The chapters whose words differ between two versions of the script. Only these have their
+ * scene lists cut again when the newer version is approved.
+ */
+export function changedChapters(chapters: Chapter[], before: string, after: string): Chapter[] {
+  const section = (markdown: string, c: Chapter) => {
+    const sections = scriptSections(markdown);
+    const found = sections.find((s) => sameTitle(s.title, c.title)) ?? (sections.length === chapters.length ? sections[c.position - 1] : undefined);
+    return words(found?.text ?? "").join(" ");
+  };
+  return chapters.filter((c) => section(before, c) !== section(after, c));
+}
+
 /**
  * How much of a chapter's script its scene list still says, from 0 to 1: the words the two
  * have in common, each counted as often as it occurs, over the longer of the two. Splitting

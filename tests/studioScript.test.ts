@@ -246,3 +246,70 @@ test("Claude's reading of the joins is brought into shape", () => {
   assert.equal(fine.verdict, "one-piece");
   assert.throws(() => parseCoherenceCheck("I could not read it.", "abc", false), /could not be read/);
 });
+
+test("an approved script can still be changed: the new version waits, and only the chapters it changes are cut again", async () => {
+  const studio = await tempStudio(SCRIPT_FIRST);
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const { project } = await pastSharedParts(studio, o, 360);
+  // Asking for changes at the Script stage rewrites the script and stays there.
+  o.reviseScript(project.id, "Open on the aeroplane cabin.");
+  await o.idle();
+  assert.equal(getProject(studio, project.id).stage, "script");
+  assert.equal(latestDocument(studio, project.id, "script")!.version, 2);
+  assert.equal(listScenes(studio, project.id).length, 0);
+  assert.throws(() => o.approveScript(project.id), /Approve the script with the stage/);
+
+  assert.equal(o.approveStage(project.id).stage, "chapters");
+  await o.idle();
+  assert.equal(o.approveStage(project.id).stage, "scenes");
+  await o.idle();
+  const chapters = listChapters(studio, project.id);
+  const built = new Map(listScenes(studio, project.id).map((s) => [s.id, s.currentVersionId]));
+  assert.ok([...built.values()].every(Boolean), "every scene is built");
+  assert.equal(projectSnapshot(studio, o, project.slug).scriptRevision.canRevise, true);
+  assert.throws(() => o.approveScript(project.id), /no revised script waiting/);
+
+  // A change asked for after approval: a new version is written, and nothing else moves.
+  o.reviseScript(project.id, "End on the quiet cabin.");
+  await o.idle();
+  assert.equal(getProject(studio, project.id).stage, "scenes");
+  assert.equal(approvedScript(studio, project.id)!.version, 2, "the scenes still follow the approved version");
+  assert.deepEqual(projectSnapshot(studio, o, project.slug).scriptRevision, { canRevise: true, approvedVersion: 2, pending: { version: 3, recut: [3] } });
+  assert.deepEqual(listChapters(studio, project.id).map((c) => c.status), Array(3).fill("in_production"));
+
+  // Approved: only the chapter whose words changed is cut again, and it comes back for approval.
+  const { version, recut } = o.approveScript(project.id);
+  assert.equal(version, 3);
+  assert.deepEqual(recut.map((c) => c.position), [3]);
+  await o.idle();
+  assert.deepEqual(listChapters(studio, project.id).map((c) => c.status), ["in_production", "in_production", "script_review"]);
+  assert.equal(chapterNarration(studio, project.id, chapters[2]!.id), chapterScript(studio, chapters[2]!)!.split(/\n\s*\n/).join(" "));
+  assert.match(chapterNarration(studio, project.id, chapters[2]!.id), /End on the quiet cabin/);
+  // What was built stays for every scene whose words did not change. The one scene the revision reworded is made again.
+  const after = listScenes(studio, project.id);
+  assert.equal(after.length, built.size);
+  const kept = after.filter((s) => built.has(s.id));
+  assert.equal(kept.length, built.size - 1);
+  for (const s of kept) assert.equal(s.currentVersionId, built.get(s.id));
+  const remade = after.filter((s) => !built.has(s.id));
+  assert.deepEqual(remade.map((s) => [s.chapterId, s.status, s.currentVersionId]), [[chapters[2]!.id, "planned", null]]);
+  assert.match(remade[0]!.plan.narration, /End on the quiet cabin/);
+  assert.equal(projectSnapshot(studio, o, project.slug).scriptRevision.pending, null);
+
+  // A built scene whose words the script changed is not kept under its old words.
+  const first = listScenes(studio, project.id, chapters[0]!.id)[0]!;
+  const run = createRun(studio, { projectId: project.id, kind: "chapter", targetId: chapters[0]!.id, agent: "scriptwriter", task: "revise", notes: "Reword the opening." });
+  const list = listScenes(studio, project.id, chapters[0]!.id).map((s) => ({ title: s.title, type: s.type, narration: sceneNarration(studio, s), visualIdea: "Two dots" }));
+  list[0]!.narration = "Why is an aeroplane cabin so quiet with these on? The engines have not stopped.";
+  assert.equal((await callTool({ studio, projectId: project.id, run, log: () => {} }, "scenes_propose", { scenes: list })).output.saved, true);
+  assert.equal(sceneNarration(studio, listScenes(studio, project.id, chapters[0]!.id)[0]!), sceneNarration(studio, first), "a list changed on notes keeps a built scene as it was, as before");
+
+  // A video without a script has nothing of the kind to change.
+  const plain = await tempStudio();
+  const po = new NoRenderOrchestrator(plain, new MockStudioRunner());
+  const quick = await pastSharedParts(plain, po, 240);
+  assert.throws(() => po.reviseScript(quick.project.id, "Change it."), /no approved script to change/);
+  assert.equal(projectSnapshot(plain, po, quick.project.slug).scriptRevision.canRevise, false);
+  po.stop();
+  o.stop();
+});

@@ -10,7 +10,7 @@ import { MockStudioRunner } from "./runs/mock.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
 import { answerGate } from "./answer.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
-import { approvedScript, scriptFirst } from "./script.js";
+import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
 import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
@@ -480,6 +480,44 @@ export class Orchestrator {
     updateProject(studio, projectId, { stage: "chapters" });
     this.startStage(projectId);
     return getProject(studio, projectId);
+  }
+
+  /**
+   * Ask for changes to a script that is already approved, at any later stage. A new version is
+   * written and waits for the person; until they approve it, everything goes on from the
+   * version approved before.
+   */
+  reviseScript(projectId: string, notes: string): AgentRun {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (!notes.trim()) throw new Error("Say what should change in the script.");
+    if (project.stage === "script") return this.startStage(projectId, notes)[0]!;
+    if (!approvedScript(studio, projectId)) throw new Error("This video has no approved script to change. Its narration was written with each chapter's scene list: ask for the change on the chapter or the scene.");
+    if (project.stage === "done") throw new Error("The video is finished.");
+    const doc = latestDocument(studio, projectId, "script")!;
+    addReview(studio, { projectId, targetKind: "document", targetId: doc.id, targetVersion: doc.version, decision: "revise", notes });
+    return this.startRun({ projectId, kind: "script", notes });
+  }
+
+  /**
+   * Approve a revised script. The scene list of every chapter whose words changed is cut
+   * again from it and comes back for approval; a built scene whose words are unchanged is
+   * kept as it is, and the other chapters are not touched. Only people call this.
+   */
+  approveScript(projectId: string, notes = ""): { version: number; recut: Chapter[] } {
+    const { studio } = this;
+    if (getProject(studio, projectId).stage === "script") throw new Error("Approve the script with the stage: it is what the video is waiting for.");
+    const pending = pendingScript(studio, projectId);
+    if (!pending) throw new Error("There is no revised script waiting for your approval.");
+    const active = listRuns(studio, projectId, { active: true });
+    if (active.some((r) => r.targetKind === "script")) throw new Error("The script is still being rewritten.");
+    const scenes = listScenes(studio, projectId);
+    const changed = changedChapters(listChapters(studio, projectId), approvedScript(studio, projectId)!.markdown, pending.markdown).filter((c) => scenes.some((s) => s.chapterId === c.id));
+    const busy = changed.filter((c) => active.some((r) => (r.targetKind === "chapter" && r.targetId === c.id) || (r.targetKind === "scene" && getScene(studio, r.targetId!).chapterId === c.id)));
+    if (busy.length) throw new Error(`Claude is working on chapter ${busy.map((c) => c.position).join(", ")} right now, and the revised script changes it. Wait for that to finish, or cancel it, then approve the script.`);
+    approveDocument(studio, pending.id, notes);
+    for (const c of changed) this.scriptChapter(c.id);
+    return { version: pending.version, recut: changed };
   }
 
   // ---------- Chapters ----------

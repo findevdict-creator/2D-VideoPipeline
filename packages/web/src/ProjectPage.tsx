@@ -75,6 +75,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
     activity: snap.runs.filter((r) => r.status === "running" || r.status === "queued").length + snap.jobs.filter((j: any) => j.status === "running" || j.status === "queued").length,
     shared: snap.sharedRequests.length,
     checks: (snap.answer.needsConfirm ? 1 : 0) + (seams(snap) ? 1 : 0),
+    plan: snap.scriptRevision.pending ? 1 : 0,
   };
 
   return (
@@ -268,6 +269,9 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             <p>Ready for you under Plan. Read it from start to end as one piece: this is the wording the scenes keep, so it is the place to change how the chapters lead into each other.</p>
           )}
           {!working && ready && !done && stage.stage !== "script" && <p>Ready for you. Look it over, then approve it or ask for changes.</p>}
+          {stage.stage === "chapters" && snap.scriptRevision.canRevise && !working && (
+            <p className="muted small">“Ask for changes” here rewrites the scene lists. To change the wording of the script itself, use Plan → Script.</p>
+          )}
           {stage.stage === "scenes" && !ready && <p>Open a scene to watch it, then approve it or say what should change. Each scene is rebuilt on its own.</p>}
           {waitingToStart && <p>Nothing has been written yet. Add the files and links the video should be built on under Assets, then start the outline. Claude reads them before it plans.</p>}
           {!working && !ready && !waitingToStart && (
@@ -331,6 +335,70 @@ function Doc({ title, doc, empty }: { title: string; doc: Snapshot["documents"][
         {doc && <span className="muted small nowrap">version {doc.version}</span>}
       </div>
       {doc ? <DocView id={`${title}-${doc.id}`} markdown={doc.markdown} /> : <p className="muted">{empty}</p>}
+    </section>
+  );
+}
+
+/**
+ * The script after it was approved: ask for changes to it, and approve the version that
+ * comes back. Only the chapters whose words changed get their scene lists cut again.
+ */
+function ReviseScript({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const [asking, setAsking] = useState(false);
+  const slug = snap.project.slug;
+  const { pending, approvedVersion } = snap.scriptRevision;
+  const writing = snap.runs.some((r) => r.targetKind === "script" && (r.status === "running" || r.status === "queued"));
+  const chapters = (list: number[]) => (list.length === 1 ? `chapter ${list[0]}` : `chapters ${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
+  return (
+    <section className={`card ${pending && !writing ? "check-hold" : ""}`}>
+      <h3>Change the script</h3>
+      {writing ? (
+        <p className="busy-line">
+          <span className="spinner" /> Claude is rewriting the script. Nothing changes until you approve the new version.
+        </p>
+      ) : pending ? (
+        <>
+          <p>
+            <strong>Version {pending.version} is waiting for you.</strong> The scenes still follow version {approvedVersion}.{" "}
+            {pending.recut.length
+              ? `Approving it cuts the scene list of ${chapters(pending.recut)} again, and each comes back for your approval. Scenes whose words did not change keep what was built for them; the others are built again.`
+              : "It changes no chapter that has a scene list, so nothing is cut again."}
+          </p>
+          {!asking && (
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.approveScript(slug), "Approved. The changed chapters are being cut again.")}>
+                Approve the revised script
+              </button>
+              <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
+                Ask for more changes
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted">
+            The script is approved, and you can still change it. Claude writes a new version for you to read; once you approve it, the chapters whose words changed get their scene lists cut again. “Ask for changes” on the Scene list step rewrites the scene lists, not the script.
+          </p>
+          {!asking && (
+            <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
+              Ask for changes to the script
+            </button>
+          )}
+        </>
+      )}
+      {asking && (
+        <NotesBox
+          label="Send to Claude"
+          placeholder="What should change in the script?"
+          busy={busy}
+          onCancel={() => setAsking(false)}
+          onSend={async (notes) => {
+            if (await act(() => api.reviseScript(slug, notes), "Claude is rewriting the script")) setAsking(false);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -414,6 +482,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
             <Doc title="Script" doc={snap.documents.script} empty="Written after the bible and the shared parts: every word of the narration, as one piece, before any scene is planned." />
           </div>
           <div>
+            {snap.scriptRevision.canRevise && <ReviseScript snap={snap} />}
             <section className="card">
               <h3>What this is for</h3>
               <p className="muted">

@@ -44,6 +44,8 @@ Usage:
   npm run studio -- status <project>                 where the project stands and what it is waiting on
   npm run studio -- start <project>                  run the current stage's work (--notes to ask for changes)
   npm run studio -- approve <project>                approve the current stage and start the next one
+  npm run studio -- revise-script <project> --notes  change a script that is already approved: a new version is written and waits for you
+  npm run studio -- approve-script <project>         approve the revised script: the chapters whose words changed get their scene lists cut again
   npm run studio -- skip-script <project>            leave the script stage without a script: each chapter's narration is written with its scene list
   npm run studio -- approve-chapter <project> <number>   approve one chapter's scene list and build its scenes
   npm run studio -- approve-scene <project> <scene|all>
@@ -234,6 +236,21 @@ async function run(
   if (command === "status") {
     const project = getProject(studio, required(rest[0], "project"));
     const o = new Orchestrator(studio);
+    printStatus(studio, o, project.id);
+    o.stop();
+    return;
+  }
+  if (command === "revise-script" || command === "approve-script") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const o = new Orchestrator(studio);
+    if (command === "revise-script") {
+      o.reviseScript(project.id, required(flags.notes, "--notes"));
+      console.log("Claude is rewriting the script. The new version waits for you; nothing changes until you approve it.");
+    } else {
+      const { version, recut } = o.approveScript(project.id, flags.notes);
+      console.log(`Approved version ${version} of the script. ${recut.length ? `Cutting the scene list of chapter ${recut.map((c) => c.position).join(", ")} again.` : "No chapter's words changed, so no scene list is cut again."}`);
+    }
+    await follow(studio, o, project.id);
     printStatus(studio, o, project.id);
     o.stop();
     return;

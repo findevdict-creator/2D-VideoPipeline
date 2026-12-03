@@ -16,7 +16,7 @@ import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
 import { coherenceStatus } from "@studio/core/studio/coherence";
-import { scriptFirst } from "@studio/core/studio/script";
+import { approvedScript, changedChapters, pendingScript, scriptFirst } from "@studio/core/studio/script";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { is3d } from "@studio/core/studio/model/scene";
 import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
@@ -243,6 +243,19 @@ export function sourceList(studio: Studio, idOrSlug: string) {
 }
 
 /** One project, whole: what the GUI redraws from whenever something changes. */
+function scriptRevision(studio: Studio, project: Project) {
+  const approved = approvedScript(studio, project.id);
+  const pending = pendingScript(studio, project.id);
+  const scenes = listScenes(studio, project.id);
+  return {
+    canRevise: approved !== undefined && project.stage !== "script" && project.stage !== "done",
+    approvedVersion: approved?.version ?? null,
+    pending: pending
+      ? { version: pending.version, recut: changedChapters(listChapters(studio, project.id), approved!.markdown, pending.markdown).filter((c) => scenes.some((s) => s.chapterId === c.id)).map((c) => c.position) }
+      : null,
+  };
+}
+
 export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOrSlug: string) {
   const project = getProject(studio, idOrSlug);
   const refs = new Map(listProjectReferences(studio, project.id).map((r) => [r.assetId, r]));
@@ -312,6 +325,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     documents: { outline: latest("outline"), bible: latest("bible"), script: latest("script") },
     /** Whether this video writes its whole script before its scene lists: switched on, and more than one chapter. */
     scriptFirst: scriptFirst(studio, project),
+    /** The script after its stage: whether it can still be changed, and a revision waiting for approval with the chapters it would have cut again. */
+    scriptRevision: scriptRevision(studio, project),
     chapters: listChapters(studio, project.id).map((c) => {
       // The newest video made of this chapter alone, and whether its scenes have changed since.
       const preview = renders.find((r) => r.scope === c.id);
