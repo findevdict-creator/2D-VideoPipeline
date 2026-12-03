@@ -83,6 +83,13 @@ Scene lists are written one chapter at a time, and a video written that way read
 
 Once it is approved, the wording is settled. Each scene list is that chapter's section cut into scenes, with a picture for each; a list that strays from the script is refused, unless you asked for the change in a note on that chapter.
 
+The script can still be changed after it is approved. On **Plan → Script**, "Ask for changes to the script" has Claude write a new version, which waits for you while everything goes on from the approved one. When you approve it, only the chapters whose words changed get their scene lists cut again, and each comes back for your approval. A built scene whose words did not change keeps what was built for it; one whose words changed is made again. "Ask for changes" on the Scene list step is a different thing: it rewrites the scene lists, not the script.
+
+```bash
+npm run studio -- revise-script <project> --notes "Make chapter 2 pick up the question chapter 1 ends on"
+npm run studio -- approve-script <project>
+```
+
 A quick video does not need the step. Switch **Write the full script first** off under Settings (`script.fullFirst`), for one video, a project or the whole studio, and each chapter's narration is written with its scene list as before. A video with a single chapter skips the step by itself, and "Skip the script for this video" on the Script part leaves it once it has been reached (`npm run studio -- skip-script <project>`). Videos that were already past this point when the step was added carry on as they were.
 
 So that you are not left waiting for all of a long video, stages 5 and 6 overlap:

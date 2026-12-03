@@ -139,8 +139,11 @@ export function sayTheSame(a: string, b: string): boolean {
  * that is also in the new one is kept with everything built for it. It is recognised by its
  * title, or by its narration when the title was reworded. Scenes of the old list that are not
  * in the new one are removed, built or not; `removed` names the built ones.
+ *
+ * `sameWords`: a built scene is kept only when the new list gives it the words it already
+ * says. For a list cut from the script, where changed wording means the scene is made again.
  */
-export function proposeScenes(studio: Studio, chapterId: string, plans: ScenePlanInput[]): Scene[] & { removed?: { id: string; title: string }[] } {
+export function proposeScenes(studio: Studio, chapterId: string, plans: ScenePlanInput[], opts: { sameWords?: boolean } = {}): Scene[] & { removed?: { id: string; title: string }[] } {
   const chapter = getChapter(studio, chapterId);
   const parsed = plans.map((p) => ScenePlanSchema.parse(p));
   const removed: { id: string; title: string }[] = [];
@@ -150,14 +153,16 @@ export function proposeScenes(studio: Studio, chapterId: string, plans: ScenePla
     const kept = new Set<string>();
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     // Titles first for every scene, so a reworded title never takes the scene another plan names outright.
+    // A built scene says what its version says, whatever the new plan gives it, so one whose words changed cannot be kept.
+    const usable = (s: Scene, plan: ScenePlanInput) => !opts.sameWords || !s.currentVersionId || spokenWords(sceneNarration(studio, s)).join(" ") === spokenWords(plan.narration).join(" ");
     const matches = parsed.map((plan) => {
-      const match = existing.find((s) => !kept.has(s.id) && same(s.title, plan.title));
+      const match = existing.find((s) => !kept.has(s.id) && same(s.title, plan.title) && usable(s, plan));
       if (match) kept.add(match.id);
       return match;
     });
     parsed.forEach((plan, i) => {
       if (matches[i]) return;
-      const match = existing.find((s) => !kept.has(s.id) && sayTheSame(sceneNarration(studio, s), plan.narration));
+      const match = existing.find((s) => !kept.has(s.id) && sayTheSame(sceneNarration(studio, s), plan.narration) && usable(s, plan));
       if (match) kept.add(match.id);
       matches[i] = match;
     });

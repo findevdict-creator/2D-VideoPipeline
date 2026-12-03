@@ -773,7 +773,7 @@ const tools: ToolDef<any>[] = [
       if (scenes.some((s) => s.type === "illustration") && !hasKind("image")) problems.push("An illustration scene needs an image, and this project has none. Use another type, or add a photograph with photo_add first when project_get says photos.available.");
       if (scenes.some((s) => s.type === "footage") && !hasKind("video")) problems.push("A footage scene needs a video clip, and this project has none. Use another type.");
       if (problems.length) return { saved: false, problems };
-      const saved = proposeScenes(studio, chapter.id, scenes);
+      const saved = proposeScenes(studio, chapter.id, scenes, { sameWords: script !== undefined });
       const words = scenes.reduce((n, s) => n + s.narration.split(/\s+/).filter(Boolean).length, 0);
       return {
         saved: true,

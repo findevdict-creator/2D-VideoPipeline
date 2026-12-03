@@ -360,6 +360,21 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       throw new Refused((err as Error).message);
     }
   });
+  route("POST", "/api/projects/:project/script/revise", ({ params, body }) => {
+    try {
+      return { run: o.reviseScript(getProject(studio, params.project!).id, notes(body)).id };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  route("POST", "/api/projects/:project/script/approve", ({ params }) => {
+    try {
+      const { version, recut } = o.approveScript(getProject(studio, params.project!).id);
+      return { version, recut: recut.map((c) => c.position) };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
   route("POST", "/api/projects/:project/assemble", ({ params, body }) => {
     const project = getProject(studio, params.project!);
     background(o.assemble(project.id, { quality: body?.quality === "final" ? "final" : "preview" }).catch((err) => {
