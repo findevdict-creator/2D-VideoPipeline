@@ -129,15 +129,28 @@ export function resample(pcm: Pcm, sampleRate: number): Pcm {
   return { sampleRate, samples: out };
 }
 
+/** A clip made louder or quieter. Samples that would not fit are held at full scale. */
+export function scaled(pcm: Pcm, gain: number): Pcm {
+  if (gain === 1) return pcm;
+  return { sampleRate: pcm.sampleRate, samples: Int16Array.from(pcm.samples, (s) => Math.max(-32768, Math.min(32767, Math.round(s * gain)))) };
+}
+
 /**
  * Lay narration clips end to end on the video's frame grid. Each clip starts exactly where
  * its scene starts, so rounding each scene to whole frames never lets the voice drift.
+ * `gainFor` says what to multiply each clip by on the way; it returns what it was laid at.
  */
-export function layVoiceTrack(items: { file: string; startFrame: number; frames: number }[], fps: number, outFile: string): { sampleRate: number; samples: number } {
+export function layVoiceTrack(
+  items: { file: string; startFrame: number; frames: number }[],
+  fps: number,
+  outFile: string,
+  gainFor: (clip: Pcm) => number = () => 1,
+): { sampleRate: number; samples: number; gains: number[] } {
   const first = items[0] ? readWav(items[0].file) : { sampleRate: 24000, samples: new Int16Array(0) };
   const sampleRate = first.sampleRate;
   const at = (frame: number) => Math.round((frame / fps) * sampleRate);
   const total = at(items.reduce((n, i) => Math.max(n, i.startFrame + i.frames), 0));
+  const gains: number[] = [];
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   // Written clip by clip into a file of silence, so an hour of narration never has to fit in memory at once.
   const out = fs.openSync(outFile, "w");
@@ -145,7 +158,10 @@ export function layVoiceTrack(items: { file: string; startFrame: number; frames:
     fs.writeSync(out, wavHeader(sampleRate, total), 0, 44, 0);
     fs.ftruncateSync(out, 44 + total * 2);
     items.forEach((item, index) => {
-      const pcm = resample(index === 0 ? first : readWav(item.file), sampleRate);
+      const clip = index === 0 ? first : readWav(item.file);
+      const gain = gainFor(clip);
+      gains.push(gain);
+      const pcm = resample(scaled(clip, gain), sampleRate);
       const start = at(item.startFrame);
       const room = Math.min(pcm.samples.length, at(item.startFrame + item.frames) - start, total - start);
       if (room > 0) fs.writeSync(out, bytesOf(pcm.samples.subarray(0, room)), 0, room * 2, 44 + start * 2);
@@ -153,5 +169,5 @@ export function layVoiceTrack(items: { file: string; startFrame: number; frames:
   } finally {
     fs.closeSync(out);
   }
-  return { sampleRate, samples: total };
+  return { sampleRate, samples: total, gains };
 }

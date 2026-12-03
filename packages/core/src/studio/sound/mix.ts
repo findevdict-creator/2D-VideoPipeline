@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadPronunciations } from "../../voice/text.js";
-import { ffmpeg } from "../media/ffmpeg.js";
+import { ffmpeg, ffmpegStream } from "../media/ffmpeg.js";
 import { layVoiceTrack, readWav, wavHeader, wavLayout } from "../media/wav.js";
 import type { Studio } from "../studio.js";
 import { findAsset, type Asset } from "../store/assets.js";
@@ -9,6 +9,7 @@ import { projectPaths, type Project } from "../store/projects.js";
 import { getVersion, type SceneVersion } from "../store/scenes.js";
 import { cueFrames, getVoiceTrack, type VoiceTrack } from "../voice.js";
 import { builtInSound } from "./builtin.js";
+import { Limiter, LoudnessMeter, TARGET_LUFS, VOICE_TRACK_LUFS, fromDb, levelGain, toDb } from "./loudness.js";
 
 /** Everything is mixed at this rate. */
 export const MIX_RATE = 48000;
@@ -244,12 +245,16 @@ export function speechSpans(track: Pick<VoiceTrack, "words" | "speechStartSec" |
 // ---------- The whole soundtrack ----------
 
 export interface Soundtrack {
-  /** The narration, laid on the frame grid. */
+  /** The narration, laid on the frame grid, every clip at the voice track's own level (see loudness.ts). */
   voice: string;
   /** The music, already shaped and as long as the video. Absent without music. */
   music?: string;
   /** The sound effects. Absent when there are none, or they are switched off. */
   sfx?: string;
+  /** All of it together at its final level, in stereo: what goes into the video. */
+  mix: string;
+  /** How loud the mix is, in LUFS. Absent when there is no voice to be heard in it, and then nothing was adjusted. */
+  loudness?: number;
   /** When each sound effect is heard, in seconds from the start. */
   effects: { atSec: number; label: string }[];
   /** When somebody speaks. */
@@ -259,9 +264,13 @@ export interface Soundtrack {
 
 /**
  * Make the audio tracks of a video from the scene versions in it: the narration, the
- * sound effects their specs name, and the project's music dipped under the voice. The
- * tracks are written into `workDir`; mixArgs() turns them into the ffmpeg arguments
- * that mix them.
+ * sound effects their specs name, and the project's music dipped under the voice, and
+ * the mix of them at its final level. Everything is written into `workDir`; mixArgs()
+ * gives the ffmpeg arguments that put the mix into a video.
+ *
+ * The voice is evened out on the way: every narration clip is brought to one loudness,
+ * whichever engine spoke it, the video's voice volume is applied, and the whole mix is
+ * set to the level YouTube plays at with its peaks held under full scale.
  */
 export async function buildSoundtrack(
   studio: Studio,
@@ -298,8 +307,10 @@ export async function buildSoundtrack(
     if (effectsOn) for (const e of await sceneSfx(studio, project, version, track)) events.push({ ...e, atSec: startSec + e.atSec, startSec: startSec + e.startSec });
   }
   fs.mkdirSync(workDir, { recursive: true });
-  const sound: Soundtrack = { voice: path.join(workDir, "voice.wav"), effects: events.map((e) => ({ atSec: e.atSec, label: e.label })), speech, durationSec };
-  layVoiceTrack(voiceItems, fps, sound.voice);
+  const sound: Soundtrack = { voice: path.join(workDir, "voice.wav"), mix: path.join(workDir, "mix.wav"), effects: events.map((e) => ({ atSec: e.atSec, label: e.label })), speech, durationSec };
+  const laid = layVoiceTrack(voiceItems, fps, sound.voice, (clip) => levelGain(clip));
+  // A clip with nothing to hear in it is left as it is, and so is a video made only of those.
+  const heard = laid.gains.some((g) => g !== 1);
   if (events.length) {
     sound.sfx = path.join(workDir, "sfx.wav");
     laySfx(events, durationSec, sound.sfx);
@@ -313,20 +324,99 @@ export async function buildSoundtrack(
     layMusic(await asWav(studio, project, music, "own"), durationSec, envelope, sound.music);
     log(m.duck ? `Laid "${music.label}" under the narration, dipping for ${envelope.length > 2 ? "each stretch of speech" : "all of it"}` : `Laid "${music.label}" at a steady level`);
   }
+  const volume = project.settings.voice.volume;
+  const voiceDb = (heard ? TARGET_LUFS - VOICE_TRACK_LUFS : 0) + toDb(volume);
+  if (heard) {
+    // What the music and effects add is taken off again, so it is the whole video that lands on the target. Never by much: the voice is what sets the level.
+    const want = TARGET_LUFS + toDb(volume);
+    const within = (db: number) => Math.max(-MOST_TRIM_DB, Math.min(MOST_TRIM_DB, db));
+    let trim = within(want - (await mixDown(sound, voiceDb, 0)).loudness);
+    let done = await mixDown(sound, voiceDb, trim, sound.mix);
+    // Holding the peaks down takes a little loudness away. When it is enough to hear, that much is put back, once.
+    if (want - done.loudness > 0.5 && trim < MOST_TRIM_DB) {
+      trim = within(trim + want - done.loudness);
+      done = await mixDown(sound, voiceDb, trim, sound.mix);
+    }
+    sound.loudness = done.loudness;
+    log(`Set the sound to ${done.loudness.toFixed(1)} LUFS${volume !== 1 ? `, with the voice at ${Math.round(volume * 100)}%` : ""}${done.limitedDb > 0.1 ? `. The loudest moments were turned down by up to ${done.limitedDb.toFixed(1)} dB so nothing clips` : ""}`);
+  } else {
+    await mixDown(sound, voiceDb, 0, sound.mix);
+  }
   return sound;
 }
 
+/** The mix as a whole is moved by no more than this to land on the target. */
+const MOST_TRIM_DB = 6;
+/** How far down the mix is turned on its way out of ffmpeg: more than tracks added together can ever go over full scale by. */
+const HEADROOM_DB = 24;
+
+/** Where the samples start in the beginning of a WAV stream, or undefined when not enough of it has arrived to tell. */
+function wavDataStart(head: Buffer): number | undefined {
+  for (let at = 12; at + 8 <= head.length; ) {
+    if (head.toString("ascii", at, at + 4) === "data") return at + 8;
+    const size = head.readUInt32LE(at + 4);
+    at += 8 + size + (size % 2);
+  }
+  return undefined;
+}
+
 /**
- * The ffmpeg arguments that mix a soundtrack: its files as inputs, and the filter that
- * joins them into one stereo stream called [mix]. `firstInput` is the number the first of
- * these inputs will have on the command line. A soundtrack that is only narration needs
- * no filter and gets none.
+ * Mix the tracks of a soundtrack in stereo, with the voice turned up by `voiceDb` and all
+ * of it by `trimDb`, and measure the result. With `outFile` the mix is also written there
+ * as a 16-bit WAV, its peaks held under full scale. Worked through a piece at a time, so
+ * the length of the video does not matter.
+ */
+async function mixDown(sound: Soundtrack, voiceDb: number, trimDb: number, outFile?: string): Promise<{ loudness: number; limitedDb: number }> {
+  const files = [sound.voice, sound.music, sound.sfx].filter((f): f is string => Boolean(f));
+  // A one-channel track goes to both sides at its own level. (Left to itself, ffmpeg would turn it down by 3 dB on the way.)
+  const stereo = files.map((file, i) => `[${i}:a]aresample=${MIX_RATE},${wavLayout(file).channels === 1 ? "pan=stereo|c0=c0|c1=c0" : "aformat=channel_layouts=stereo"}${i === 0 ? `,volume=${voiceDb.toFixed(3)}dB` : ""}[a${i}]`);
+  const filter = files.length === 1 ? stereo[0]!.replace("[a0]", "[mix]") : `${stereo.join(";")};${files.map((_, i) => `[a${i}]`).join("")}amix=inputs=${files.length}:duration=first:normalize=0[mix]`;
+  // The ffmpeg the studio ships with writes whole numbers only, which cannot go over full scale. So the mix
+  // leaves it turned well down, in 24 bits, and is turned back up here, where a loud moment can be dealt with.
+  const gain = fromDb(trimDb + HEADROOM_DB);
+  const meter = new LoudnessMeter(MIX_RATE, 2);
+  const limiter = new Limiter(MIX_RATE, 2);
+  const out = outFile ? fs.openSync(outFile, "w") : undefined;
+  let frames = 0;
+  const write = (samples: Float32Array) => {
+    meter.push(samples);
+    if (out === undefined) return;
+    const block = Buffer.alloc(samples.length * 2);
+    for (let i = 0; i < samples.length; i++) block.writeInt16LE(Math.round(Math.max(-1, Math.min(1, samples[i]!)) * 32767), i * 2);
+    fs.writeSync(out, block, 0, block.length, 44 + frames * 4);
+    frames += samples.length / 2;
+  };
+  // ffmpeg hands over bytes wherever it likes: first a WAV header, then frames of two 24-bit samples. Bytes short of a whole frame wait for the next piece.
+  let rest: Buffer = Buffer.alloc(0);
+  let inHeader = true;
+  try {
+    await ffmpegStream([...files.flatMap((f) => ["-i", f]), "-filter_complex", `${filter};[mix]volume=${-HEADROOM_DB}dB[quiet]`, "-map", "[quiet]", "-ar", String(MIX_RATE), "-ac", "2", "-c:a", "pcm_s24le", "-f", "wav", "pipe:1"], (chunk) => {
+      let data = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+      if (inHeader) {
+        const start = wavDataStart(data);
+        if (start === undefined) return void (rest = data);
+        data = data.subarray(start);
+        inHeader = false;
+      }
+      const whole = data.length - (data.length % 6);
+      rest = data.subarray(whole);
+      const samples = new Float32Array(whole / 3);
+      for (let i = 0; i < samples.length; i++) samples[i] = (data.readIntLE(i * 3, 3) / 8388608) * gain;
+      write(limiter.process(samples));
+    });
+    write(limiter.flush());
+    if (out !== undefined) fs.writeSync(out, wavHeader(MIX_RATE, frames, 2), 0, 44, 0);
+  } finally {
+    if (out !== undefined) fs.closeSync(out);
+  }
+  return { loudness: meter.integrated(), limitedDb: -toDb(limiter.deepest) };
+}
+
+/**
+ * The ffmpeg arguments that put a soundtrack into a video: its finished mix as an input,
+ * and where to map the sound from. `firstInput` is the number that input will have on the
+ * command line. The mix is one stereo file, so there is never a filter to add.
  */
 export function mixArgs(sound: Soundtrack, firstInput: number): { inputs: string[]; filter: string | null; map: string } {
-  const files = [sound.voice, sound.music, sound.sfx].filter((f): f is string => Boolean(f));
-  const inputs = files.flatMap((f) => ["-i", f]);
-  if (files.length === 1) return { inputs, filter: null, map: `${firstInput}:a` };
-  // A one-channel track goes to both sides at its own level. (Left to itself, ffmpeg would turn it down by 3 dB on the way.)
-  const stereo = files.map((file, i) => `[${firstInput + i}:a]aresample=${MIX_RATE},${wavLayout(file).channels === 1 ? "pan=stereo|c0=c0|c1=c0" : "aformat=channel_layouts=stereo"}[a${i}]`);
-  return { inputs, filter: `${stereo.join(";")};${files.map((_, i) => `[a${i}]`).join("")}amix=inputs=${files.length}:duration=first:normalize=0[mix]`, map: "[mix]" };
+  return { inputs: ["-i", sound.mix], filter: null, map: `${firstInput}:a` };
 }

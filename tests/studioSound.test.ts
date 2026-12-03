@@ -10,6 +10,7 @@ import { parseSpec } from "../packages/core/src/studio/model/scene.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { checkSpecAssets } from "../packages/core/src/studio/scenes/validate.js";
 import { builtInSound, SOUNDS } from "../packages/core/src/studio/sound/builtin.js";
+import { CEILING, Limiter, LoudnessMeter, TARGET_LUFS, clipLoudness } from "../packages/core/src/studio/sound/loudness.js";
 import { buildSoundtrack, duckingEnvelope, levelAt, MIX_RATE, mixArgs, type Soundtrack } from "../packages/core/src/studio/sound/mix.js";
 import { importAsset } from "../packages/core/src/studio/store/assets.js";
 import { createProject, getProject, projectPaths, updateProject } from "../packages/core/src/studio/store/projects.js";
@@ -263,6 +264,109 @@ test("in the mixed sound of a video, effects land within two frames of their cue
   studio.close();
 });
 
+test("loudness is measured the way the standard says, and the limiter holds peaks under the ceiling without touching what is under it", () => {
+  // The standard's own reference: a full-scale 997 Hz sine in one channel reads -3.01 LUFS.
+  const sine = (amplitude: number, seconds: number) => Float32Array.from({ length: Math.round(seconds * MIX_RATE) }, (_, i) => Math.sin((2 * Math.PI * 997 * i) / MIX_RATE) * amplitude);
+  const meter = new LoudnessMeter(MIX_RATE, 1);
+  meter.push(sine(1, 3));
+  assert.ok(Math.abs(meter.integrated() - -3.01) < 0.05, `a full-scale sine reads ${meter.integrated()}`);
+  // Silence between two stretches of sound does not make them read quieter, and silence alone reads as nothing.
+  const gapped = new LoudnessMeter(MIX_RATE, 1);
+  for (const piece of [sine(0.1, 2), new Float32Array(MIX_RATE * 4), sine(0.1, 2)]) gapped.push(piece);
+  assert.ok(Math.abs(gapped.integrated() - -23.01) < 0.5, `with a pause in it: ${gapped.integrated()}`);
+  const silent = new LoudnessMeter(MIX_RATE, 1);
+  silent.push(new Float32Array(MIX_RATE));
+  assert.equal(silent.integrated(), -Infinity);
+
+  // Two channels, quiet, then far too loud for a while, then quiet, with one stray spike. Handed over in odd-sized pieces.
+  const frames = MIX_RATE * 2;
+  const input = new Float32Array(frames * 2);
+  for (let i = 0; i < frames; i++) {
+    const v = Math.sin(i * 0.05) * (i > 20000 && i < 30000 ? 1.8 : 0.5) + (i === 60000 ? 3 : 0);
+    input[i * 2] = v;
+    input[i * 2 + 1] = v * 0.5;
+  }
+  const limiter = new Limiter(MIX_RATE, 2);
+  const pieces: Float32Array[] = [];
+  for (let i = 0; i < input.length; i += 7778) pieces.push(limiter.process(input.subarray(i, Math.min(input.length, i + 7778))));
+  pieces.push(limiter.flush());
+  const output = new Float32Array(pieces.reduce((n, piece) => n + piece.length, 0));
+  pieces.reduce((at, piece) => (output.set(piece, at), at + piece.length), 0);
+  assert.equal(output.length, input.length, "nothing is lost or added");
+  let peak = 0;
+  for (let i = 0; i < output.length; i++) peak = Math.max(peak, Math.abs(output[i]!));
+  assert.ok(peak <= CEILING + 1e-6, `the highest sample is ${peak}`);
+  for (let i = 0; i < 15000 * 2; i++) assert.ok(Math.abs(output[i]! - input[i]!) < 1e-6, "what is under the ceiling is left alone, and in its place");
+  assert.ok(Math.abs(output[40001 * 2 + 1]! / output[40001 * 2]! - 0.5) < 1e-3, "both channels are turned down together");
+  assert.ok(Math.abs(output[95000 * 2]! / input[95000 * 2]! - 1) < 0.01, "and the level comes back afterwards");
+});
+
+test("every narration is brought to one loudness, the finished mix lands on YouTube's level, the voice volume moves it and nothing clips", async () => {
+  const studio = await tempStudio();
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const project = await built(studio, o);
+  const p = projectPaths(studio, project);
+  const fps = project.fps;
+  const layout = layoutOf(studio, project.id);
+  const work = path.join(studio.workspaceDir, "levels");
+
+  // Stand-in speech where the words are: noise that swells four times a second. The first scene whispers, the second shouts, 24 dB apart.
+  const levels = [0.02, 0.32];
+  layout.forEach((part, index) => {
+    const track = getVoiceTrack(studio, currentVersion(studio, getScene(studio, part.sceneId))!.voiceTrackId!)!;
+    const file = p.abs(track.audioPath);
+    const { sampleRate, frames } = wavLayout(file);
+    let seed = 12345 + index;
+    const samples = Int16Array.from({ length: frames }, (_, i) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const sec = i / sampleRate;
+      if (sec < track.speechStartSec || sec > track.speechEndSec) return 0;
+      return Math.round((seed / 2 ** 31 - 1) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 4 * sec)) * levels[index]! * 32767);
+    });
+    writeWav(file, { sampleRate, samples });
+  });
+
+  const stretch = (pcm: { sampleRate: number; samples: Int16Array }, part: { startFrame: number; frames: number }) =>
+    clipLoudness({ sampleRate: pcm.sampleRate, samples: pcm.samples.subarray(Math.round((part.startFrame / fps) * pcm.sampleRate), Math.round(((part.startFrame + part.frames) / fps) * pcm.sampleRate)) });
+  const peakOf = (samples: Int16Array) => samples.reduce((m, s) => Math.max(m, Math.abs(s)), 0) / 32768;
+  const mixOf = async (settings: Record<string, unknown>, name: string) => {
+    updateProject(studio, project.id, { settings } as never);
+    const sound = await buildSoundtrack(studio, getProject(studio, project.id), layout, path.join(work, name));
+    assert.deepEqual([wavLayout(sound.mix).channels, wavLayout(sound.mix).sampleRate], [2, MIX_RATE]);
+    assert.equal(wavLayout(sound.mix).frames, Math.round(sound.durationSec * MIX_RATE), "the mix is exactly as long as the video");
+    return { sound, voice: readWav(sound.voice), mix: readWav(sound.mix) };
+  };
+
+  // As a video is first made: effects on their cues, no music.
+  const plain = await mixOf({}, "plain");
+  const [whisper, shout] = layout.map((part) => stretch(plain.voice, part));
+  assert.ok(Math.abs(whisper! - shout!) < 0.3, `on the voice track the two scenes are at ${whisper} and ${shout}`);
+  assert.ok(Math.abs(plain.sound.loudness! - TARGET_LUFS) < 0.3, `the mix measures ${plain.sound.loudness}`);
+  const [first, second] = layout.map((part) => stretch(plain.mix, part));
+  assert.ok(Math.abs(first! - TARGET_LUFS) < 1 && Math.abs(second! - TARGET_LUFS) < 1, `and scene by scene ${first} and ${second}`);
+  // What goes into the video is that mix and nothing else.
+  assert.deepEqual(mixArgs(plain.sound, 1), { inputs: ["-i", plain.sound.mix], filter: null, map: "1:a" });
+
+  // With music it still lands there.
+  const tone = path.join(studio.workspaceDir, "tone.wav");
+  writeTone(tone, 3);
+  const music = await importAsset(studio, project.id, tone, { label: "Tone" });
+  const scored = await mixOf({ music: { assetId: music.id, volume: 0.3, duck: false, gapVolume: 0.4 } }, "scored");
+  assert.ok(Math.abs(scored.sound.loudness! - TARGET_LUFS) < 0.3, `with music the mix measures ${scored.sound.loudness}`);
+  assert.ok(peakOf(scored.mix.samples) <= CEILING + 0.001);
+
+  // The voice volume moves the voice, and the video with it: half is 6 dB down.
+  const soft = await mixOf({ music: { assetId: null, volume: 0.12, duck: true, gapVolume: 0.4 }, voice: { ...project.settings.voice, volume: 0.5 } }, "soft");
+  assert.ok(Math.abs(soft.sound.loudness! - (TARGET_LUFS - 6.02)) < 0.3, `at half volume the mix measures ${soft.sound.loudness}`);
+  // Turned all the way up, it is louder and still never over the ceiling.
+  const loud = await mixOf({ voice: { ...project.settings.voice, volume: 2 } }, "loud");
+  assert.ok(loud.sound.loudness! > TARGET_LUFS + 3, `at double volume the mix measures ${loud.sound.loudness}`);
+  assert.ok(peakOf(loud.mix.samples) <= CEILING + 0.001, `and its highest sample is ${peakOf(loud.mix.samples)}`);
+  assert.ok(peakOf(loud.mix.samples) > CEILING - 0.02, "having reached it");
+  o.stop();
+  studio.close();
+});
+
 test("the sound settings are changed from the page, one group at a time", async () => {
   const studio = await tempStudio();
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
@@ -278,6 +382,10 @@ test("the sound settings are changed from the page, one group at a time", async 
     assert.equal((await patch(project.slug, { music: { volume: 0.2 } })).status, 200);
     assert.equal((await patch(project.slug, { sfx: { enabled: false } })).status, 200);
     assert.equal((await patch(project.slug, { music: { gapVolume: 7 } })).status, 400);
+    assert.equal(project.settings.voice.volume, 1);
+    assert.equal((await patch(project.slug, { voice: { volume: 1.3 } })).status, 200);
+    assert.equal((await patch(project.slug, { voice: { volume: 5 } })).status, 400);
+    assert.deepEqual(getProject(studio, project.id).settings.voice, { ...project.settings.voice, volume: 1.3 });
     const now = getProject(studio, project.id).settings;
     assert.deepEqual(now.music, { assetId: null, volume: 0.2, duck: true, gapVolume: 0.4 });
     assert.deepEqual(now.sfx, { enabled: false, volume: 1 });
