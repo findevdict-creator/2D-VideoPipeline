@@ -2,6 +2,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "../../paths.js";
+import type { FindBrowser } from "../../render/browser.js";
+import { sharedBrowser } from "../../render/browser.js";
 import { quoteForCmd } from "../../runners/claudeCli.js";
 import type { Studio } from "../studio.js";
 import type { Project } from "../store/projects.js";
@@ -80,9 +82,15 @@ export function mcpConfig(studio: Studio, run: AgentRun) {
 export class ClaudeCliStudioRunner implements StudioRunner {
   readonly kind = "claude-cli";
 
-  constructor(private readonly claudeBin = "claude") {}
+  /** `findBrowser` is what downloads Chrome when the config names none. Left out, the run's tools are left to find their own. */
+  constructor(
+    private readonly claudeBin = "claude",
+    private readonly findBrowser?: FindBrowser,
+  ) {}
 
   async run(studio: Studio, req: StudioRunRequest): Promise<StudioRunResult> {
+    // Before the tools start in the run's folder, so they are told which Chrome to use instead of downloading one there.
+    if (this.findBrowser) await sharedBrowser(studio.config, this.findBrowser);
     const p = projectPaths(studio, req.project);
     const dir = path.join(p.work, "runs", req.run.id);
     fs.mkdirSync(dir, { recursive: true });

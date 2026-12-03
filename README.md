@@ -763,7 +763,7 @@ npm run pipeline -- studio <production-id>
 
 **Final render stage.** Renders the full-size video to `final/<title>.mp4`, with the narration, burned-in captions and music if you set it, plus `final/<title>.srt` subtitles for uploading. Notes with **r** go to the Animator and the video is rendered again. To change render settings, edit `pipeline.config.json` and choose **e**.
 
-The first render downloads a headless Chrome for Remotion (about 100 MB). To use a Chrome you already have, set `render.browserExecutable` or `REMOTION_BROWSER_EXECUTABLE`.
+The studio downloads a headless Chrome for Remotion once (about 100 MB, about 300 MB unpacked), and every render and every Claude run shares that copy. To use a Chrome you already have, set `render.browserExecutable` or `REMOTION_BROWSER_EXECUTABLE`.
 
 #### Render settings
 
