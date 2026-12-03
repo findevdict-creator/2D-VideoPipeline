@@ -15,6 +15,8 @@ import { linkInfo } from "@studio/core/studio/links";
 import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
+import { coherenceStatus } from "@studio/core/studio/coherence";
+import { scriptFirst } from "@studio/core/studio/script";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { is3d } from "@studio/core/studio/model/scene";
 import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
@@ -284,6 +286,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     retention: getRetentionCheck(studio, project.id) ?? null,
     /** The script read for whether its answer is good, once the person asked for it: whether it is out of date, or waits for the person's confirmation. */
     answer: answerStatus(studio, project.id),
+    /** The whole narration read for how the chapters hang together, once every scene list was written, and whether the narration has changed since. */
+    coherence: coherenceStatus(studio, project.id),
     /** AI-generated images: whether this video allows them, and whether one can be made now. Never the key itself. */
     images: { ...imageStatus(studio, project.id), aspects: IMAGE_ASPECTS },
     /** Photographs from Unsplash: whether they can be searched for now. Never the key itself. */
@@ -305,7 +309,9 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     sceneTypes: availableSceneTypes(studio).filter((t) => !is3d(t) || t === threeTypeFor(studio, project.settings.three.engine)).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
     /** Scene types this machine cannot build until something is installed. */
     missingSceneTypes: unavailableSceneTypes(studio).filter((t) => t.type !== "blender" || project.settings.three.engine !== "three").map((t) => ({ ...t, about: SCENE_TYPE_GUIDE[t.type] })),
-    documents: { outline: latest("outline"), bible: latest("bible") },
+    documents: { outline: latest("outline"), bible: latest("bible"), script: latest("script") },
+    /** Whether this video writes its whole script before its scene lists: switched on, and more than one chapter. */
+    scriptFirst: scriptFirst(studio, project),
     chapters: listChapters(studio, project.id).map((c) => {
       // The newest video made of this chapter alone, and whether its scenes have changed since.
       const preview = renders.find((r) => r.scope === c.id);

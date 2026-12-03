@@ -6,7 +6,7 @@ import { fromRow, fromRows } from "./mapping.js";
 import { getProject, projectPaths } from "./projects.js";
 import { addReview } from "./scenes.js";
 
-export const DOCUMENT_KINDS = ["outline", "bible", "research", "chapter_script"] as const;
+export const DOCUMENT_KINDS = ["outline", "bible", "research", "script", "chapter_script"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export type DocumentStatus = "draft" | "needs_review" | "approved" | "superseded";
 

@@ -67,9 +67,14 @@ earns each definition when the viewer needs it.
 - Put the strongest material early. Audiences shrink through a video, so the best moment
   placed last is seen by the fewest people.
 - Introduce a term at the moment it is needed to answer the open question, never before.
-- A chapter opens by saying or showing what is at stake in it, in one sentence, so that a
-  viewer who drifted has a reason to return. A chapter exported by itself must make sense
-  from its first sentence.
+- A chapter opens by picking up the question the one before it left open, and says or shows
+  what is at stake in it, in one sentence, so that a viewer who drifted has a reason to
+  return. It never opens as if the video were starting again. A chapter exported by itself
+  gets an opening line of its own then; the video's chapters are written to be watched in
+  order.
+- Give the video one thread: a running example, picture or question that the first chapter
+  introduces and every later chapter comes back to, a step further each time. Point back to
+  what the viewer has already seen instead of explaining it again.
 
 ## But and therefore
 

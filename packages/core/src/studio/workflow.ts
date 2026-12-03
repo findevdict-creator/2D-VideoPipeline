@@ -9,6 +9,8 @@ import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
 import { answerGate } from "./answer.js";
+import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
+import { approvedScript, scriptFirst } from "./script.js";
 import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
@@ -67,6 +69,7 @@ const ABOUT: Record<Project["stage"], string> = {
   outline: "The outline: what the video explains, and its chapters.",
   bible: "The bible: the voice, the look, and the things that recur.",
   foundation: "Shared components: recurring things, built once before any scene.",
+  script: "The script: every word of the narration, written as one piece before any scene is planned.",
   chapters: "The scene list: every scene's narration and what it shows.",
   scenes: "The scenes: each one built, rendered and reviewed on its own.",
   assembly: "The video: every approved scene joined together.",
@@ -215,7 +218,7 @@ export class Orchestrator {
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind),
+      systemPrompt: systemPrompt(run.targetKind, { fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task,
       cwd,
@@ -380,6 +383,9 @@ export class Orchestrator {
       case "foundation":
         for (const s of listShared(studio, projectId)) if (!s.currentVersion) waitingOn.push(`${s.name} has not been built yet.`);
         break;
+      case "script":
+        if (!latestDocument(studio, projectId, "script")) waitingOn.push("The script has not been written yet.");
+        break;
       case "chapters":
         for (const c of listChapters(studio, projectId)) {
           if (!scenes.some((s) => s.chapterId === c.id)) waitingOn.push(`Chapter ${c.position}, "${c.title}", has no scenes yet.`);
@@ -436,6 +442,11 @@ export class Orchestrator {
         return [this.startRun({ projectId, kind: "bible", notes })];
       case "foundation":
         return listShared(studio, projectId).length ? [this.startRun({ projectId, kind: "foundation", notes })] : [];
+      case "script": {
+        const doc = latestDocument(studio, projectId, "script");
+        if (notes && doc) addReview(studio, { projectId, targetKind: "document", targetId: doc.id, targetVersion: doc.version, decision: "revise", notes });
+        return [this.startRun({ projectId, kind: "script", notes })];
+      }
       case "chapters": {
         // With notes: every scene list not yet approved is written again. Without: carry on with the next unwritten chapter.
         if (notes) {
@@ -455,6 +466,20 @@ export class Orchestrator {
       default:
         return [];
     }
+  }
+
+  /**
+   * Leave the script stage without a script, for a video that should be quick after all.
+   * Each chapter's narration is then written with its scene list. A script that was being
+   * written is stopped; a draft stays in the plan, unapproved, and nothing is cut from it.
+   */
+  skipScript(projectId: string): Project {
+    const { studio } = this;
+    if (getProject(studio, projectId).stage !== "script") throw new Error("The script can only be skipped while it is the stage the video is at.");
+    for (const run of listRuns(studio, projectId, { active: true })) if (run.targetKind === "script") this.cancel(run.id);
+    updateProject(studio, projectId, { stage: "chapters" });
+    this.startStage(projectId);
+    return getProject(studio, projectId);
   }
 
   // ---------- Chapters ----------
@@ -493,7 +518,37 @@ export class Orchestrator {
     const status: ChapterStatus = !written ? "planned" : run.status !== "done" && wasApproved ? before : "script_review";
     updateChapter(studio, chapterId, { status });
     syncChapterStatus(studio, chapterId);
-    if (run.status === "done" && written) this.scriptNextChapter(run.projectId);
+    if (run.status === "done" && written && !this.scriptNextChapter(run.projectId)) this.readForCoherence(run.projectId);
+  }
+
+  /**
+   * Once every chapter has its scene list, the whole narration is read for how the chapters
+   * hang together. It changes nothing: what it finds is shown under Script checks, where
+   * each finding can be sent to the chapter it names.
+   */
+  private readForCoherence(projectId: string) {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (!project.settings.checks.coherence || this.stopped) return;
+    const chapters = listChapters(studio, projectId);
+    const scenes = listScenes(studio, projectId);
+    if (chapters.length < 2 || chapters.some((c) => !scenes.some((s) => s.chapterId === c.id))) return;
+    if (chapters.some((c) => c.status === "scripting") || coherenceStatus(studio, projectId).current) return;
+    const abort = new AbortController();
+    const key = `coherence-${projectId}`;
+    this.aborts.get(key)?.abort();
+    this.aborts.set(key, abort);
+    this.detach(
+      projectId,
+      this.lanes
+        .run("light", () => writeCoherenceCheck(studio, projectId, { signal: abort.signal }))
+        .catch((err) => {
+          if (!abort.signal.aborted) throw new Error(`The check of how the chapters hang together did not finish: ${(err as Error).message} Run it again under Script checks.`);
+        })
+        .finally(() => {
+          if (this.aborts.get(key) === abort) this.aborts.delete(key);
+        }),
+    );
   }
 
   /**
@@ -552,6 +607,8 @@ export class Orchestrator {
     const status = this.stageStatus(projectId);
     if (status.waitingOn.length) throw new Error(`This stage is not ready to approve:\n  - ${status.waitingOn.join("\n  - ")}`);
     const next = (stage: Project["stage"]) => updateProject(studio, projectId, { stage });
+    // The whole narration is written and approved first, unless the video skips that or has only one chapter to hold together.
+    const writing = (): Project["stage"] => (scriptFirst(studio, getProject(studio, projectId)) ? "script" : "chapters");
     switch (status.stage) {
       case "outline":
         approveDocument(studio, latestDocument(studio, projectId, "outline")!.id, notes);
@@ -560,10 +617,14 @@ export class Orchestrator {
       case "bible":
         approveDocument(studio, latestDocument(studio, projectId, "bible")!.id, notes);
         // With nothing to build, the foundation stage would only be a button to press.
-        next(listShared(studio, projectId).length ? "foundation" : "chapters");
+        next(listShared(studio, projectId).length ? "foundation" : writing());
         break;
       case "foundation":
         for (const s of listShared(studio, projectId)) approveShared(studio, projectId, s.name, notes);
+        next(writing());
+        break;
+      case "script":
+        approveDocument(studio, latestDocument(studio, projectId, "script")!.id, notes);
         next("chapters");
         break;
       case "chapters":

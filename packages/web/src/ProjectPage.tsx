@@ -24,7 +24,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-const HOME_TAB: Record<string, Tab> = { outline: "plan", bible: "plan", foundation: "shared", chapters: "scenes", scenes: "scenes", assembly: "video", done: "video" };
+const HOME_TAB: Record<string, Tab> = { outline: "plan", bible: "plan", foundation: "shared", script: "plan", chapters: "scenes", scenes: "scenes", assembly: "video", done: "video" };
 
 export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
   const { go } = useRoute();
@@ -74,7 +74,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
     scenes: snap.scenes.filter((s) => s.status === "needs_review").length,
     activity: snap.runs.filter((r) => r.status === "running" || r.status === "queued").length + snap.jobs.filter((j: any) => j.status === "running" || j.status === "queued").length,
     shared: snap.sharedRequests.length,
-    checks: snap.answer.needsConfirm ? 1 : 0,
+    checks: (snap.answer.needsConfirm ? 1 : 0) + (seams(snap) ? 1 : 0),
   };
 
   return (
@@ -214,23 +214,31 @@ function UsageBanner({ usage }: { usage: NonNullable<Snapshot["usage"]> }) {
 
 // ---------- The stage: where the project stands and what it needs from you ----------
 
+/** The stage whose work is one Claude run, and the kind of run it is. */
+const STAGE_RUN: Record<string, string> = { outline: "outline", bible: "bible", foundation: "foundation", script: "script", chapters: "chapter" };
+
+/** True when the coherence check of the narration as it stands found a join that breaks or something serious. */
+const seams = (snap: Snapshot) => snap.coherence.current && snap.coherence.check?.verdict === "seams";
+
 function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
   const [busy, act] = useAction();
   const [asking, setAsking] = useState(false);
   const { stage } = snap;
-  const at = STAGES.findIndex((s) => s.stage === stage.stage);
+  // A video that skips the script has no such step to show.
+  const steps = STAGES.filter((s) => s.stage !== "script" || snap.scriptFirst || stage.stage === "script" || snap.documents.script);
+  const at = steps.findIndex((s) => s.stage === stage.stage);
   const done = stage.stage === "done";
   const slug = snap.project.slug;
   const working = stage.running > 0;
   const ready = !stage.waitingOn.length;
-  const failed = snap.runs.find((r) => r.status === "failed" && r.targetKind === ({ outline: "outline", bible: "bible", foundation: "foundation", chapters: "chapter" } as Record<string, string>)[stage.stage]);
+  const failed = snap.runs.find((r) => r.status === "failed" && r.targetKind === STAGE_RUN[stage.stage]);
   const lastOfKind = snap.runs.find((r) => r.targetKind === failed?.targetKind);
-  const stuck = !working && !ready && ["outline", "bible", "foundation", "chapters"].includes(stage.stage);
+  const stuck = !working && !ready && stage.stage in STAGE_RUN;
   // The newest run of this stage was stopped by the studio closing. What it saved is kept, and Continue lets it finish.
-  const stageKind = ({ outline: "outline", bible: "bible", foundation: "foundation", chapters: "chapter" } as Record<string, string>)[stage.stage];
+  const stageKind = STAGE_RUN[stage.stage];
   const newest = snap.runs.find((r) => r.targetKind === stageKind);
   const cutShort = !working && closedMidRun(newest);
-  const canAsk = ["outline", "bible", "foundation", "chapters"].includes(stage.stage) && !working && ready;
+  const canAsk = stage.stage in STAGE_RUN && !working && ready;
   // Created with "Add files first": nothing has been asked of Claude yet.
   const waitingToStart = !snap.started;
   const sceneWork = stage.stage === "scenes" && snap.scenes.some((s) => ["planned", "spec_ready", "failed"].includes(s.status)) && !working;
@@ -238,7 +246,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   return (
     <section className="card stage">
       <ol className="steps">
-        {STAGES.map((s, i) => (
+        {steps.map((s, i) => (
           <li key={s.stage} className={done || i < at ? "step step-done" : i === at ? "step step-now" : "step"}>
             <span className="step-dot">{done || i < at ? "✓" : i + 1}</span>
             {s.name}
@@ -256,7 +264,10 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           {working && stage.stage === "chapters" && snap.chapters.some((c) => c.status === "script_review") && (
             <p>You do not have to wait for the rest: a chapter whose scene list is ready can be approved under Scenes, and its scenes are built while the others are written.</p>
           )}
-          {!working && ready && !done && <p>Ready for you. Look it over, then approve it or ask for changes.</p>}
+          {!working && ready && !done && stage.stage === "script" && (
+            <p>Ready for you under Plan. Read it from start to end as one piece: this is the wording the scenes keep, so it is the place to change how the chapters lead into each other.</p>
+          )}
+          {!working && ready && !done && stage.stage !== "script" && <p>Ready for you. Look it over, then approve it or ask for changes.</p>}
           {stage.stage === "scenes" && !ready && <p>Open a scene to watch it, then approve it or say what should change. Each scene is rebuilt on its own.</p>}
           {waitingToStart && <p>Nothing has been written yet. Add the files and links the video should be built on under Assets, then start the outline. Claude reads them before it plans.</p>}
           {!working && !ready && !waitingToStart && (
@@ -324,9 +335,20 @@ function Doc({ title, doc, empty }: { title: string; doc: Snapshot["documents"][
   );
 }
 
+/** Leave the script step for this video and go straight to the scene lists. */
+function SkipScript({ slug }: { slug: string }) {
+  const [busy, act] = useAction();
+  return (
+    <button className="btn btn-small" disabled={busy} title="Each chapter's narration is written with its scene list instead. A script being written is stopped." onClick={() => act(() => api.skipScript(slug), "Skipped. The scene lists are being written.")}>
+      Skip the script for this video
+    </button>
+  );
+}
+
 const PLAN_PARTS = [
   { id: "outline", name: "Outline" },
   { id: "bible", name: "Bible" },
+  { id: "script", name: "Script" },
   { id: "settings", name: "Look, voice and sound" },
   { id: "shorts", name: "Shorts" },
 ] as const;
@@ -340,13 +362,15 @@ type PlanPart = (typeof PLAN_PARTS)[number]["id"];
 function PlanTab({ snap }: { snap: Snapshot }) {
   const theme = snap.project.settings.theme;
   const [chosen, setChosen] = useState<PlanPart>();
-  const part: PlanPart = chosen ?? (snap.project.stage === "bible" ? "bible" : "outline");
+  const part: PlanPart = chosen ?? (snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
+  // A video that skips the script has no such part.
+  const parts = PLAN_PARTS.filter((p) => p.id !== "script" || snap.scriptFirst || snap.documents.script || snap.project.stage === "script");
   const state = (doc: Snapshot["documents"]["outline"]) => (!doc ? undefined : doc.status === "approved" ? "✓" : "!");
-  const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), shorts: snap.shorts.length ? String(snap.shorts.length) : undefined };
+  const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), script: state(snap.documents.script), shorts: snap.shorts.length ? String(snap.shorts.length) : undefined };
   return (
     <>
       <nav className="subnav" aria-label="Parts of the plan">
-        {PLAN_PARTS.map((p) => (
+        {parts.map((p) => (
           <button key={p.id} className={`subnav-item ${p.id === part ? "subnav-on" : ""}`} onClick={() => setChosen(p.id)}>
             {p.name}
             {marks[p.id] && <span className={`count ${marks[p.id] === "!" ? "" : "count-quiet"}`}>{marks[p.id]}</span>}
@@ -381,6 +405,23 @@ function PlanTab({ snap }: { snap: Snapshot }) {
                 </ol>
               </section>
             )}
+          </div>
+        </div>
+      )}
+      {part === "script" && (
+        <div className="columns columns-wide">
+          <div>
+            <Doc title="Script" doc={snap.documents.script} empty="Written after the bible and the shared parts: every word of the narration, as one piece, before any scene is planned." />
+          </div>
+          <div>
+            <section className="card">
+              <h3>What this is for</h3>
+              <p className="muted">
+                The whole narration, written in one go so that each chapter leads into the next and the video keeps one thread. Once you approve it, each chapter's scene list is cut from its section and keeps this wording.
+              </p>
+              <p className="muted small">For a quick video, switch “Write the full script first” off under Settings before this step is reached. Each chapter's narration is then written with its scene list.</p>
+              {snap.project.stage === "script" && <SkipScript slug={snap.project.slug} />}
+            </section>
           </div>
         </div>
       )}
@@ -1013,6 +1054,16 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
         <section className="notice notice-bad usage">
           <div>
             <strong>The answer check found something to look at before scenes are built.</strong> Scene lists cannot be approved until you change the script or choose to build anyway.
+          </div>
+          <Link to={checksUrl} className="btn">
+            Open the script checks
+          </Link>
+        </section>
+      )}
+      {seams(snap) && (
+        <section className="notice notice-warn usage">
+          <div>
+            <strong>The chapters do not read as one video yet.</strong> {snap.coherence.check!.summary}
           </div>
           <Link to={checksUrl} className="btn">
             Open the script checks

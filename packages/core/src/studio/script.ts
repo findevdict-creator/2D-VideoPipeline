@@ -1,0 +1,101 @@
+/**
+ * The script: the whole narration written as one piece, a section per chapter, and approved
+ * before any scene is planned. Scene lists are then cut from it, so the chapters read as one
+ * video. A video can skip it (settings.script.fullFirst), and one with a single chapter does.
+ */
+import type { Studio } from "./studio.js";
+import { listChapters, type Chapter } from "./store/chapters.js";
+import { latestDocument, readDocument } from "./store/documents.js";
+import type { Project } from "./store/projects.js";
+
+export interface ScriptSection {
+  title: string;
+  text: string;
+}
+
+const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+const sameTitle = (a: string, b: string) => words(a).join(" ") === words(b).join(" ");
+
+/** Whether this video gets a script stage: it is switched on, and there is more than one chapter to hold together. */
+export function scriptFirst(studio: Studio, project: Project): boolean {
+  return project.settings.script.fullFirst && listChapters(studio, project.id).length > 1;
+}
+
+/** The script cut at its chapter headings ("## Title"). Anything before the first heading, such as a title, is left out. */
+export function scriptSections(markdown: string): ScriptSection[] {
+  const sections: ScriptSection[] = [];
+  let current: { title: string; lines: string[] } | undefined;
+  for (const line of markdown.replace(/\r/g, "").split("\n")) {
+    const heading = /^##\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      current = { title: heading[1]!.replace(/^(chapter\s+)?\d+[.:)]\s*/i, "").trim(), lines: [] };
+      sections.push({ title: current.title, text: "" });
+    } else if (current && !/^#\s/.test(line)) current.lines.push(line);
+    if (current) sections[sections.length - 1]!.text = current.lines.join("\n").trim();
+  }
+  return sections;
+}
+
+/** About how long a text takes to say, at the pace narration is planned at. */
+export const spokenSec = (text: string) => Math.round((words(text).length / 150) * 60);
+
+/**
+ * What stops a script from being saved: it must have one section per chapter, in order and
+ * under the chapter's own title, because each scene list is cut from its section.
+ */
+export function scriptProblems(markdown: string, chapters: Chapter[]): string[] {
+  const sections = scriptSections(markdown);
+  const expected = chapters.map((c) => `"## ${c.title}"`).join(", ");
+  if (sections.length !== chapters.length) {
+    return [`The script has ${sections.length} chapter heading(s) and the video has ${chapters.length} chapters. Write one section per chapter, in order, each under its heading: ${expected}.`];
+  }
+  const problems: string[] = [];
+  chapters.forEach((c, i) => {
+    const section = sections[i]!;
+    if (!sameTitle(section.title, c.title)) problems.push(`Section ${i + 1} is headed "${section.title}" but chapter ${c.position} is called "${c.title}". Use the chapter's title as the heading, and keep the chapters in order.`);
+    else if (words(section.text).length < 8) problems.push(`The section for chapter ${c.position}, "${c.title}", has no narration.`);
+  });
+  return problems;
+}
+
+/** The approved script, and one chapter's section of it. Undefined when the video has no approved script. */
+export function approvedScript(studio: Studio, projectId: string): { markdown: string; version: number; sections: ScriptSection[] } | undefined {
+  const doc = latestDocument(studio, projectId, "script", { approvedOnly: true });
+  if (!doc) return undefined;
+  const markdown = readDocument(studio, doc);
+  return { markdown, version: doc.version, sections: scriptSections(markdown) };
+}
+
+export function chapterScript(studio: Studio, chapter: Chapter): string | undefined {
+  const script = approvedScript(studio, chapter.projectId);
+  if (!script) return undefined;
+  const chapters = listChapters(studio, chapter.projectId);
+  // By title first, so a chapter plan that changed after the script was approved still finds its text.
+  const section = script.sections.find((s) => sameTitle(s.title, chapter.title)) ?? (script.sections.length === chapters.length ? script.sections[chapter.position - 1] : undefined);
+  return section?.text || undefined;
+}
+
+/**
+ * How much of a chapter's script its scene list still says, from 0 to 1: the words the two
+ * have in common, each counted as often as it occurs, over the longer of the two. Splitting
+ * a sentence or changing a word barely moves it; rewriting, cutting or adding does.
+ */
+export function scriptKept(script: string, narration: string): number {
+  const a = words(script);
+  const b = words(narration);
+  if (!a.length || !b.length) return 0;
+  const left = new Map<string, number>();
+  for (const w of a) left.set(w, (left.get(w) ?? 0) + 1);
+  let both = 0;
+  for (const w of b) {
+    const n = left.get(w) ?? 0;
+    if (n > 0) {
+      both++;
+      left.set(w, n - 1);
+    }
+  }
+  return both / Math.max(a.length, b.length);
+}
+
+/** Below this, a scene list no longer says what the approved script says. */
+export const SCRIPT_KEPT_MIN = 0.85;

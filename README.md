@@ -31,16 +31,17 @@ On Windows, check that `claude --version` prints a version in the same terminal.
 
 ## How a video is made
 
-A project moves through six stages. Claude does the work of a stage, then the studio stops and waits for you. Nothing moves on until you approve it, and at every stage you can ask for changes instead.
+A project moves through seven stages. Claude does the work of a stage, then the studio stops and waits for you. Nothing moves on until you approve it, and at every stage you can ask for changes instead.
 
 | Stage | What Claude does | What you review |
 |---|---|---|
 | 1. Outline | Splits your description into chapters, each with a length | The outline and the chapter list |
 | 2. Bible | Writes the rules every scene follows: voice, look, colours, motion, and the things that recur | The bible and the colour theme |
 | 3. Shared parts | Builds each recurring thing once, with a preview picture: components, and characters with their poses and expressions | Each part |
-| 4. Scene list | Writes the scenes of each chapter, one chapter after another: narration, what the viewer sees, and the scene's type | Each chapter's scenes. You can edit a scene's narration, idea or type by hand |
-| 5. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
-| 6. Video | Joins the approved clips with the narration, and writes subtitles | The finished video |
+| 4. Script | Writes every word of the narration as one piece, a section per chapter, so each chapter leads into the next and the video keeps one thread | The whole script, read from start to end |
+| 5. Scene list | Cuts each chapter's part of the script into scenes, one chapter after another, and gives each scene what the viewer sees and its type | Each chapter's scenes. You can edit a scene's narration, idea or type by hand |
+| 6. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
+| 7. Video | Joins the approved clips with the narration, and writes subtitles | The finished video |
 
 Shared parts come before any scene on purpose. A camera, a character or a recurring diagram is drawn once, so ten scenes built at the same time all show the same camera. The scene lists name the parts where they belong, and both 2D and 3D scenes are told to draw with them. Which parts a scene uses is read from the imports in its code, not from what the scene says about itself. If a scene's plan names a shared part and its code does not import it, the scene's review says so under **Worth knowing**: the scene may have drawn its own version.
 
@@ -58,15 +59,15 @@ A file can also be taken from anywhere else: **Assets → Add from another video
 
 ### Shorts from the same description
 
-Tick **Also make Shorts from this description** when you create a video, and choose how many (1 to 10) and how long each is (15 to 180 seconds). Claude plans each Short around a different angle of the description, such as one fact, one mistake or one question, so no two tell the same thing. Each becomes a 9:16 video of its own next to the long one, with the same voice and files, and goes through the same six stages. Shorts can also be planned later, from **Plan → Shorts** on the video's page, where the outline is used as well. They start with the video, or wait with it when you chose "Add files first".
+Tick **Also make Shorts from this description** when you create a video, and choose how many (1 to 10) and how long each is (15 to 180 seconds). Claude plans each Short around a different angle of the description, such as one fact, one mistake or one question, so no two tell the same thing. Each becomes a 9:16 video of its own next to the long one, with the same voice and files, and goes through the same stages; a Short usually has one chapter, so it skips the script. Shorts can also be planned later, from **Plan → Shorts** on the video's page, where the outline is used as well. They start with the video, or wait with it when you chose "Add files first".
 
 ### Finding your way in a video
 
 The tabs follow the order of the work: **Plan**, **Assets**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
 
-- **Plan** is shown a part at a time: Outline, Bible, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
+- **Plan** is shown a part at a time: Outline, Bible, Script, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
 - **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. The same button above the chapters does it for the whole video. Scenes still being built, failed or out of date are left for you to look at.
-- **Script checks** holds the two readings of the script. Each shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click: a scene that is already built is built again and comes back for your review, and one that is only planned is changed through its chapter's scene list. A finding whose place cannot be matched to a scene or chapter has no button.
+- **Script checks** holds the three readings of the script. Each shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click: a scene that is already built is built again and comes back for your review, and one that is only planned is changed through its chapter's scene list. A finding whose place cannot be matched to a scene or chapter has no button.
 
 ### Putting a video away, or deleting it
 
@@ -76,7 +77,15 @@ At the top of a video's page, **Archive** puts the video away: it is kept whole 
 
 A video can be any length from 10 seconds to an hour. When you start one, pick a length from the list, or choose "Another length…" and type the minutes and seconds, for example 7 minutes. If you are not sure, press **Let Claude recommend a length**: Claude reads your description, fills in a length and says why in a sentence or two. It only fills the field. You can change it before you press "Start with the outline", and nothing is created until you do.
 
-So that you are not left waiting for all of a long video, stages 4 and 5 overlap:
+### The script comes first
+
+Scene lists are written one chapter at a time, and a video written that way reads as a row of chapters: each one opens as if the video were starting again, nothing is set up early for later, and a term gets explained twice. So the narration is written first, whole. One run writes every chapter's words in a single document, keeps to the running example the outline names under **Thread**, ends each chapter on the question the next one picks up, and explains each term once. You read it on **Plan → Script** and approve it or ask for changes, as with the outline.
+
+Once it is approved, the wording is settled. Each scene list is that chapter's section cut into scenes, with a picture for each; a list that strays from the script is refused, unless you asked for the change in a note on that chapter.
+
+A quick video does not need the step. Switch **Write the full script first** off under Settings (`script.fullFirst`), for one video, a project or the whole studio, and each chapter's narration is written with its scene list as before. A video with a single chapter skips the step by itself, and "Skip the script for this video" on the Script part leaves it once it has been reached (`npm run studio -- skip-script <project>`). Videos that were already past this point when the step was added carry on as they were.
+
+So that you are not left waiting for all of a long video, stages 5 and 6 overlap:
 
 - **Scene lists are written one chapter after another**, so each chapter can read what the earlier ones already said.
 - **You approve a chapter's scene list by itself.** Its narration is recorded and its scenes are built straight away, while later chapters are still being written. You can be approving the scenes of chapter 1 while chapter 3 is still on its way. "Approve every scene list and build" does the rest in one go.
@@ -433,6 +442,14 @@ npm run studio -- youtube <project>
 npm run studio -- youtube <project> --notes "Aim it at high-school students"
 ```
 
+### Chapters that read as one video
+
+As soon as every chapter has its scene list, the studio has Claude read the whole narration in one go for how the chapters hang together, without being asked. "Do the chapters read as one video?" on the **Script checks** tab shows what it found: every join between two chapters and whether it holds, what the video keeps coming back to, and the places to change. A finding is one of five kinds: a join that breaks, a term used before it is explained or called by two names, a point explained twice, a thread or question that is dropped, and, when there is an approved script, wording that has strayed from it. "Send to…" hands a finding to the scene or chapter it names; when that chapter's scene list is written again, the narration is read again. The check changes nothing and holds nothing back. Switch it off with **Check how the chapters hang together** under Settings (`checks.coherence`), and run it by hand whenever you like:
+
+```bash
+npm run studio -- coherence <project>
+```
+
 ### Clicks and watch time
 
 The studio plans and writes every video to `packages/lib/guides/retention.md`, its guide for a video people click and keep watching. The outline starts with a **Promise** section (the viewer, the question, a working title, a thumbnail idea and the opening line), the chapters are ordered as a chain of questions, the first sentence delivers on the title, and the video ends on its answer with no recap. The title and the thumbnail are made from the same promise and each is shown the other, so neither repeats the other's words.
@@ -472,6 +489,7 @@ Each piece of work is one Claude Code session, started in the background with `c
 | `project_get`, `document_read`, `scene_list`, `scene_get`, `asset_list`, `asset_view`, `reference_keyframes`, `shared_list`, `shared_get` | Every run. They only read |
 | `document_save`, `chapters_propose` | The outline run |
 | `document_save`, `theme_set`, `shared_plan` | The bible run |
+| `document_save` | The script run, for the script |
 | `shared_save` | The shared parts run |
 | `scenes_propose` | A scene list run, for its own chapter |
 | `scene_save_spec`, `scene_check`, `scene_stills`, `scene_submit`, `shared_request` | A scene run, for its own scene |
@@ -556,6 +574,8 @@ npm run studio -- export <project> --format shorts    # landscape, shorts or squ
 npm run studio -- exports <project>
 npm run studio -- thumbnail <project>                 # Claude designs a thumbnail; --notes to ask for changes
 npm run studio -- youtube <project>                   # title, description and tags for the upload
+npm run studio -- skip-script <project>               # leave the script stage without a script
+npm run studio -- coherence <project>                 # read the whole narration for how the chapters hang together
 npm run studio -- retention <project>                 # read the script for what would make a viewer leave
 npm run studio -- answer <project>                    # read the script for whether its answer is good (--yes to build anyway)
 npm run studio -- voice <project> bm_george           # the narrator; add slow, normal or fast

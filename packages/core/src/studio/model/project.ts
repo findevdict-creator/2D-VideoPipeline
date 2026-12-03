@@ -92,7 +92,7 @@ export const MAX_DURATION_SEC = 3600;
 /** The shortest video a project can be for. */
 export const MIN_DURATION_SEC = 10;
 
-export const PROJECT_STAGES = ["outline", "bible", "foundation", "chapters", "scenes", "assembly", "done"] as const;
+export const PROJECT_STAGES = ["outline", "bible", "foundation", "script", "chapters", "scenes", "assembly", "done"] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
 /** The engines a 3D scene can be drawn with. */
@@ -233,9 +233,22 @@ export const ProjectSettingsSchema = z.object({
     .prefault({}),
   /** What a new set of Shorts starts from. */
   shorts: z.object({ count: z.number().int().min(1).max(10).default(3), lengthSec: z.number().int().min(15).max(180).default(45) }).prefault({}),
+  /** How the narration is written. */
+  script: z
+    .object({
+      /**
+       * Write the whole narration as one piece and have it approved before any scene is planned,
+       * so the chapters read as one video. Off: each chapter's narration is written with its scene
+       * list, which is quicker. A video of a single chapter skips the step either way.
+       */
+      fullFirst: z.boolean().default(true),
+    })
+    .prefault({}),
   /** The rules the script checks apply. */
   checks: z
     .object({
+      /** Read the whole narration for how the chapters hang together, as soon as every scene list is written. */
+      coherence: z.boolean().default(true),
       /** Hold back building scenes while the answer check has found something serious that nobody has accepted. */
       answerGate: z.boolean().default(true),
       /** Report stalling phrases: greetings, "in this video", recaps, calls to subscribe. */

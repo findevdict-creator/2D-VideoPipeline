@@ -12,6 +12,7 @@ import { PACES, setVoice, VOICES } from "@studio/core/studio/voices";
 import { cloneId, listClones } from "@studio/core/studio/clones";
 import { uploadSheet, writeYouTubeDetails } from "@studio/core/studio/youtube";
 import { retentionReport, writeRetentionCheck } from "@studio/core/studio/retention";
+import { coherenceReport, writeCoherenceCheck } from "@studio/core/studio/coherence";
 import { answerReport, confirmAnswerCheck, writeAnswerCheck } from "@studio/core/studio/answer";
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { chooseColours, type ColourChoice, deleteScene, findScene, getScene, listReviews, listScenes, listVersions, moveScene, rollbackScene, sceneLabel, setTheme } from "@studio/core/studio/store/scenes";
@@ -43,6 +44,7 @@ Usage:
   npm run studio -- status <project>                 where the project stands and what it is waiting on
   npm run studio -- start <project>                  run the current stage's work (--notes to ask for changes)
   npm run studio -- approve <project>                approve the current stage and start the next one
+  npm run studio -- skip-script <project>            leave the script stage without a script: each chapter's narration is written with its scene list
   npm run studio -- approve-chapter <project> <number>   approve one chapter's scene list and build its scenes
   npm run studio -- approve-scene <project> <scene|all>
   npm run studio -- revise <project> <scene> --notes "<what to change>"
@@ -75,6 +77,7 @@ Usage:
   npm run studio -- languages <project> [hi es ...]  add narration in other languages to the latest export: an audio file and subtitles each, nothing is rendered
   npm run studio -- youtube <project>                have Claude write the title, description and tags for uploading (--notes)
   npm run studio -- retention <project>              have Claude read the script for what would make a viewer leave (--notes for numbers from YouTube's analytics)
+  npm run studio -- coherence <project>              have Claude read the whole narration for how the chapters hang together: joins, terms, repeats, dropped threads
   npm run studio -- answer <project>                 have Claude read the script for whether its answer is good: payoff, reveal, clarity, claims (--yes to build anyway)
   npm run studio -- images <project> [on|off]        allow or forbid AI-generated images for one video (off unless you switch it on)
   npm run studio -- image <project> "<prompt>"       generate an image into the project's assets (--label; --again <asset id> to make that one again)
@@ -231,6 +234,15 @@ async function run(
   if (command === "status") {
     const project = getProject(studio, required(rest[0], "project"));
     const o = new Orchestrator(studio);
+    printStatus(studio, o, project.id);
+    o.stop();
+    return;
+  }
+  if (command === "skip-script") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const o = new Orchestrator(studio);
+    console.log(`Skipped the script. The project is now at: ${o.skipScript(project.id).stage}`);
+    await follow(studio, o, project.id);
     printStatus(studio, o, project.id);
     o.stop();
     return;
@@ -579,6 +591,14 @@ async function run(
     const check = await writeAnswerCheck(studio, project.id);
     console.log(`\n${answerReport(check)}`);
     if (check.confirm.length) console.log(`Change the script, or run "npm run studio -- answer ${project.slug} --yes" to build anyway.`);
+    return;
+  }
+  if (command === "coherence") {
+    const project = getProject(studio, required(rest[0], "project"));
+    console.log("Asking Claude to read the whole narration for how the chapters hang together...");
+    const check = await writeCoherenceCheck(studio, project.id);
+    console.log(`\n${coherenceReport(check)}`);
+    console.log("Saved with the project. To act on a finding, send it as a review note on the chapter or the scene it names.");
     return;
   }
   if (command === "retention") {

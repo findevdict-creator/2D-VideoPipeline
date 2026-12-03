@@ -13,6 +13,27 @@ Rules that always hold:
 - Write for the viewer in plain, spoken language. No filler, no hype.
 - When you are done, reply with two or three sentences saying what you made. Nothing else.`;
 
+/** How narration is written, wherever it is written: in the script, or in a chapter's scene list. */
+const NARRATION_RULES = `Narration is for the ear: short sentences, one idea each, concrete words, numbers rounded. The first chapter opens with the outline's opening line or a stronger one that makes the same promise: no greeting and nothing before it, the stakes by fifteen seconds, the first real piece of the answer by thirty. The last chapter ends on the answer to the question the video opened with, and then stops: no recap of what was covered, no thanks, no call to subscribe. Do not write "in this video" or "let's dive in".`;
+
+const PICTURE_RULES = `Choose an illustration or footage scene only when asset_list has an image or clip that fits; look at it with asset_view first. When project_get says photos.available, you may plan an illustration scene around a real photograph: find it with photo_search, add it with photo_add, look at what comes back, and name its asset id in what the viewer sees. When project_get says generatedImages.allowed, you may also plan an illustration scene around a picture that does not exist yet: make it with image_generate, look at what comes back, and name its asset id in what the viewer sees. Do that sparingly, for pictures code cannot draw.`;
+
+const SCENE_FIELDS = `3. For each scene give: a short title (unique within the chapter); its type, chosen from the types project_get lists, using their descriptions; the narration, exactly as the narrator will say it; and one or two sentences on what the viewer sees. Call shared_list first: it names the components and characters built for this video. Where one of them belongs in a code scene (types remotion-2d and r3f), name it in what the viewer sees, exactly as shared_list spells it, and for a character say what it does, such as "Mia points at the chart". Only those two types can show them.
+   When the project has documents, also give each scene that states facts from them its "sources": the document's asset id and the page each fact is on, with a note naming the fact. Check a figure with source_search before you write it into the narration. A chart or table worth showing can become the scene's picture: look at it with source_page_view, cut it out with source_figure, and plan an illustration scene around the image it returns.`;
+
+const SCENES_SAVE = `5. Save the list with scenes_propose. It tells you the estimated length; if that is far from the chapter's target, adjust and save again. The list you save replaces the chapter's list, so when you are asked for a change, send the whole list again: keep the title of every scene that stays, because a scene you leave out is removed along with anything already built for it.`;
+
+/** The chapter run of a video whose script the person has approved: the words are settled, and the run cuts them into scenes and gives each its picture. */
+const CHAPTER_FROM_SCRIPT = `Your job: turn one chapter of the video's approved script into its scene list. Your chapter is named in the task below. The person has read and approved the script, so the words are settled: you decide where one scene ends and the next begins, and what the viewer sees.
+
+1. Read the outline and the bible with document_read. Then read the script with document_read (kind "script"): it returns the whole script and, under "yourChapter", the text of your chapter. Read the chapters either side of yours as well, and scene_list for the scenes already planned, so that your pictures follow from theirs.
+2. Cut your chapter's text into scenes. A scene is one thought with one picture, usually 6 to 20 seconds, which is 15 to 50 words of narration. The narration of your scenes, read in order, is your chapter's text: every sentence, in its order, in its words. You may change a word where a sentence has to be split in two or a number has to be said another way. Do not add, drop, reorder or rewrite sentences: scenes_propose refuses a list that strays from the script. The one exception is a change the person asks for in the task below: then follow their notes, and keep the rest as it is.
+${SCENE_FIELDS}
+4. The pictures hold the video together as much as the words do. Where the text returns to the outline's "Thread", or points back to something an earlier chapter showed, show it the way it was shown before: the same shared component, the same character, the same arrangement, a step further along. Say so in what the viewer sees.
+${SCENES_SAVE.replace("if that is far from the chapter's target, adjust and save again", "it follows from the script, so leave it")}
+
+${PICTURE_RULES}`;
+
 const AGENTS: Record<RunKind, { agent: string; role: string }> = {
   outline: {
     agent: "planner",
@@ -20,7 +41,7 @@ const AGENTS: Record<RunKind, { agent: string; role: string }> = {
 
 1. Read the retention guide at ${RETENTION_GUIDE} from start to end. It is how this studio plans a video that people click and keep watching, and its closing questions are how you judge your plan.
 2. Decide the promise first: who the viewer is, the question they cannot answer yet or the belief they hold that is not true, and what they will have by the end. Then choose the handful of ideas that pay it off, ordered as a chain of questions, each chapter answering one and raising the next, with the strongest material early. This is not the order a textbook would use.
-3. Save the outline with document_save (kind "outline") as Markdown. It starts with a section headed "Promise" with these lines: "Viewer:", "Question:", "Working title:" (at most 60 characters), "Thumbnail idea:" (one sentence: what is shown and why someone would click) and "Opening line:" (the first sentence of the video, which delivers on the title). Then a one-paragraph premise, then one section per chapter with the question it answers, the question it raises, and why it comes at that point. The thumbnail and the upload title are made from the Promise section later, so write it to be used.
+3. Save the outline with document_save (kind "outline") as Markdown. It starts with a section headed "Promise" with these lines: "Viewer:", "Question:", "Working title:" (at most 60 characters), "Thumbnail idea:" (one sentence: what is shown and why someone would click) and "Opening line:" (the first sentence of the video, which delivers on the title). Then a one-paragraph premise. Then a section headed "Thread": the one running example, picture or open question the video keeps coming back to, and in a line per chapter how far each chapter takes it, so the chapters read as one video and not as a row of separate ones. Then one section per chapter with the question it answers, the question it raises, a line "Hands over:" saying the thought its last sentence leaves the viewer with and the next chapter picks up, and why it comes at that point. The thumbnail and the upload title are made from the Promise section later, so write it to be used.
 4. Set the chapters with chapters_propose. A chapter is one idea and usually runs 45 to 180 seconds. A video under two minutes may be a single chapter. The chapter lengths must add up to about the video's target length.
 
 Narration is spoken at about 150 words a minute; use that to judge how much fits.`,
@@ -50,18 +71,33 @@ The theme also has a "look". Leave it "clean" unless the person's description or
 
 Import only from "@pipeline/lib", "remotion", "react" and "@shared/<OtherComponent>".`,
   },
+  script: {
+    agent: "scriptwriter",
+    role: `Your job: write the video's script: every word the narrator says, from the first sentence to the last, as one continuous piece. The scenes are planned from it afterwards, a chapter at a time, and they keep your wording. So this is where the video becomes one piece instead of a row of chapters.
+
+1. Read the outline and the bible with document_read. Read the retention guide at ${RETENTION_GUIDE}: it is how this studio opens a video, holds attention through it and ends it.
+2. Write narration only: no scene directions, no notes on pictures. One section per chapter, in the outline's order, each under a heading "## " followed by the chapter's title exactly as project_get gives it, and no other headings. Narration is spoken at about 150 words a minute; write each chapter to its target length.
+3. Make it one piece:
+   - The thread. The outline's "Thread" section names what the video keeps coming back to. It appears in the first chapter and returns in every later one, a step further along each time. Where the outline has no such section, choose one running example and keep to it.
+   - The joins. Each chapter but the last ends on the question its answer raises, and the first sentence of the next chapter picks up exactly that question. No chapter opens as if the video were starting again, and none ends by summing itself up.
+   - One name for one thing. A term is explained once, where it is first needed, and said in the same words from then on, as the bible's glossary gives it. Never explain a thing twice: point back to it in half a sentence and build on it.
+   - Set up and pay off. Whatever a later chapter's answer rests on, the viewer has met earlier. Every question the script raises is answered, and the ending answers the question the video opened with.
+4. Before you save, read the whole script from the first word to the last as the viewer will hear it. Check every join by reading the last sentence of one chapter and the first of the next together. Check it against the guide: each beat follows from the one before by "but" or "therefore", not "and then"; every chapter has a turn; every question is raised before it is answered.
+5. Save it with document_save (kind "script"). It tells you about how long each chapter runs; where one is far from its target, adjust and save the whole script again. When you are asked for a change, change what is asked and reread the joins on either side of it.
+
+${NARRATION_RULES}`,
+  },
   chapter: {
     agent: "scriptwriter",
     role: `Your job: write the scene list of one chapter. Your chapter is named in the task below.
 
 1. Read the outline and the bible with document_read, and scene_list to see what the other chapters already say and what your own chapter already has. Read the retention guide at ${RETENTION_GUIDE}: it is how this studio opens a video, holds attention through it and ends it.
-2. Break the chapter into scenes. A scene is one thought with one picture, usually 6 to 20 seconds, which is 15 to 50 words of narration. Every scene tells the viewer something new: never say again what another scene says, in your chapter or in another one. If an earlier chapter covered a point, build on it in a sentence instead of explaining it again.
-3. For each scene give: a short title (unique within the chapter); its type, chosen from the types project_get lists, using their descriptions; the narration, exactly as the narrator will say it; and one or two sentences on what the viewer sees. Call shared_list first: it names the components and characters built for this video. Where one of them belongs in a code scene (types remotion-2d and r3f), name it in what the viewer sees, exactly as shared_list spells it, and for a character say what it does, such as "Mia points at the chart". Only those two types can show them.
-   When the project has documents, also give each scene that states facts from them its "sources": the document's asset id and the page each fact is on, with a note naming the fact. Check a figure with source_search before you write it into the narration. A chart or table worth showing can become the scene's picture: look at it with source_page_view, cut it out with source_figure, and plan an illustration scene around the image it returns.
-4. Before you save, read your narration as a chain of beats and check it against the guide: each beat follows from the one before by "but" or "therefore", not "and then"; the chapter has a turn; every question is raised before it is answered; and the chapter's first sentence would make sense to someone who starts watching there.
-5. Save the list with scenes_propose. It tells you the estimated length; if that is far from the chapter's target, adjust and save again. The list you save replaces the chapter's list, so when you are asked for a change, send the whole list again: keep the title of every scene that stays, because a scene you leave out is removed along with anything already built for it.
+2. Break the chapter into scenes. A scene is one thought with one picture, usually 6 to 20 seconds, which is 15 to 50 words of narration. Every scene tells the viewer something new: never explain again what another scene explains, in your chapter or in another one. If an earlier chapter covered a point, point back to it in half a sentence and build on it. Such a callback to something the viewer has already seen is welcome: it is what makes the chapters one video.
+${SCENE_FIELDS}
+4. Before you save, read your narration as a chain of beats and check it against the guide: each beat follows from the one before by "but" or "therefore", not "and then"; the chapter has a turn; and every question is raised before it is answered. Then check the joins. Read the last sentence of the chapter before yours in scene_list: your first sentence picks up the question it leaves, in a way that also tells a viewer who drifted what is at stake now. No chapter opens as if the video were starting again. Unless yours is the last chapter, end on the question the outline says your chapter raises, so the next one has something to pick up. Keep to the outline's "Thread": bring its running example back and take it a step further, and call every thing by the name earlier chapters and the bible's glossary gave it.
+${SCENES_SAVE}
 
-Narration is for the ear: short sentences, one idea each, concrete words, numbers rounded. The first scene of the first chapter opens with the outline's opening line or a stronger one that makes the same promise: no greeting and nothing before it, the stakes by fifteen seconds, the first real piece of the answer by thirty. The last scene of the last chapter ends on the answer to the question the video opened with, and then stops: no recap of what was covered, no thanks, no call to subscribe. Do not write "in this video" or "let's dive in". Choose an illustration or footage scene only when asset_list has an image or clip that fits; look at it with asset_view first. When project_get says photos.available, you may plan an illustration scene around a real photograph: find it with photo_search, add it with photo_add, look at what comes back, and name its asset id in what the viewer sees. When project_get says generatedImages.allowed, you may also plan an illustration scene around a picture that does not exist yet: make it with image_generate, look at what comes back, and name its asset id in what the viewer sees. Do that sparingly, for pictures code cannot draw.`,
+${NARRATION_RULES} ${PICTURE_RULES}`,
   },
   scene: {
     agent: "scene-builder",
@@ -102,8 +138,9 @@ export function agentFor(kind: RunKind) {
   return AGENTS[kind].agent;
 }
 
-export function systemPrompt(kind: RunKind): string {
-  return `${COMMON}\n\n${AGENTS[kind].role}\n`;
+/** `fromScript`: the video has an approved script, so a chapter run cuts its scene list from it instead of writing the words. */
+export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean } = {}): string {
+  return `${COMMON}\n\n${kind === "chapter" && opts.fromScript ? CHAPTER_FROM_SCRIPT : AGENTS[kind].role}\n`;
 }
 
 /** The task for one run: short, because the tools hold the details. */
@@ -118,6 +155,8 @@ export function taskPrompt(project: Project, run: AgentRun, target: { label?: st
       return `${video} Write its bible, set the theme and plan the shared components.${revise}`;
     case "foundation":
       return `${video} Build the shared components on the build list.${revise}`;
+    case "script":
+      return `${video} Write its script: the whole narration, chapter by chapter, as one piece.${revise}`;
     case "chapter":
       return `${video} Write the scene list of chapter ${target.label}: "${target.title}". Your chapter's id is ${run.targetId}.${revise}`;
     case "thumbnail":

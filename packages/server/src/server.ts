@@ -26,6 +26,7 @@ import { prepareDocument, setDocumentUse } from "@studio/core/studio/documents";
 import { addLink } from "@studio/core/studio/links";
 import { saveYouTubeDetails, writeYouTubeDetails } from "@studio/core/studio/youtube";
 import { writeRetentionCheck } from "@studio/core/studio/retention";
+import { writeCoherenceCheck } from "@studio/core/studio/coherence";
 import { confirmAnswerCheck, writeAnswerCheck } from "@studio/core/studio/answer";
 import { getRun, readRunLog } from "@studio/core/studio/store/runs";
 import { chooseColours, deleteScene, getScene, moveScene, rollbackScene, setTheme, updatePlan } from "@studio/core/studio/store/scenes";
@@ -273,6 +274,13 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       throw new Refused((err as Error).message);
     }
   });
+  route("POST", "/api/projects/:project/coherence", async ({ params }) => {
+    try {
+      return await writeCoherenceCheck(studio, getProject(studio, params.project!).id);
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
   route("POST", "/api/projects/:project/answer", async ({ params }) => {
     try {
       return await writeAnswerCheck(studio, getProject(studio, params.project!).id);
@@ -345,6 +353,13 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     return { started: runs.length };
   });
   route("POST", "/api/projects/:project/stage/approve", ({ params, body }) => ({ stage: o.approveStage(getProject(studio, params.project!).id, notes(body)).stage }));
+  route("POST", "/api/projects/:project/script/skip", ({ params }) => {
+    try {
+      return { stage: o.skipScript(getProject(studio, params.project!).id).stage };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
   route("POST", "/api/projects/:project/assemble", ({ params, body }) => {
     const project = getProject(studio, params.project!);
     background(o.assemble(project.id, { quality: body?.quality === "final" ? "final" : "preview" }).catch((err) => {

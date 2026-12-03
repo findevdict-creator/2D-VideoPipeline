@@ -6,10 +6,14 @@ import { Studio } from "../../packages/core/src/studio/studio.js";
 
 export const REPO = path.resolve(import.meta.dirname, "..", "..");
 
-/** A studio in a fresh temporary workspace, with the mock runner and the mock voice. */
+/**
+ * A studio in a fresh temporary workspace, with the mock runner and the mock voice. Videos
+ * skip the script stage, as a quick video does, unless a test asks for it with
+ * `settings: { script: { fullFirst: true } }`: most tests are about something else.
+ */
 export async function tempStudio(overrides: ConfigOverrides = {}): Promise<Studio> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "studio-test-"));
-  const config = loadConfig({ rootDir: REPO, runner: "mock", ...overrides });
+  const config = loadConfig({ rootDir: REPO, runner: "mock", ...overrides, settings: { script: { fullFirst: false }, ...(overrides.settings ?? {}) } });
   // Only a test that asks for a browser renders with one, so the rest stay fast when REMOTION_BROWSER_EXECUTABLE is set.
   if (!overrides.render?.browserExecutable) config.render.browserExecutable = "";
   return new Studio(config, dir);
