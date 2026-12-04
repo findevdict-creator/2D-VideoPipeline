@@ -100,6 +100,8 @@ export interface TranslateContext {
   style: string;
   audience: string;
   tone: string;
+  /** The video the lines belong to, whose settings choose the model and effort. */
+  projectId?: string;
   signal?: AbortSignal;
 }
 
@@ -164,11 +166,11 @@ export function parseLines(answer: string): Map<string, string> {
 /** Lines per question: few enough that an answer is quick and one bad answer costs little. */
 const BATCH = 25;
 
-async function inBatches<T extends { id: string }>(studio: Studio, lines: T[], prompt: string, failed: string, signal?: AbortSignal): Promise<Map<string, string>> {
+async function inBatches<T extends { id: string }>(studio: Studio, lines: T[], prompt: string, failed: string, signal?: AbortSignal, projectId?: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (let i = 0; i < lines.length; i += BATCH) {
     const batch = lines.slice(i, i + BATCH);
-    const answer = parseLines(await askClaude(studio, `${prompt}${JSON.stringify({ lines: batch }, null, 1)}\n---\n`, signal, failed, 300_000));
+    const answer = parseLines(await askClaude(studio, `${prompt}${JSON.stringify({ lines: batch }, null, 1)}\n---\n`, signal, failed, 300_000, { stage: "helpers", projectId }));
     for (const line of batch) {
       const text = answer.get(line.id);
       if (text) out.set(line.id, text);
@@ -181,8 +183,8 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 export function claudeTranslator(studio: Studio): Translator {
   return {
-    translate: (lines, c) => inBatches(studio, lines.map((l) => ({ ...l, seconds: round(l.seconds) })), TRANSLATE(c), `Claude could not translate into ${c.language.name}`, c.signal),
-    shorten: (lines, c) => inBatches(studio, lines.map((l) => ({ ...l, share: round(l.share) })), SHORTEN(c), `Claude could not shorten the ${c.language.name} lines`, c.signal),
+    translate: (lines, c) => inBatches(studio, lines.map((l) => ({ ...l, seconds: round(l.seconds) })), TRANSLATE(c), `Claude could not translate into ${c.language.name}`, c.signal, c.projectId),
+    shorten: (lines, c) => inBatches(studio, lines.map((l) => ({ ...l, share: round(l.share) })), SHORTEN(c), `Claude could not shorten the ${c.language.name} lines`, c.signal, c.projectId),
   };
 }
 

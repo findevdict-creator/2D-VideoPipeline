@@ -60,6 +60,17 @@ export function SettingsForm({ level, id, open, onChanged }: { level: SettingsLe
               <strong>{section}</strong>
               {own > 0 && <Chip tone="busy">{own} set here</Chip>}
             </summary>
+            {section === "Claude" && (
+              <p className="notice small">
+                {view.modelOverride ? (
+                  <>
+                    The studio was started with <code>--model {view.modelOverride}</code>, so every stage runs on that model until it is started without it. The efforts below still apply.
+                  </>
+                ) : (
+                  "Each stage of the work runs on its own model and at its own effort. A model is a Claude Code name such as opus or sonnet, or a model's full name. A change applies to runs that start after it, and starting the studio with --model puts every stage on that one model."
+                )}
+              </p>
+            )}
             {section === "3D scenes" && <BlenderStatus view={view} chosen={blenderChosen} onChecked={load} />}
             {rows.map((s) => {
               // Blender's own settings only matter once Blender is the engine.

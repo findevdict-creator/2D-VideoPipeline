@@ -4,7 +4,7 @@
  * are stored and added up is in store/settingsLayers.ts.
  */
 import { SCENE_TYPES, THREE_SCENE_TYPES, is3d, type SceneType } from "./model/scene.js";
-import { FONTS, LOOKS, PALETTE_KEYS, ProjectSettingsSchema, THREE_ENGINES, type ProjectSettings, type ThreeEngine } from "./model/project.js";
+import { CLAUDE_STAGES, EFFORTS, FONTS, LOOKS, PALETTE_KEYS, ProjectSettingsSchema, THREE_ENGINES, type ClaudeStage, type Effort, type ProjectSettings, type ThreeEngine } from "./model/project.js";
 import { blenderStatus } from "./renderers/blender.js";
 import { availableSceneTypes } from "./renderers/registry.js";
 import { getGroup } from "./store/groups.js";
@@ -60,8 +60,36 @@ const bool = (key: string, section: string, label: string, help: string, lowest:
 const text = (key: string, section: string, label: string, help: string, lowest: Level, suggestions?: string[]): SettingDef => ({ key, section, label, help, kind: "text", suggestions, lowest });
 const choice = (key: string, section: string, label: string, help: string, lowest: Level, choices: [string, string][]): SettingDef => ({ key, section, label, help, kind: "choice", choices: choices.map(([value, l]) => ({ value, label: l })), lowest });
 
+/** The stages as a person meets them, and what each one does. */
+export const STAGE_LABELS: Record<ClaudeStage, { label: string; does: string }> = {
+  outline: { label: "Outline", does: "Plans the video: its promise, its thread and its chapters. Short, and everything after follows from it." },
+  bible: { label: "Bible", does: "Chooses the look and writes the rulebook every scene follows." },
+  foundation: { label: "Shared parts", does: "Builds the components and characters that scenes share." },
+  script: { label: "Script", does: "Writes the whole narration as one piece." },
+  chapter: { label: "Scene planning", does: "Turns each chapter into its scene list." },
+  scene: { label: "Scene building", does: "Writes and checks the code of each scene. This is where most of a video's usage goes, so it is the one to lower first." },
+  thumbnail: { label: "Thumbnail", does: "Designs the thumbnail." },
+  checks: { label: "Script checks", does: "The reading checks: how the chapters hang together, whether the video answers its question, and the retention check." },
+  helpers: { label: "Short jobs", does: "The length recommendation, Shorts ideas, upload details and translations." },
+};
+const EFFORT_LABELS: Record<Effort, string> = { default: "The model's own", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+/** Model names Claude Code takes as they are. Any full model name may be typed too. */
+const MODEL_ALIASES = ["opus", "sonnet", "haiku", "fable"];
+const claudeSettings = (): SettingDef[] =>
+  CLAUDE_STAGES.flatMap((stage): SettingDef[] => {
+    const { label, does } = STAGE_LABELS[stage];
+    // One scene can be built with more thought than the rest. Every other stage belongs to a whole video.
+    const lowest: Level = stage === "scene" ? "scene" : "video";
+    return [
+      text(`claude.${stage}.model`, "Claude", `${label}: model`, does, lowest, MODEL_ALIASES),
+      choice(`claude.${stage}.effort`, "Claude", `${label}: effort`, "How much thinking goes into this stage. Higher is slower and uses more of your plan's limit.", lowest, EFFORTS.map((e) => [e, EFFORT_LABELS[e]])),
+    ];
+  });
+
 /** Everything that can be set, in the order the settings pages show it. */
 export const SETTINGS: SettingDef[] = [
+  ...claudeSettings(),
+
   choice("three.engine", "3D scenes", "3D engine", "What draws a scene that has 3D in it. three.js is fast and runs anywhere. Blender gives real light, shadow and materials: Eevee is quick and needs a graphics card, Cycles is the most realistic and the slowest. A scene already built for one family is built again when you switch to the other.", "scene", THREE_ENGINES.map((e) => [e, ENGINE_LABELS[e]])),
   num("three.blender.cyclesSamples", "3D scenes", "Cycles samples, final video", "More samples give a cleaner picture and take longer. With denoising on, 128 is plenty for most scenes.", "scene", 1, 4096),
   num("three.blender.cyclesPreviewSamples", "3D scenes", "Cycles samples, previews", "For previews and the still frames Claude checks. Low on purpose, so a preview is quick.", "scene", 1, 1024),
@@ -189,6 +217,8 @@ export interface SettingsView {
   /** The levels above this one, nearest first, for showing where values come from. */
   parents: { level: Level; id: string; name: string }[];
   blender: BlenderView;
+  /** The model the studio was started with (--model or PIPELINE_MODEL), which replaces every stage's model while it runs. */
+  modelOverride: string | null;
 }
 
 export interface BlenderView {
@@ -221,7 +251,7 @@ export function describeSettings(studio: Studio, scope: SettingsScope): Settings
   if (r.scope.level === "scene" && r.target.projectId) parents.push({ level: "video", id: r.target.projectId, name: getProject(studio, r.target.projectId).title });
   if ((r.scope.level === "scene" || r.scope.level === "video") && r.target.groupId) parents.push({ level: "project", id: r.target.groupId, name: getGroup(studio, r.target.groupId).name });
   if (r.scope.level !== "studio") parents.push({ level: "studio", id: "", name: "Studio" });
-  return { level: r.scope.level, id: r.scope.id, name: r.name, settings, parents, blender: blenderView(studio) };
+  return { level: r.scope.level, id: r.scope.id, name: r.name, settings, parents, blender: blenderView(studio), modelOverride: studio.config.modelOverride ?? null };
 }
 
 // ---------- 3D engine and scene types ----------

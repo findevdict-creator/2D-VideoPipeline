@@ -9,6 +9,7 @@ import type { Studio } from "../studio.js";
 import type { Project } from "../store/projects.js";
 import { projectPaths } from "../store/projects.js";
 import type { AgentRun, RunLogLine } from "../store/runs.js";
+import { claudeArgs } from "./claudeOptions.js";
 import { parseUsageLimit, UsageLimitError } from "./limits.js";
 
 export interface StudioRunRequest {
@@ -23,6 +24,8 @@ export interface StudioRunRequest {
   /** Continue this Claude session instead of starting a new one. */
   resumeSessionId?: string;
   model?: string;
+  /** Claude Code's effort level for the run. Left out, the model's own applies. */
+  effort?: string;
   onLog: (kind: RunLogLine["kind"], text: string) => void;
   /** Called as soon as the session id is known, so a revision can resume even a run that later failed. */
   onSession: (sessionId: string) => void;
@@ -114,7 +117,7 @@ export class ClaudeCliStudioRunner implements StudioRunner {
       "--append-system-prompt-file", systemFile,
     ];
     if (req.resumeSessionId) args.push("--resume", req.resumeSessionId);
-    if (req.model) args.push("--model", req.model);
+    args.push(...claudeArgs(req));
 
     try {
       return await this.spawnClaude(req, args);

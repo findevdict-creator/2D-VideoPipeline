@@ -1,3 +1,5 @@
+import type { ClaudeStage } from "./model/project.js";
+import { claudeArgs, claudeFor } from "./runs/claudeOptions.js";
 import { spawn } from "node:child_process";
 import { quoteForCmd } from "../runners/claudeCli.js";
 import { stopProcess } from "./runs/runner.js";
@@ -81,10 +83,17 @@ export async function recommendLength(studio: Studio, description: string, signa
 }
 
 /** One question to Claude Code, answered in text. `failed` starts the error when no answer comes, such as "Claude could not recommend a length". */
-export function askClaude(studio: Studio, prompt: string, signal?: AbortSignal, failed = "Claude could not recommend a length", timeoutMs = 90_000): Promise<string> {
+export function askClaude(
+  studio: Studio,
+  prompt: string,
+  signal?: AbortSignal,
+  failed = "Claude could not recommend a length",
+  timeoutMs = 90_000,
+  /** Which stage's model and effort to use, and for which video. Without a video, the studio's settings apply. */
+  as: { stage: ClaudeStage; projectId?: string } = { stage: "helpers" },
+): Promise<string> {
   const bin = studio.config.claudeBin;
-  const args = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config"];
-  if (studio.config.model) args.push("--model", studio.config.model);
+  const args = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", ...claudeArgs(claudeFor(studio, as.stage, { projectId: as.projectId }))];
   return new Promise((resolve, reject) => {
     const windows = process.platform === "win32";
     const child = windows

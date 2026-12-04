@@ -135,7 +135,45 @@ export type BlenderSettings = z.infer<typeof BlenderSettingsSchema>;
  * sets it: the scene, the video, its project, the studio, pipeline.config.json, and last
  * the defaults here. See studio/settings.ts.
  */
+/**
+ * The parts of making a video that Claude does, each of which can run on its own model and at
+ * its own effort. The first seven are the kinds of run; "checks" is the reading checks
+ * (coherence, answer, retention) and "helpers" the short jobs (a length recommendation, Shorts
+ * ideas, upload details, translations).
+ */
+export const CLAUDE_STAGES = ["outline", "bible", "foundation", "script", "chapter", "scene", "thumbnail", "checks", "helpers"] as const;
+export type ClaudeStage = (typeof CLAUDE_STAGES)[number];
+/** Claude Code's effort levels, as its --effort flag takes them. "default" passes none, which leaves it to the model. */
+export const EFFORTS = ["default", "low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+/**
+ * What each stage runs on when nobody chose. The outline, the bible and the script are short
+ * and decide everything after them, so they get the most thought. Building scenes is where
+ * most of a video's usage goes, so it runs at medium.
+ */
+export const CLAUDE_DEFAULTS: Record<ClaudeStage, { model: string; effort: Effort }> = {
+  outline: { model: "opus", effort: "high" },
+  bible: { model: "opus", effort: "high" },
+  foundation: { model: "opus", effort: "medium" },
+  script: { model: "opus", effort: "high" },
+  chapter: { model: "opus", effort: "medium" },
+  scene: { model: "opus", effort: "medium" },
+  thumbnail: { model: "opus", effort: "medium" },
+  checks: { model: "opus", effort: "high" },
+  helpers: { model: "sonnet", effort: "medium" },
+};
+const ClaudeStageSchema = (stage: ClaudeStage) =>
+  z
+    .object({
+      /** A Claude Code model alias such as "opus" or "sonnet", or a model's full name. Empty leaves it to Claude Code. */
+      model: z.string().max(100).default(CLAUDE_DEFAULTS[stage].model),
+      effort: z.enum(EFFORTS).default(CLAUDE_DEFAULTS[stage].effort),
+    })
+    .prefault({});
+
 export const ProjectSettingsSchema = z.object({
+  /** The model and effort each stage of the work runs with. See studio/runs/claudeOptions.ts. */
+  claude: z.object(Object.fromEntries(CLAUDE_STAGES.map((s) => [s, ClaudeStageSchema(s)])) as Record<ClaudeStage, ReturnType<typeof ClaudeStageSchema>>).prefault({}),
   voice: z
     .object({
       kokoroVoice: z.string().default("af_heart"),

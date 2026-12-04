@@ -131,7 +131,7 @@ export function languageVoice(studio: Studio, sceneId: string, language: Languag
 
 function translateContext(studio: Studio, project: Project, language: Language, signal?: AbortSignal): TranslateContext {
   const s = project.settings;
-  return { language, keepTerms: s.languages.keepTerms, style: s.languages.style, audience: s.audience, tone: s.tone, signal };
+  return { language, keepTerms: s.languages.keepTerms, style: s.languages.style, audience: s.audience, tone: s.tone, projectId: project.id, signal };
 }
 
 /** What a scene says in English in the version that is in the video, and where its words sit in the scene. */
@@ -479,7 +479,7 @@ async function translatedDetails(studio: Studio, project: Project, language: Lan
   }
   let out: TranslatedDetails = { sourceHash, title: details.title, description: details.description, chapters };
   if (studio.config.runner !== "mock") {
-    const answer = await askClaude(studio, `${DETAILS(language)}${JSON.stringify({ title: details.title, description: details.description, chapters }, null, 1)}\n---\n`, signal, `Claude could not translate the upload details into ${language.name}`, 180_000);
+    const answer = await askClaude(studio, `${DETAILS(language)}${JSON.stringify({ title: details.title, description: details.description, chapters }, null, 1)}\n---\n`, signal, `Claude could not translate the upload details into ${language.name}`, 180_000, { stage: "helpers", projectId: project.id });
     let data: Partial<TranslatedDetails> | undefined;
     try {
       data = JSON.parse(/\{[\s\S]*\}/.exec(answer)?.[0] ?? "");
