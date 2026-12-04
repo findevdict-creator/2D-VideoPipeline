@@ -359,9 +359,12 @@ test("with real rendering: going back to a version reuses its clip, and the same
   const designed = await saveThumbnail(studio, project.id, {
     code: `import React from "react";\nimport { useTheme } from "@pipeline/lib";\nexport default function Thumbnail() {\n  const t = useTheme();\n  return <div style={{ position: "absolute", inset: 0, background: "#FF0000", width: t.width, height: t.height }} />;\n}\n`,
     text: "",
+    imagePrompt: "Create a YouTube thumbnail image, 16:9 widescreen.",
   });
   assert.equal(designed.drawProblem, undefined);
   const bareWide = await exportVideo(studio, project.id, { format: "landscape", captions: false, concurrency: 2 });
+  // The prompt for an image model goes into the package beside the thumbnail.
+  assert.equal(fs.readFileSync(path.join(path.dirname(p.abs(bareWide.export.files.video)), "thumbnail-prompt.txt"), "utf8"), "Create a YouTube thumbnail image, 16:9 widescreen.\n");
   const sheet = fs.readFileSync(p.abs(bareWide.export.files.youtube!), "utf8");
   assert.match(sheet, /^TITLE\nWhy GPS needs four satellites\n\nDESCRIPTION\nThree give a place\. The fourth gives the time\.\n\nChapters\n0:00 /);
   assert.match(sheet, /#gps\n\nTAGS \(paste into the Tags box\)\ngps, satellites\n$/);

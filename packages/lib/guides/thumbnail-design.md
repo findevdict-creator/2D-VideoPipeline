@@ -137,37 +137,104 @@ read a word.
 - The video's theme font and its accent colour are the starting point. Do not pick a new
   display font for one thumbnail.
 
-## One thumbnail, and a prompt for an image model
+## The image prompt
 
-Every video gets one thumbnail: the single strongest idea, drawn once and improved until it
-passes the stamp test. Do not draw alternatives.
+Every video gets an image prompt: a ready-to-paste text prompt for an image model such as
+Nano Banana, which makes the thumbnail as a rendered picture. The prompt is the thumbnail's
+design in words. It is always written. Drawing the thumbnail in code as well is a setting
+the person switches on; when it is on, the prompt describes the thumbnail you drew, not a
+different idea.
 
-With it you write an image prompt: a ready-to-paste text prompt for an image model such as
-Nano Banana, so the person can make the same thumbnail as a rendered picture. A drawn
-thumbnail is exact and flat; a generated one has light, material and depth. The prompt
-describes the thumbnail you drew, not a different idea, and it carries every rule of this
-guide in its own words, because the image model has not read the guide.
+The image model has not read this guide, so the prompt carries every rule in its own
+words. One video, one idea, one prompt. Do not write alternatives.
 
-Write it as one block of plain text, in full sentences, in this order:
+### What the evidence says, and the rule that follows
 
-1. What it is and its shape: "A YouTube thumbnail, 16:9, 1280 by 720."
-2. The one subject: what it is, its material and colour, how large it is in the frame (40
-   to 60 percent), on which side, and the unfinished moment it is caught in.
-3. The background: one saturated colour or a strong gradient, named, lighter behind the
-   subject and darker at the corners. Nothing else in it.
-4. The words, when there are any: the exact text in double quotes, at most three words, in
-   capitals, with where it sits, the heavy sans-serif weight, the fill colour and the thick
-   dark outline. Say that there is no other text anywhere in the image.
-5. The emphasis device, if the design has one: the arrow or circle, its colour, and the
-   exact spot it points at.
-6. Light and finish: a bright rim light that separates the subject from the background,
-   high contrast, bold simple shapes, readable at 160 pixels wide.
-7. What to leave out: no logos, no watermark, no extra objects, no people unless the design
-   has one, no small detail, and nothing in the bottom-right corner, where YouTube prints
-   the video's length.
+The numbers below come from the sources listed at the end of this guide. Most of them
+describe what successful thumbnails share, not what caused the success, so they set
+defaults, not laws. The video's own test on YouTube has the last word.
 
-Name colours in words and as hex values from the video's theme. Name no brand, no living
-person and no artist's style. Keep it under 200 words.
+- **One idea, read in under two seconds.** Netflix measured about 1.8 seconds of attention
+  per title, with the picture taking most of it [1]. So: one subject, one short text, one
+  device, as the three-element rule says. Describe nothing else into the prompt.
+- **Few figures.** Netflix's pictures lost sharply once they held more than three people
+  [1]. So: one subject. If there is a person or character, one, never a group.
+- **A face only when the video has one, and then with a real emotion.** Faces are on 69
+  to 80 percent of breakout thumbnails in one sample of 500 [2], but across 300,000 videos
+  thumbnails with and without faces performed about the same, and the effect changed by
+  subject [3]. Where a face is shown, a complex, readable emotion beats a blank one [1],
+  and the exaggerated open-mouth face is on only about 5 percent of breakouts [2]. So: ask
+  for a face only if the video has a character or a presenter; give it the one emotion
+  that fits the stakes (puzzled, alarmed, delighted) and a gaze at the subject. Never
+  invent a shocked stranger. For an explainer the subject is usually the object or the
+  diagram.
+- **A diagram needs its highlight and its label.** In a study of chart thumbnails, the ones
+  that drew attention and were understood paired the picture with a highlight, a short
+  label and, where it fit, a recognisable human figure [4]. So: when the subject is a
+  diagram, show one moment of it, mark the one spot that matters, and let the words name
+  what is at stake there.
+- **Words are looked at first, so they carry the hook.** On phone screens people fixate
+  text before faces when both are present, and the top-left of the frame most of all [5].
+  So: put the words top-left or left, the subject right, and make the words the tension,
+  not a label.
+- **At most three words.** More than a quarter of breakout thumbnails have no text and a
+  quarter have one to three words [2]. Three to five large words were associated with more
+  clicks from search and fewer from the home page and suggested videos [6], which is where
+  an explainer is mostly found. So: zero to three words, huge. Never a sentence.
+- **Bright and saturated, for legibility.** Bright, saturated backgrounds were associated
+  with more clicks than muted or dark ones [6]. High contrast is on about half of breakout
+  thumbnails and no more common among the biggest [2], and colour by itself did not pull
+  the eye in the phone study [5]. So: use contrast so the subject and the words can be read
+  at 160 pixels, with one saturated background colour. Loud colour is not a substitute for
+  an idea.
+- **Concrete subject, one thing left open.** Across 8,977 headline tests, the vaguest and
+  the most concrete headlines both lost; the winners named something specific and held one
+  thing back [7]. So: the viewer can tell what the picture is of, and cannot yet tell how
+  it ends. Show the unfinished moment.
+- **Honest, because watch time decides.** YouTube picks the winner of a thumbnail test by
+  watch time, not by clicks, and warns that chasing clicks alone turns into clickbait that
+  sinks retention [3][8]. Its own advice is that title and thumbnail accurately represent
+  the video [9]. So: the prompt shows something that is in the video's first ten seconds.
+  Where the video's answer is "no" or "not yet", the picture asks; it does not claim.
+- **At least 1280 by 720, and different when tested.** YouTube downscales a test whose
+  thumbnails are under 720p, and tests between near-identical pictures rarely find a
+  winner [8]. So: ask for 16:9 at 2K, and when the person wants a second one to test,
+  change the idea, not the shade.
+
+### How to write it
+
+Google's guidance for Nano Banana [10][11]: be specific about subject, lighting and
+composition; build the prompt as subject, action, setting, composition, style; put the
+words to be drawn in quotes and describe their font; state the canvas shape; name materials
+exactly ("brushed steel", not "metal"); and describe what you want instead of listing what
+you do not want ("a plain empty yellow background", not "no clutter").
+
+Write one block of plain text, in full sentences, in this order:
+
+1. The task and the canvas, starting with a verb: "Create a YouTube thumbnail image, 16:9
+   widescreen, 2K."
+2. The one subject and what is happening to it: what it is, its exact material and colour,
+   and the unfinished moment it is caught in.
+3. The composition: the subject on the right, filling 40 to 60 percent of the frame, shot
+   close and slightly from below, cropped at one edge if that makes it larger.
+4. The background: one saturated colour, named in words and as a hex value, lighter behind
+   the subject and darker at the corners, plain and empty.
+5. The words, when there are any: the exact text in double quotes, at most three words, in
+   capitals, top-left or left, in a heavy bold sans-serif font, with its fill colour and a
+   thick dark outline, and how tall it is (about a quarter of the frame). Then: "This is the
+   only text in the image."
+6. The emphasis device, if there is one: the arrow or circle, its colour, and the exact
+   spot it points at.
+7. The light and the finish: a bright rim light on the subject, hard contrast, bold simple
+   shapes, clean edges, everything readable when the image is 160 pixels wide.
+8. The empty space: "The bottom-right corner is plain background", because YouTube prints
+   the video's length there.
+
+Keep it between 80 and 200 words. Name no brand, no living person and no artist's style.
+When the video's theme has colours, use them, pushed brighter.
+
+Tell the person in the "idea" what to check on the result: the spelling of the words, that
+there is one subject, and that it reads at phone size. An image model can misspell.
 
 ## The stamp test
 
@@ -191,6 +258,9 @@ wide decide: a thumbnail that only works larger does not work.
 13. Does the image prompt describe this thumbnail, with its words in quotes, its one
     subject, and the rules an image model would otherwise break?
 
+When the thumbnail is not drawn, there is no picture to judge. Then read the prompt as the
+image model will, and answer the same questions from its words alone.
+
 If any answer is no, change the design and look again. Two or three rounds are normal.
 
 ## What not to do
@@ -201,3 +271,20 @@ If any answer is no, change the design and look again. Two or three rounds are n
 - No promise the video does not keep, no fake "play" button, no red circle around nothing.
 - No motion: it is one still picture. Do not use entrances, cues or anything that depends
   on the frame number.
+
+## Sources
+
+Read in December 2026. [2], [3] and [6] are studies by companies that sell tools to video
+makers; they describe what thumbnails that did well have in common and do not show cause.
+
+1. Netflix, "The Power of a Picture", 2016. https://about.netflix.com/en/news/the-power-of-a-picture
+2. vidIQ Research, a study of 500 breakout thumbnails in 30 subjects, July 2026. https://vidiq.com/research/youtube-thumbnail-study/
+3. Search Engine Journal, "Do Faces Help YouTube Thumbnails? Here's What The Data Says", on 1of10 Media's report on more than 300,000 videos, with YouTube's statements on watch time. https://www.searchenginejournal.com/do-faces-help-youtube-thumbnails-heres-what-the-data-says/563944/
+4. Kim and others, "Towards Visualization Thumbnail Designs that Entice Reading Data-driven Articles", IEEE Transactions on Visualization and Computer Graphics, 2023. https://arxiv.org/abs/2305.17051
+5. Leiva and others, "Understanding Visual Saliency in Mobile User Interfaces", MobileHCI 2020, an eye-tracking study with 30 people. https://arxiv.org/pdf/2101.09176
+6. TubeAnalytics, "Thumbnail CTR Patterns Study 2026". It gives no sample size. https://www.tubeanalytics.net/resources/research/thumbnail-ctr-patterns-study-2026
+7. Aubin Le Quéré and Matias, "When curiosity gaps backfire: effects of headline concreteness on information selection decisions", Scientific Reports, 2025. https://pmc.ncbi.nlm.nih.gov/articles/PMC11704130/
+8. YouTube Help, "A/B test titles & thumbnails". https://support.google.com/youtube/answer/16391400?hl=en
+9. YouTube Help, "Thumbnail & title tips". https://support.google.com/youtube/answer/12340300?hl=en
+10. Google Cloud, "The ultimate prompting guide for Nano Banana". https://cloud.google.com/blog/products/ai-machine-learning/ultimate-prompting-guide-for-nano-banana
+11. Google, "7 tips to get the most out of Nano Banana Pro". https://blog.google/products/gemini/prompting-tips-nano-banana-pro/

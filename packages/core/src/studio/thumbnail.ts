@@ -33,7 +33,8 @@ export interface Thumbnail {
   /** Relative to the project folder. Missing when it has not been drawn (no browser). */
   image: string | null;
   small: string | null;
-  source: string;
+  /** The code it is drawn from. Null when the video has an image prompt only. */
+  source: string | null;
   updatedAt: string;
 }
 
@@ -117,20 +118,23 @@ export interface SavedThumbnail {
  * Save a thumbnail design and draw it. Each save replaces the design; the picture gets a
  * new file name, so a browser never shows the old one.
  */
-export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; angle?: string; others?: string[]; imagePrompt?: string }): Promise<SavedThumbnail> {
+export async function saveThumbnail(studio: Studio, projectId: string, input: { /** The code to draw it from. Left out, the design is its words, its idea and its image prompt. */ code?: string; text?: string; idea?: string; angle?: string; others?: string[]; imagePrompt?: string }): Promise<SavedThumbnail> {
   const project = getProject(studio, projectId);
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
   const earlier = getThumbnail(studio, projectId);
   const version = (earlier?.version ?? 0) + 1;
   fs.mkdirSync(t.dir, { recursive: true });
-  fs.writeFileSync(t.source, input.code);
+  const code = input.code?.trim() ? input.code : undefined;
+  if (code) fs.writeFileSync(t.source, code);
+  // A design that is no longer drawn keeps no code and no picture from an earlier one.
+  else fs.rmSync(t.source, { force: true });
   const image = path.join(t.dir, `thumbnail-v${version}.png`);
   const small = path.join(t.dir, `thumbnail-v${version}-small.png`);
   const phone = path.join(t.dir, `thumbnail-v${version}-phone.png`);
   let drawProblem: string | undefined;
   // The stand-in runner is for trying the flow without a browser, so it goes without pictures unless one is set.
-  const draws = !(studio.config.runner === "mock" && !studio.config.render.browserExecutable);
+  const draws = Boolean(code) && !(studio.config.runner === "mock" && !studio.config.render.browserExecutable);
   if (draws) {
     try {
       await renderThumbnail(studio, project, t.source, image, small, phone);
@@ -149,11 +153,11 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
     others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3),
     image: drawn ? p.rel(image) : null,
     small: drawn ? p.rel(small) : null,
-    source: p.rel(t.source),
+    source: code ? p.rel(t.source) : null,
     updatedAt: nowIso(),
   };
   fs.writeFileSync(t.meta, JSON.stringify(thumbnail, null, 2) + "\n");
-  if (drawn) {
+  if (drawn || !code) {
     for (const name of fs.readdirSync(t.dir)) if (/^thumbnail-v\d+(-small|-phone)?\.png$/.test(name) && !name.startsWith(`thumbnail-v${version}`)) fs.rmSync(path.join(t.dir, name), { force: true });
   }
   studio.emit("project.updated", { projectId });
@@ -198,10 +202,12 @@ export function checkImagePrompt(prompt: string, text: string): string[] {
   const problems: string[] = [];
   const p = prompt.trim();
   const count = p.split(/\s+/).filter(Boolean).length;
+  if (!p) return ["Every thumbnail design comes with its image prompt. Give \"imagePrompt\": the prompt the person pastes into an image model such as Nano Banana, written as the thumbnail guide's section \"The image prompt\" says."];
   if (count < 40) problems.push("The image prompt is too short to make this thumbnail. Describe the subject, the background, the words, the light and what to leave out, as the thumbnail guide says.");
   if (count > 260) problems.push(`The image prompt has ${count} words. Keep it under 200: an image model loses the point of a long prompt.`);
   if (!/16\s*[:x×]\s*9/.test(p)) problems.push('The image prompt does not name the shape. Say "16:9".');
   const words = text.trim();
+  if (/\b(no|without)\s+(logos?|watermarks?|clutter|extra|other objects|people)\b/i.test(p) && !/only text|plain|empty/i.test(p)) problems.push('The image prompt lists what to leave out. An image model follows a description better: say what is there instead, such as "a plain empty background" and "this is the only text in the image".');
   if (words && !p.toLowerCase().includes(words.toLowerCase())) problems.push(`The image prompt does not contain the thumbnail's words, "${words}", exactly as drawn. Put them in double quotes.`);
   return problems;
 }

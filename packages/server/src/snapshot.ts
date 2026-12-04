@@ -433,8 +433,10 @@ function thumbnailView(studio: Studio, project: Project) {
   const t = getThumbnail(studio, project.id);
   const run = listRuns(studio, project.id, { limit: 60 }).find((r) => r.targetKind === "thumbnail");
   return {
+    /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
+    draws: project.settings.thumbnail.draw,
     designing: run?.status === "queued" || run?.status === "running",
     failed: run?.status === "failed" ? (run.error ?? "The run failed.") : null,
-    design: t ? { version: t.version, text: t.text, idea: t.idea, angle: t.angle ?? "", imagePrompt: t.imagePrompt ?? "", others: t.others ?? [], updatedAt: t.updatedAt, url: fileUrl(studio, project, t.image), smallUrl: fileUrl(studio, project, t.small) } : null,
+    design: t ? { version: t.version, text: t.text, idea: t.idea, angle: t.angle ?? "", imagePrompt: t.imagePrompt ?? "", others: t.others ?? [], updatedAt: t.updatedAt, drawn: t.source !== null, url: fileUrl(studio, project, t.image), smallUrl: fileUrl(studio, project, t.small) } : null,
   };
 }
