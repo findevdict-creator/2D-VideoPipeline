@@ -30,7 +30,7 @@ Five massive failures. Six days. And everyone said the same thing: cyberattack.
 Visual: A hooded hacker silhouette appears, then a red X slams across it.
 
 Narration:
-They were wrong. I'm an electrical engineer, and this is Root Cause. Let's find out what actually broke.
+They were wrong. This is Root Cause. Let's find out what actually broke.
 
 ## Chapter 2. The week on one calendar (0:30 to 1:30)
 
@@ -253,7 +253,7 @@ In December 2025, someone broke into more than thirty wind and solar substations
 
 On screen: "29 December 2025. More than 30 wind and solar sites."
 
-Visual: End screen: a placeholder card for the next video ("Next: the attack on Poland's grid") and a generic subscribe button. Leave the areas YouTube's end-screen elements cover free of text.
+Visual: End screen: the Root Cause channel logo (root-cause-logo.jpg) on the dark background. No subscribe button and no next-video card.
 
 Narration:
 If one of these outages hit you that week, tell me which one in the comments. And if you want to understand what really breaks when the world goes dark, subscribe. This is Root Cause.
