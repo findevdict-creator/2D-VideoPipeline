@@ -194,8 +194,11 @@ export class MockStudioRunner implements StudioRunner {
       case "thumbnail": {
         await call("document_read", { kind: "outline" });
         const word = (notes ?? project.title).split(/\s+/).filter(Boolean).slice(0, 2).join(" ").toUpperCase();
-        const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours." });
-        text = `Designed thumbnail version ${saved.version}.`;
+        const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours.", angle: "the object" });
+        // A video has three thumbnails to test against each other; the stand-in's differ only in their words.
+        await call("thumbnail_save", { variant: 2, code: thumbnailCode("WHY?"), text: "WHY?", idea: "A sample second variant from the stand-in runner.", angle: "the question" });
+        await call("thumbnail_save", { variant: 3, code: thumbnailCode("LOOK"), text: "LOOK", idea: "A sample third variant from the stand-in runner.", angle: "the pointer" });
+        text = `Designed thumbnail version ${saved.version}, with two more variants.`;
         break;
       }
       case "scene": {

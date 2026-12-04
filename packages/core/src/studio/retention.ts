@@ -186,13 +186,16 @@ export function parseRetentionCheck(text: string, measures: RetentionMeasures, c
 const PROMPT = `You review the script of an animated explainer video before it is built, for one thing only: will the right viewer click it and keep watching to the end. You are not checking facts, grammar or how it looks. The studio's guide for this is below, then everything known about the video. Judge the script against the guide, as a viewer who owes the video nothing.
 
 How to review
-- Read the title, the thumbnail and the first thirty seconds together. Do they make one promise, and does the first sentence deliver on it?
+- Read the title, the thumbnail and the first thirty seconds together. Do they make one promise, and does the first sentence deliver on it? Is that first sentence the most dramatic true moment or claim the video has? The times in brackets below are when each scene starts: are the stakes said, in one sentence, within the first ten seconds, and is the key visual on screen by then?
+- Is the upload title under 60 characters, with its hook word first, written as the viewer's question and not as a summary, and does the video deliver all of it?
+- Walk the times: from the first minute to the last, does a new question or a reveal arrive at least every 45 seconds? Name each stretch that goes longer.
+- A long-form video is meant to run five to eight minutes. When the narration runs past eight and the person did not ask for that length, say what to cut, by scene.
 - Read each chapter as a chain of beats joined by "and", "but" or "therefore". Find the runs of "and".
 - For each scene ask what it tells the viewer that no other scene does. Name the ones that tell nothing new.
 - Find the place a bored viewer would leave, and say why there.
 - Read the ending. Does it land the answer and stop?
 - A finding names one place and gives the change to make: the rewritten line, the scene to cut or merge, the new order. "Make the hook stronger" is not a finding. Write the new hook.
-- Severity "high": the promise is unclear or broken, the opening does not deliver on the title, or the ending wraps up. "medium": a stretch that loses attention. "low": polish.
+- Severity "high": the promise is unclear or broken, the title promises what the video does not deliver, the opening does not deliver on the title or has no stakes by ten seconds, or the ending wraps up. "medium": a stretch that loses attention. "low": polish.
 - Report at most ten findings, the ones that matter most first. If the script is good, say so and report few. Do not invent problems.
 - If the person gave numbers from YouTube's analytics, start from them: a drop at a time means the scene at that time.
 
@@ -214,6 +217,7 @@ export function retentionBrief(studio: Studio, projectId: string, lines: Line[],
     `Working title: ${project.title}`,
     `What the person asked for: ${project.description}`,
     `Audience: ${project.settings.audience}. Tone: ${project.settings.tone}.`,
+    `Target length the person set: about ${Math.round(project.targetDurationSec / 60) || 1} minute(s).`,
     `Upload title: ${pack.title ?? "not written yet"}`,
     `Thumbnail: ${pack.thumbnailText === null ? "not designed yet" : `the words "${pack.thumbnailText}". ${pack.thumbnailIdea ?? ""}`}`,
   ];

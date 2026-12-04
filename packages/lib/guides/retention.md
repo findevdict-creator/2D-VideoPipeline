@@ -20,12 +20,46 @@ know, see or be able to do by the end that they cannot now, and why they would c
 - Name the gap: the question the viewer cannot answer yet, or the thing they believe that
   is not true. A good gap is specific and a little surprising. "How GPS works" is a topic.
   "Why your phone needs a fourth satellite to tell the time" is a gap.
-- Write the promise as a working title of at most 60 characters and as a thumbnail idea of
-  one sentence. If you cannot write both, the video has no promise yet. The title, the
-  thumbnail and the first sentence of the video all make the same promise, each in its own
-  words.
+- Write the promise as a working title of under 60 characters with its hook word first,
+  and as a thumbnail idea of one sentence. If you cannot write both, the video has no
+  promise yet. The title, the thumbnail and the first sentence of the video all make the
+  same promise, each in its own words.
+- Name the key visual: the one picture the video is about. It is on screen within the first
+  ten seconds, and it is the subject of the thumbnail.
 - Everything in the video either pays the promise off or is cut. A fact that is true and
   interesting but off the promise belongs in another video.
+
+## The title
+
+The upload details are written with five titles to choose from and to test. Every one of
+them follows these rules, and so does the working title.
+
+- Under 60 characters, so that nothing is cut off on a phone.
+- The hook word comes first: the word that makes this viewer stop. It is the question word,
+  the number, the surprising thing or the name they would search for. Never an article, a
+  label such as "Explained:", the channel, or scene-setting.
+- Written from the viewer's search or curiosity, not as a summary of the video. Ask what
+  they would type, or what they would wonder if they saw it beside nine other videos.
+  "Why your phone needs a fourth satellite" is their question. "How GPS works: an
+  explanation" is our summary.
+- The video fully delivers what the title promises, and starts delivering in its first
+  thirty seconds. No word of hype the video cannot back up: if the honest answer to "Has X
+  been broken?" is no, the title may ask the question, and may not say "X is broken".
+- The five differ in kind, so that a test between them teaches something.
+
+## Length
+
+A long-form video runs five to eight minutes: 750 to 1,200 words of narration at 150 words
+a minute.
+
+- Plan the chapters to add up to that. A video the person set to another length keeps the
+  length they set.
+- When a script runs past eight minutes, cut. Take out what is off the promise before
+  anything else; a second example of a point already made goes next. Do not speed the
+  narration up and do not trim every chapter evenly.
+- A subject that truly needs more than eight minutes is two videos, each with its own
+  promise.
+- A Short is a different thing and has its own section below.
 
 ## Start from what the viewer believes
 
@@ -44,13 +78,18 @@ Use this where there is a real, common misconception. Do not invent one.
 Most viewers who leave, leave here. YouTube measures an opening by how many are still
 watching after thirty seconds, which is about 75 words of narration.
 
-- The first sentence delivers on the title. It is the question, the surprising fact or the
-  wrong belief itself, said plainly. Not a greeting, not the channel, not "in this video",
-  not background the viewer did not ask for.
+- The first sentence is the most dramatic true moment or claim the video has, and it
+  delivers on the title. It is the moment something broke, the claim that sounds
+  impossible, the question, or the wrong belief itself, said plainly. Not a greeting, not
+  the channel's name, not "in this video", not background the viewer did not ask for. When
+  the strongest moment sits in the middle of the story, open on it and go back.
 - The first picture is the most striking true picture the video has, and something in it
   moves within the first second. Never open on a title card or on empty space filling up.
-- By fifteen seconds the viewer knows what they will get and why it matters to them: the
-  stakes. One sentence.
+- By ten seconds, which is about 25 words, the viewer has heard the stakes: what this
+  changes for them, or what is lost if it is true. One sentence.
+- By ten seconds the key visual is on screen: the one picture the video is about, which is
+  also the subject of the thumbnail. A viewer who clicked on a picture and has not seen it
+  after ten seconds thinks they are in the wrong video.
 - By thirty seconds the first real piece of the answer has arrived. A viewer who clicked
   for an answer and is still being introduced to the topic leaves.
 - Hold back the full answer, not the start of it. Give enough to prove the video can
@@ -92,6 +131,10 @@ words fits: "and", "but" or "therefore".
 
 ## Holding the middle
 
+- Every 30 to 45 seconds, which is every 75 to 110 words, the viewer gets a new question
+  or a reveal: something they did not know they wanted to know, or an answer that changes
+  the picture. Mark these in the script before you hand it over. A stretch of 45 seconds
+  without one is where viewers leave, so move a reveal there or cut the stretch.
 - Every scene tells the viewer something new or moves the question forward. A scene that
   restates, or that only decorates, is cut.
 - Open a question before you answer it. "So how does the receiver know the time?" then the
@@ -133,11 +176,18 @@ the first second has to.
 Answer each of these. If one answer is no, fix it.
 
 1. Can you say the promise in one sentence, and does the title make it?
-2. Does the first sentence of the video deliver on the title, with nothing before it?
-3. Has the first real piece of the answer arrived by thirty seconds?
-4. Does every chapter answer a question and, except the last, raise the next?
-5. Is there a "but" in every chapter, and no run of "and then"?
-6. Does every scene say something no other scene says?
-7. Is the strongest material in the first half?
-8. Does the video end on its answer and then stop?
-9. Is every promise the title and the opening make kept?
+2. Is the title under 60 characters, with its hook word first, written as the viewer's
+   question and not as a summary?
+3. Is the first sentence the most dramatic true moment or claim the video has, with nothing
+   before it, and does it deliver on the title?
+4. By ten seconds, has the viewer heard the stakes in one sentence and seen the key visual?
+5. Has the first real piece of the answer arrived by thirty seconds?
+6. Is there a new question or a reveal at least every 45 seconds, from the first minute to
+   the last?
+7. Does every chapter answer a question and, except the last, raise the next?
+8. Is there a "but" in every chapter, and no run of "and then"?
+9. Does every scene say something no other scene says?
+10. Is the strongest material in the first half?
+11. Is a long-form video five to eight minutes long, unless the person set another length?
+12. Does the video end on its answer and then stop?
+13. Is every promise the title and the opening make kept, with no hype left over?

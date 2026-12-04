@@ -6,6 +6,10 @@ import { stopProcess } from "./runs/runner.js";
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from "./model/project.js";
 import type { Studio } from "./studio.js";
 
+/** A long-form video runs five to eight minutes. Longer only when the person sets the length themselves. */
+export const LONG_FORM_MIN_SEC = 300;
+export const LONG_FORM_MAX_SEC = 480;
+
 /** A length for a video that does not exist yet, and why. */
 export interface LengthAdvice {
   seconds: number;
@@ -20,9 +24,8 @@ How to judge:
 - Narration runs at about 150 words a minute, and an explainer shows roughly one idea every 10 to 20 seconds.
 - A single fact or a teaser for Shorts or Reels: 20 to 60 seconds.
 - One idea explained properly: 1 to 3 minutes.
-- A topic with several parts, for a general audience: 4 to 10 minutes.
-- A lesson, a deep dive or a topic the description wants covered in detail: 10 to 30 minutes.
-- Longer than that only when the description clearly asks for it. The longest possible is 60 minutes.
+- A topic with several parts, a lesson or a deep dive, which is a long-form video: 5 to 8 minutes. This channel's viewers leave longer videos early, so 8 minutes is the most you recommend unless the description states a longer length itself. Words such as "comprehensive" or "in detail" are not a stated length.
+- When the subject cannot be covered in 8 minutes, recommend 8 and say in the reason which part would make a better second video.
 - Prefer the shortest length that covers what the description asks for. Longer videos take longer to build and to review.
 
 Answer with one JSON object and nothing else:
@@ -67,7 +70,7 @@ export function sampleLengthAdvice(description: string): LengthAdvice {
   const stated = statedLength(description);
   if (stated) return { seconds: stated, reason: "Your description asks for this length." };
   const words = description.trim().split(/\s+/).length;
-  const seconds = tidyLength(words < 15 ? 60 : words < 40 ? 180 : words < 100 ? 420 : 900);
+  const seconds = tidyLength(words < 15 ? 60 : words < 40 ? 180 : words < 100 ? 360 : LONG_FORM_MAX_SEC);
   return { seconds, reason: "A sample answer from the stand-in runner, based only on how long the description is." };
 }
 

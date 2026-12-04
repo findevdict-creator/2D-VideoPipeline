@@ -75,7 +75,7 @@ Usage:
   npm run studio -- rollback <project> <scene> <version>            make an earlier version the current one again; its clip is reused
   npm run studio -- export <project>                 export the approved video as a package (--format landscape|shorts|square, --chapter, --fit, --zoom, --subtitles)
   npm run studio -- voice <project> [voice] [slow|normal|fast]   show the voices, or choose who narrates and how fast
-  npm run studio -- thumbnail <project>              have Claude design the thumbnail (--notes to ask for changes)
+  npm run studio -- thumbnail <project>              have Claude design the three thumbnails (--notes to ask for changes)
   npm run studio -- languages <project> [hi es ...]  add narration in other languages to the latest export: an audio file and subtitles each, nothing is rendered
   npm run studio -- youtube <project>                have Claude write the title, description and tags for uploading (--notes)
   npm run studio -- retention <project>              have Claude read the script for what would make a viewer leave (--notes for numbers from YouTube's analytics)
@@ -643,6 +643,8 @@ async function run(
     console.log(t.image ? `Thumbnail: ${projectPaths(studio, project).abs(t.image)}` : "The design is saved, but it was not drawn on this computer.");
     if (t.text) console.log(`Words on it: ${t.text}`);
     if (t.idea) console.log(`The idea: ${t.idea}`);
+    for (const v of t.variants ?? []) console.log(`Variant ${v.variant}${v.angle ? ` (${v.angle})` : ""}: ${v.image ? projectPaths(studio, project).abs(v.image) : "saved, not drawn on this computer"}${v.text ? `, words: ${v.text}` : ""}`);
+    if ((t.variants ?? []).length < 2) console.log("Fewer than three variants were drawn. Run the command again with --notes \"draw the missing variants\" to have three for YouTube's Test & compare.");
     return;
   }
   if (command === "subtitles" || command === "captions") {

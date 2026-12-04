@@ -17,6 +17,23 @@ export const THUMBNAIL_PHONE = { width: 160, height: 90 } as const;
 /** The most words a thumbnail can carry and still be read small. */
 export const THUMBNAIL_MAX_WORDS = 3;
 
+/** How many thumbnails a video gets: YouTube's "Test & compare" takes up to three. */
+export const THUMBNAIL_VARIANTS = 3;
+
+/** One of the other thumbnails of a video, drawn to be tested against the first. */
+export interface ThumbnailVariant {
+  /** 2 or 3. The first variant is the thumbnail itself. */
+  variant: number;
+  version: number;
+  text: string;
+  idea: string;
+  angle?: string;
+  image: string | null;
+  small: string | null;
+  source: string;
+  updatedAt: string;
+}
+
 export interface Thumbnail {
   /** Counts up with every design saved. */
   version: number;
@@ -33,6 +50,8 @@ export interface Thumbnail {
   small: string | null;
   source: string;
   updatedAt: string;
+  /** The second and third thumbnails, each from another angle, for testing against this one. */
+  variants?: ThumbnailVariant[];
 }
 
 export function thumbnailPaths(studio: Studio, project: Pick<Project, "slug">) {
@@ -49,7 +68,8 @@ export function getThumbnail(studio: Studio, projectId: string): Thumbnail | und
     const meta = JSON.parse(fs.readFileSync(t.meta, "utf8")) as Thumbnail;
     const p = projectPaths(studio, project);
     const there = (rel: string | null) => (rel && fs.existsSync(p.abs(rel)) ? rel : null);
-    return { ...meta, image: there(meta.image), small: there(meta.small) };
+    const variants = (Array.isArray(meta.variants) ? meta.variants : []).map((v) => ({ ...v, image: there(v.image), small: there(v.small) })).sort((a, b) => a.variant - b.variant);
+    return { ...meta, image: there(meta.image), small: there(meta.small), variants };
   } catch {
     return undefined;
   }
@@ -115,41 +135,53 @@ export interface SavedThumbnail {
  * Save a thumbnail design and draw it. Each save replaces the design; the picture gets a
  * new file name, so a browser never shows the old one.
  */
-export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; angle?: string; others?: string[] }): Promise<SavedThumbnail> {
+export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; angle?: string; others?: string[]; /** 1 (the thumbnail itself, the default), 2 or 3. */ variant?: number }): Promise<SavedThumbnail> {
   const project = getProject(studio, projectId);
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
-  const version = (getThumbnail(studio, projectId)?.version ?? 0) + 1;
+  const current = getThumbnail(studio, projectId);
+  const slot = input.variant ?? 1;
+  if (!Number.isInteger(slot) || slot < 1 || slot > THUMBNAIL_VARIANTS) throw new Error(`A video has ${THUMBNAIL_VARIANTS} thumbnails: variant 1, 2 or 3.`);
+  if (slot > 1 && !current) throw new Error("Save variant 1 first: it is the thumbnail the others are tested against.");
+  const earlier = slot === 1 ? current : current?.variants?.find((v) => v.variant === slot);
+  const version = (earlier?.version ?? 0) + 1;
+  const stem = slot === 1 ? "thumbnail" : `variant-${slot}`;
+  const source = slot === 1 ? t.source : path.join(t.dir, `${stem}.tsx`);
   fs.mkdirSync(t.dir, { recursive: true });
-  fs.writeFileSync(t.source, input.code);
-  const image = path.join(t.dir, `thumbnail-v${version}.png`);
-  const small = path.join(t.dir, `thumbnail-v${version}-small.png`);
-  const phone = path.join(t.dir, `thumbnail-v${version}-phone.png`);
+  fs.writeFileSync(source, input.code);
+  const image = path.join(t.dir, `${stem}-v${version}.png`);
+  const small = path.join(t.dir, `${stem}-v${version}-small.png`);
+  const phone = path.join(t.dir, `${stem}-v${version}-phone.png`);
   let drawProblem: string | undefined;
   // The stand-in runner is for trying the flow without a browser, so it goes without pictures unless one is set.
   const draws = !(studio.config.runner === "mock" && !studio.config.render.browserExecutable);
   if (draws) {
     try {
-      await renderThumbnail(studio, project, t.source, image, small, phone);
+      await renderThumbnail(studio, project, source, image, small, phone);
     } catch (err) {
       drawProblem = (err as Error).message.split("\n")[0];
     }
   }
   const drawn = draws && !drawProblem;
-  const thumbnail: Thumbnail = {
+  const design = {
     version,
     text: input.text?.trim() ?? "",
     idea: input.idea?.trim() ?? "",
     angle: input.angle?.trim() || undefined,
-    others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3),
     image: drawn ? p.rel(image) : null,
     small: drawn ? p.rel(small) : null,
-    source: p.rel(t.source),
+    source: p.rel(source),
     updatedAt: nowIso(),
   };
+  // Variant 1 is the thumbnail; the other two are kept beside it and stay when it is drawn again.
+  const thumbnail: Thumbnail =
+    slot === 1
+      ? { ...design, others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3), variants: current?.variants ?? [] }
+      : { ...current!, variants: [...(current!.variants ?? []).filter((v) => v.variant !== slot), { variant: slot, ...design }].sort((a, b) => a.variant - b.variant) };
   fs.writeFileSync(t.meta, JSON.stringify(thumbnail, null, 2) + "\n");
   if (drawn) {
-    for (const name of fs.readdirSync(t.dir)) if (/^thumbnail-v\d+(-small|-phone)?\.png$/.test(name) && !name.startsWith(`thumbnail-v${version}`)) fs.rmSync(path.join(t.dir, name), { force: true });
+    const old = new RegExp(`^${stem}-v\\d+(-small|-phone)?\\.png$`);
+    for (const name of fs.readdirSync(t.dir)) if (old.test(name) && !name.startsWith(`${stem}-v${version}.`) && !name.startsWith(`${stem}-v${version}-`)) fs.rmSync(path.join(t.dir, name), { force: true });
   }
   studio.emit("project.updated", { projectId });
   return { thumbnail, ...(drawn ? { image, small, phone } : {}), ...(drawProblem ? { drawProblem } : {}) };
@@ -162,6 +194,23 @@ export async function copyThumbnail(studio: Studio, projectId: string, output: s
   const p = projectPaths(studio, getProject(studio, projectId));
   await ffmpeg(["-i", p.abs(thumbnail.image), "-frames:v", "1", "-q:v", "2", output]);
   return true;
+}
+
+/**
+ * The other drawn thumbnails as JPEGs beside `output`, named after it: "thumbnail-2.jpg" and
+ * "thumbnail-3.jpg" beside "thumbnail.jpg". They are what the person uploads to YouTube's
+ * "Test & compare". Returns the files written.
+ */
+export async function copyThumbnailVariants(studio: Studio, projectId: string, output: string): Promise<string[]> {
+  const p = projectPaths(studio, getProject(studio, projectId));
+  const written: string[] = [];
+  for (const v of getThumbnail(studio, projectId)?.variants ?? []) {
+    if (!v.image) continue;
+    const file = output.replace(/(\.[^.]+)$/, `-${v.variant}$1`);
+    await ffmpeg(["-i", p.abs(v.image), "-frames:v", "1", "-q:v", "2", file]);
+    written.push(file);
+  }
+  return written;
 }
 
 /** Words too common to count as repeating the title. */

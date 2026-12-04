@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "../packages/server/src/server.js";
-import { parseLengthAdvice, recommendLength, sampleLengthAdvice, statedLength, tidyLength } from "../packages/core/src/studio/length.js";
+import { LONG_FORM_MAX_SEC, parseLengthAdvice, recommendLength, sampleLengthAdvice, statedLength, tidyLength } from "../packages/core/src/studio/length.js";
 import { NewProjectSchema } from "../packages/core/src/studio/model/project.js";
 import { createProject } from "../packages/core/src/studio/store/projects.js";
 import { NoRenderOrchestrator } from "./helpers/orchestrator.js";
@@ -46,6 +46,9 @@ test("with the stand-in runner a length is recommended without calling Claude, o
   assert.equal(studio.config.runner, "mock");
   assert.deepEqual(await recommendLength(studio, "A 7 minute video on black holes for teenagers"), { seconds: 420, reason: "Your description asks for this length." });
   assert.equal(sampleLengthAdvice("Why the sky is blue, as one quick fact.").seconds, 60);
+  // A long-form video stays inside five to eight minutes unless the description states a length.
+  assert.equal(sampleLengthAdvice("word ".repeat(200)).seconds, LONG_FORM_MAX_SEC);
+  assert.equal(LONG_FORM_MAX_SEC, 480);
   await assert.rejects(recommendLength(studio, "Tides"), /at least a sentence/);
 
   const server = await startServer(studio, { port: 0, orchestrator: new NoRenderOrchestrator(studio) });

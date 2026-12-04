@@ -137,24 +137,30 @@ read a word.
 - The video's theme font and its accent colour are the starting point. Do not pick a new
   display font for one thumbnail.
 
-## A second angle
+## Three variants
 
-The person tests more than one thumbnail on a video, and makes the others elsewhere, often
-with an image generator. A test only teaches something when the thumbnails differ in idea,
-not in shade.
+Every video gets three thumbnails, for YouTube's "Test & compare", which shows each to part
+of the audience and keeps the one that earns the most watch time. A test only teaches
+something when the thumbnails differ in idea, not in shade.
 
-- Name the angle you drew in one or two words: the paradox, the result, the object, the
-  number, the mistake, the comparison.
-- Name one or two other angles on the same promise, a sentence each, that would look
-  nothing like yours. If you drew the paradox as a diagram, the other might be the real
-  object, photographed, with the surprising number.
+- Draw three, each from a different angle on the same promise: the paradox, the result, the
+  object, the number, the mistake, the comparison. Name each angle in one or two words.
+- The three would not be mistaken for one another at 160 pixels wide. Change the subject or
+  how it is shown, the words and the layout. The same picture with another word or another
+  background colour is one variant, not two.
+- Each one obeys every rule in this guide by itself and passes the stamp test by itself:
+  one subject, at most three words, none of them from the title, the question left open.
+- All three keep the channel's style: the same font, outline treatment and accent colour.
+- All three make a promise the video keeps. A variant that would win the click and lose the
+  viewer in the first ten seconds is not a candidate.
 - A drawn thumbnail is exact: clean shapes, a diagram that is true to the video, text that
-  is spelled right. Lean on that. Leave realism and texture to the generated one.
+  is spelled right. Lean on that.
 
 ## The stamp test
 
 You are shown the thumbnail three times: full size, at 320 by 180, and at 160 by 90, which
-is how it looks on a phone. Judge the two small ones.
+is how it looks on a phone. Judge the two small ones, and let the one that is 160 pixels
+wide decide: a thumbnail that only works larger does not work.
 
 1. In one second, can you say what the video is about and why you would click?
 2. Can you read every word?
@@ -169,6 +175,8 @@ is how it looks on a phone. Judge the two small ones.
 10. Is the question still open, with the answer not shown?
 11. Will the viewer see this subject in the first seconds of the video?
 12. Is the accent colour used once?
+13. Beside the video's other two variants at 160 by 90, is this one plainly a different
+    idea?
 
 If any answer is no, change the design and look again. Two or three rounds are normal.
 

@@ -435,6 +435,19 @@ function thumbnailView(studio: Studio, project: Project) {
   return {
     designing: run?.status === "queued" || run?.status === "running",
     failed: run?.status === "failed" ? (run.error ?? "The run failed.") : null,
-    design: t ? { version: t.version, text: t.text, idea: t.idea, angle: t.angle ?? "", others: t.others ?? [], updatedAt: t.updatedAt, url: fileUrl(studio, project, t.image), smallUrl: fileUrl(studio, project, t.small) } : null,
+    design: t
+      ? {
+          version: t.version,
+          text: t.text,
+          idea: t.idea,
+          angle: t.angle ?? "",
+          others: t.others ?? [],
+          updatedAt: t.updatedAt,
+          url: fileUrl(studio, project, t.image),
+          smallUrl: fileUrl(studio, project, t.small),
+          /** The second and third thumbnails, for testing against the first. */
+          variants: (t.variants ?? []).map((v) => ({ variant: v.variant, text: v.text, idea: v.idea, angle: v.angle ?? "", url: fileUrl(studio, project, v.image), smallUrl: fileUrl(studio, project, v.small) })),
+        }
+      : null,
   };
 }

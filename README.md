@@ -389,7 +389,7 @@ npm run studio -- export <project> --format shorts --subtitles off       # no su
 A package is a folder under `exports/` in the project:
 
 - the video, and its subtitles as an `.srt` file
-- `thumbnail.jpg`: the thumbnail Claude designed, when there is one and the export is 16:9, otherwise a frame from late in the first scene
+- `thumbnail.jpg`: the thumbnail Claude designed, when there is one and the export is 16:9, otherwise a frame from late in the first scene. With it come `thumbnail-2.jpg` and `thumbnail-3.jpg`, the other two variants, for YouTube's "Test & compare"
 - `description.txt`: the title, the description, and the chapter times the way video sites read them (`0:00 The question`). With upload details written, this is the full description to paste, hashtags included
 - `youtube.txt`, when upload details are written: the title, other titles to try, the description and the tags as one comma-separated line
 - `export.json`: the format, size and length, and which version of each scene went in
@@ -431,9 +431,9 @@ Settings, each at the studio, project and video level, and at the scene level wh
 
 ### Thumbnail
 
-On the **Video** tab, "Design a thumbnail" has Claude design one for the video at 1280 by 720, as soon as the outline exists. It follows [`packages/lib/guides/thumbnail-design.md`](packages/lib/guides/thumbnail-design.md), the studio's guide for thumbnails that get clicked: one promise, at most three elements, no more than three words of text that add to the title instead of repeating it, one large subject shown at its unfinished moment and seen in the video's first seconds, strong contrast with one accent colour, a look unlike the other thumbnails on the subject, one style from video to video, and nothing in the lower right corner where the video's length is shown. Claude sketches three ideas from different angles, builds the strongest, and checks it at 320 by 180 and at the 160 by 90 a phone shows before it saves. The studio refuses text of more than three words and any word that is in the upload title. The card names the angle Claude drew and the angles it did not, so a second thumbnail made here or with an image generator differs in idea and is worth testing against it.
+On the **Video** tab, "Design a thumbnail" has Claude design three for the video at 1280 by 720, each from a different angle, as soon as the outline exists. It follows [`packages/lib/guides/thumbnail-design.md`](packages/lib/guides/thumbnail-design.md), the studio's guide for thumbnails that get clicked: one promise, at most three elements, no more than three words of text that add to the title instead of repeating it, one large subject shown at its unfinished moment and seen in the video's first seconds, strong contrast with one accent colour, a look unlike the other thumbnails on the subject, one style from video to video, and nothing in the lower right corner where the video's length is shown. Claude sketches three ideas from different angles, draws all three as variants 1, 2 and 3, and checks each at 320 by 180 and at the 160 by 90 a phone shows before it saves. The studio refuses text of more than three words, any word that is in the upload title, and a variant with the same words as another. The card shows all three with the angle each takes, so that a test between them on YouTube teaches something.
 
-The card shows the thumbnail at full size and at the small size. "Ask for changes" takes a note ("make the number bigger", "try a red background") and makes a new version; earlier versions stay in the project's `thumbnail/` folder. The guide is a plain file you can edit.
+The card shows variant 1 at full size and at the small size, and the other two at the small size. "Ask for changes" takes a note ("make the number bigger", "try a red background") and makes a new version; earlier versions stay in the project's `thumbnail/` folder. The guide is a plain file you can edit.
 
 ```bash
 npm run studio -- thumbnail <project>
@@ -459,7 +459,7 @@ npm run studio -- coherence <project>
 
 ### Clicks and watch time
 
-The studio plans and writes every video to `packages/lib/guides/retention.md`, its guide for a video people click and keep watching. The outline starts with a **Promise** section (the viewer, the question, a working title, a thumbnail idea and the opening line), the chapters are ordered as a chain of questions, the first sentence delivers on the title, and the video ends on its answer with no recap. The title and the thumbnail are made from the same promise and each is shown the other, so neither repeats the other's words.
+The studio plans and writes every video to `packages/lib/guides/retention.md`, its guide for a video people click and keep watching. The outline starts with a **Promise** section (the viewer, the question, a working title, a thumbnail idea, the key visual, the opening line and the stakes), the chapters are ordered as a chain of questions, and the video ends on its answer with no recap. The rules it holds every video to: the first sentence is the most dramatic true moment or claim, with no intro and no channel name; the stakes are said and the key visual is on screen by 0:10; a new question or reveal arrives every 30 to 45 seconds; a long-form video runs five to eight minutes, and the length recommendation for a new video stays inside that unless your description states a longer length. The upload details come with five titles, each under 60 characters with its hook word first, written from the viewer's question, and held to what the video delivers. The title and the thumbnail are made from the same promise and each is shown the other, so neither repeats the other's words.
 
 "Will people keep watching?" on the **Script checks** tab has Claude read the script against that guide and say what would make a viewer leave: the place, the problem and the change to make. It changes nothing by itself; "Send to…" beside a finding hands it to the scene or chapter it names as a review note. Run it when the scene lists are written and before the scenes are built. "Add analytics numbers" takes what YouTube Studio shows for this or an earlier video, and the check starts from those. It also names the chapter that would work best as a Short and the line to open it on, which a 9:16 export repeats in its notes.
 
@@ -485,7 +485,7 @@ npm run studio -- answer <project>          # read the script again
 npm run studio -- answer <project> --yes    # build anyway
 ```
 
-The thumbnail card lists the ideas Claude considered and did not draw. YouTube can test up to three thumbnails and three titles against each other and keeps the one with the most watch time, so ask for one of them and upload both.
+YouTube can test up to three thumbnails and three titles against each other and keeps the one with the most watch time. Every video has three thumbnail variants and five titles for that: upload the three thumbnails, and choose the titles to test from the five.
 
 ## How Claude works on a project
 

@@ -21,7 +21,7 @@ import { getChapter, listChapters } from "./store/chapters.js";
 import { fromRow, fromRows } from "./store/mapping.js";
 import { getProject, projectPaths, type Project } from "./store/projects.js";
 import { getScene, type Scene } from "./store/scenes.js";
-import { copyThumbnail } from "./thumbnail.js";
+import { copyThumbnail, copyThumbnailVariants } from "./thumbnail.js";
 import { fullDescription, getYouTubeDetails, uploadSheet } from "./youtube.js";
 import { photoCredits } from "./photos.js";
 
@@ -386,6 +386,8 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   try {
     const designed = format === "landscape" && (await copyThumbnail(studio, project.id, thumbnail));
     if (!designed) await ffmpeg(["-ss", ((first.frames * 0.8) / project.fps).toFixed(3), "-i", video, "-frames:v", "1", "-q:v", "2", thumbnail]);
+    // The other two variants go along as thumbnail-2.jpg and thumbnail-3.jpg, for YouTube's "Test & compare".
+    else await copyThumbnailVariants(studio, project.id, thumbnail);
   } catch (err) {
     notes.push(`The thumbnail could not be made: ${(err as Error).message.split("\n")[0]}`);
   }
