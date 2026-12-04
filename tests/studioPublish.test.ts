@@ -7,11 +7,11 @@ import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
+import { checkImagePrompt, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src/studio/voices.js";
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
-import { fullDescription, getYouTubeDetails, parseDetails, TAGS_MAX, tidyDetails, uploadSheet, videoBrief, writeYouTubeDetails } from "../packages/core/src/studio/youtube.js";
+import { checkTitles, fullDescription, getYouTubeDetails, parseDetails, TAGS_MAX, tidyDetails, uploadSheet, videoBrief, writeYouTubeDetails } from "../packages/core/src/studio/youtube.js";
 import { getRetentionCheck, measuredFindings, measureScript, packaging, parseRetentionCheck, retentionReport, scriptLines, writeRetentionCheck } from "../packages/core/src/studio/retention.js";
 import { answerReport, answerStatus, getAnswerCheck, parseAnswerCheck, scriptFingerprint } from "../packages/core/src/studio/answer.js";
 import { listChapters } from "../packages/core/src/studio/store/chapters.js";
@@ -27,7 +27,7 @@ test("the design guides exist and the runs that draw are told to read them", () 
   const scene = fs.readFileSync(DESIGN_GUIDE, "utf8");
   for (const heading of ["## One idea, one focal point", "## Layout", "## Text", "## Colour", "## Motion", "## Before you hand the scene over"]) assert.ok(scene.includes(heading), heading);
   const thumbnail = fs.readFileSync(THUMBNAIL_GUIDE, "utf8");
-  for (const heading of ["## The three-element rule", "## Curiosity", "## Text", "## Colour and contrast", "## Stand out from the feed", "## One style across videos", "## A second angle", "## The stamp test"]) assert.ok(thumbnail.includes(heading), heading);
+  for (const heading of ["## The three-element rule", "## Curiosity", "## Text", "## Colour and contrast", "## Stand out from the feed", "## One style across videos", "## One thumbnail, and a prompt for an image model", "## The stamp test"]) assert.ok(thumbnail.includes(heading), heading);
   assert.ok(systemPrompt("scene").includes(DESIGN_GUIDE));
   assert.ok(systemPrompt("foundation").includes(DESIGN_GUIDE));
   assert.ok(systemPrompt("thumbnail").includes(THUMBNAIL_GUIDE));
@@ -89,6 +89,16 @@ test("upload details are brought inside what YouTube accepts", () => {
   assert.deepEqual(tidy.hashtags, ["GPS", "spacetravel", "gps"]);
   assert.deepEqual(tidy.alternativeTitles, ["How does GPS find you?"]);
   assert.throws(() => tidyDetails({ title: "Only a title" }), /did not give a title and a description/);
+
+  // Five titles, each under 60 characters, hook word first.
+  const five = { title: "Why your phone needs a fourth satellite", alternativeTitles: ["4 satellites: why GPS needs one more than you think", "GPS is a clock problem, not a map problem", "What if one GPS satellite went dark?", "How GPS finds you from 20,000 km away"] };
+  assert.deepEqual(checkTitles(five), []);
+  const broken = checkTitles({ title: "The surprising way that satellites and atomic clocks find your phone", alternativeTitles: ["How GPS works"] });
+  assert.match(broken.join(" "), /There are 2 different titles\. Give 5/);
+  assert.match(broken.join(" "), /has 68 characters\. Every title stays under 60/);
+  assert.match(broken.join(" "), /opens on "the"\. Put the hook word first/);
+  assert.match(checkTitles({ ...five, title: "x".repeat(60) }).join(" "), /has 60 characters/);
+  assert.deepEqual(checkTitles({ ...five, title: "x".repeat(59) }), []);
 
   // Claude's answer, with a sentence and a code fence around it.
   const parsed = parseDetails('Here it is:\n```json\n{"title": "How GPS works", "description": "Satellites and clocks.", "tags": "gps, satellites", "hashtags": ["gps"]}\n```');
@@ -155,13 +165,21 @@ test("upload details are written from the video's plan and narration, kept with 
 // ---------- Retention ----------
 
 test("the retention guide exists and the runs that plan and write are told to read it", () => {
-  const guide = fs.readFileSync(RETENTION_GUIDE, "utf8");
-  for (const heading of ["## The promise", "## Start from what the viewer believes", "## The first thirty seconds", "## Order by curiosity, not by textbook", "## But and therefore", "## The ending", "## A Short is a different thing"]) assert.ok(guide.includes(heading), heading);
+  const retentionGuide = fs.readFileSync(RETENTION_GUIDE, "utf8");
+  for (const heading of ["## The promise", "## Start from what the viewer believes", "## The first thirty seconds", "## Order by curiosity, not by textbook", "## But and therefore", "## The ending", "## A Short is a different thing"]) assert.ok(retentionGuide.includes(heading), heading);
   assert.ok(systemPrompt("outline").includes(RETENTION_GUIDE));
   assert.ok(systemPrompt("chapter").includes(RETENTION_GUIDE));
   assert.ok(!systemPrompt("scene").includes(RETENTION_GUIDE), "a run that only draws is not sent to the story guide");
   // The outline carries the promise that the title and the thumbnail are made from.
-  for (const line of ['"Promise"', '"Working title:"', '"Thumbnail idea:"', '"Opening line:"']) assert.ok(systemPrompt("outline").includes(line), line);
+  for (const line of ['"Promise"', '"Working title:"', '"Thumbnail idea:"', '"Key visual:"', '"Opening line:"', '"Stakes:"', "under 60 characters, hook word first", "five to eight minutes"]) assert.ok(systemPrompt("outline").includes(line), line);
+  // The hook: the most dramatic moment first, the stakes and the key visual by ten seconds, a reveal every 30 to 45 seconds.
+  for (const kind of ["script", "chapter"] as const) {
+    for (const rule of ["most dramatic true moment or claim", "no channel name", "within the first ten seconds", "every 30 to 45 seconds"]) assert.ok(systemPrompt(kind).includes(rule), `${kind}: ${rule}`);
+  }
+  for (const fromScript of [true, false]) assert.match(systemPrompt("chapter", { fromScript }), /"Key visual".*on screen within the first ten seconds/);
+  const guide = fs.readFileSync(RETENTION_GUIDE, "utf8");
+  for (const rule of ["## The title", "## Length", "five to eight minutes", "By ten seconds the key visual is on screen", "Every 30 to 45 seconds", "hook word comes first"]) assert.ok(guide.includes(rule), rule);
+  assert.ok(fs.readFileSync(THUMBNAIL_GUIDE, "utf8").includes("## One thumbnail, and a prompt for an image model"));
   assert.match(systemPrompt("thumbnail"), /never repeats a word of the title/);
   assert.match(systemPrompt("chapter"), /no recap of what was covered/);
 });
@@ -366,6 +384,25 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   const second = getThumbnail(studio, project.id)!;
   assert.deepEqual([second.version, second.text], [2, "SOUND WAVES"]);
 
+  // One thumbnail per video, and with it a prompt that makes the same picture with an image model.
+  assert.equal((second as any).variants, undefined);
+  assert.match(second.imagePrompt!, /^A YouTube thumbnail, 16:9.*"SOUND WAVES"/s);
+  const designer = { studio, projectId: project.id, run, log: () => {} };
+  const bare = (await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS" })).output as any;
+  assert.match(bare.imagePromptMissing, /no image prompt yet/);
+  const PROMPT = `A YouTube thumbnail, 16:9, 1280 by 720. ${"One huge blue planet on the right on a bright orange background. ".repeat(4)} The words "165 YEARS" in heavy white capitals with a thick dark outline on the left. No other text, no logos, nothing in the bottom-right corner.`;
+  assert.match(((await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS", imagePrompt: "A planet." })).output as any).problems.join(" "), /too short.*Say "16:9".*does not contain the thumbnail's words, "165 YEARS"/s);
+  const withPrompt = (await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS", imagePrompt: PROMPT })).output as any;
+  assert.deepEqual([withPrompt.saved, withPrompt.imagePromptMissing], [true, undefined]);
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
+  assert.deepEqual(checkImagePrompt(PROMPT, "165 YEARS"), []);
+  // A redraw with the same words keeps the prompt; new words drop it, because it would describe the old picture.
+  await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS" });
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
+  await callTool(designer, "thumbnail_save", { code: THUMB, text: "SOUND WAVES" });
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, undefined);
+  for (const rule of ['"imagePrompt"', "Nano Banana", "a video gets one thumbnail", "first ten seconds"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
+
   // The tool belongs to thumbnail runs, and refuses what cannot be a thumbnail.
   const ctx = { studio, projectId: project.id, run, log: () => {} };
   const other = { ...ctx, run: listRuns(studio, project.id).find((r) => r.targetKind === "outline")! };
@@ -391,7 +428,7 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   const angled = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "WHY?", angle: "the paradox", others: ["The real headphone, cut open, with the number 180."] })).output as any;
   assert.equal(angled.saved, true);
   assert.deepEqual([getThumbnail(studio, project.id)!.angle, getThumbnail(studio, project.id)!.others], ["the paradox", ["The real headphone, cut open, with the number 180."]]);
-  assert.equal(getThumbnail(studio, project.id)!.version, 3, "a refused design replaces nothing");
+  assert.equal(getThumbnail(studio, project.id)!.version, 7, "a refused design replaces nothing");
   o.stop();
   studio.close();
 });

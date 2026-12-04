@@ -20,7 +20,7 @@ import { listAssets, listProjectReferences, listSceneReferences, type Asset } fr
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { checkThumbnail, checkThumbnailText, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
+import { checkImagePrompt, checkThumbnail, checkThumbnailText, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
@@ -708,6 +708,7 @@ const tools: ToolDef<any>[] = [
       idea: z.string().max(400).optional().describe("The promise the thumbnail makes and why someone would click, in one or two sentences"),
       angle: z.string().max(40).optional().describe("The angle this thumbnail takes on the video's promise, in one or two words: the paradox, the result, the object, the number"),
       others: z.array(z.string().max(300)).max(3).optional().describe("The concepts you considered and did not draw, a sentence each"),
+      imagePrompt: z.string().max(3000).optional().describe("With your last save: a ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. One block of plain text: the 16:9 shape, the one subject, the background, the exact words in double quotes, the light, and what to leave out"),
     }),
     handler: async (ctx, input) => {
       scopeOf(ctx, ["thumbnail"]);
@@ -715,9 +716,10 @@ const tools: ToolDef<any>[] = [
       const project = getProject(studio, ctx.projectId);
       const problems = await checkThumbnail(studio, project, input.code);
       problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title, project.settings.checks));
+      if (input.imagePrompt?.trim()) problems.push(...checkImagePrompt(input.imagePrompt, input.text ?? ""));
       if (problems.length) return { saved: false, problems };
       const saved = await saveThumbnail(studio, ctx.projectId, input);
-      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE };
+      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE, ...(saved.thumbnail.imagePrompt ? {} : { imagePromptMissing: 'This design has no image prompt yet. Give "imagePrompt" with your last save: the person pastes it into an image model to make this thumbnail as a rendered picture.' }) };
       if (saved.drawProblem) return { ...result, drawProblem: `The thumbnail could not be drawn: ${saved.drawProblem}. If that is a fault in the code, fix it and save again.` };
       if (!saved.image || !saved.small) return result;
       return {

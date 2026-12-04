@@ -26,6 +26,8 @@ export interface Thumbnail {
   idea: string;
   /** The angle it takes on the video's promise, in a word or two: the paradox, the result, the object. */
   angle?: string;
+  /** A ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. */
+  imagePrompt?: string;
   /** Concepts the designer considered and did not draw, a sentence each: candidates for a second thumbnail to test. */
   others?: string[];
   /** Relative to the project folder. Missing when it has not been drawn (no browser). */
@@ -115,11 +117,12 @@ export interface SavedThumbnail {
  * Save a thumbnail design and draw it. Each save replaces the design; the picture gets a
  * new file name, so a browser never shows the old one.
  */
-export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; angle?: string; others?: string[] }): Promise<SavedThumbnail> {
+export async function saveThumbnail(studio: Studio, projectId: string, input: { code: string; text?: string; idea?: string; angle?: string; others?: string[]; imagePrompt?: string }): Promise<SavedThumbnail> {
   const project = getProject(studio, projectId);
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
-  const version = (getThumbnail(studio, projectId)?.version ?? 0) + 1;
+  const earlier = getThumbnail(studio, projectId);
+  const version = (earlier?.version ?? 0) + 1;
   fs.mkdirSync(t.dir, { recursive: true });
   fs.writeFileSync(t.source, input.code);
   const image = path.join(t.dir, `thumbnail-v${version}.png`);
@@ -141,6 +144,8 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
     text: input.text?.trim() ?? "",
     idea: input.idea?.trim() ?? "",
     angle: input.angle?.trim() || undefined,
+    // A save without a prompt keeps the last one only while the words on the thumbnail are the same.
+    imagePrompt: input.imagePrompt?.trim() || (earlier && earlier.text === (input.text?.trim() ?? "") ? earlier.imagePrompt : undefined),
     others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3),
     image: drawn ? p.rel(image) : null,
     small: drawn ? p.rel(small) : null,
@@ -183,4 +188,28 @@ export function checkThumbnailText(text: string, title: string | null, rules: { 
     if (repeated.length) problems.push(`The thumbnail repeats "${repeated.join('", "')}" from the title "${title}", which is printed right under it. Use words that add what the title does not say.`);
   }
   return problems;
+}
+
+/**
+ * What an image prompt must carry to make the thumbnail that was drawn: enough to describe
+ * it, the 16:9 shape, and the thumbnail's words, each in the prompt as written.
+ */
+export function checkImagePrompt(prompt: string, text: string): string[] {
+  const problems: string[] = [];
+  const p = prompt.trim();
+  const count = p.split(/\s+/).filter(Boolean).length;
+  if (count < 40) problems.push("The image prompt is too short to make this thumbnail. Describe the subject, the background, the words, the light and what to leave out, as the thumbnail guide says.");
+  if (count > 260) problems.push(`The image prompt has ${count} words. Keep it under 200: an image model loses the point of a long prompt.`);
+  if (!/16\s*[:x×]\s*9/.test(p)) problems.push('The image prompt does not name the shape. Say "16:9".');
+  const words = text.trim();
+  if (words && !p.toLowerCase().includes(words.toLowerCase())) problems.push(`The image prompt does not contain the thumbnail's words, "${words}", exactly as drawn. Put them in double quotes.`);
+  return problems;
+}
+
+/** The image prompt as a text file at `output`, for an export package. False when there is none. */
+export function writeImagePrompt(studio: Studio, projectId: string, output: string): boolean {
+  const prompt = getThumbnail(studio, projectId)?.imagePrompt;
+  if (!prompt) return false;
+  fs.writeFileSync(output, prompt + "\n");
+  return true;
 }

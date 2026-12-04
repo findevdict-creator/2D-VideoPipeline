@@ -643,6 +643,7 @@ async function run(
     console.log(t.image ? `Thumbnail: ${projectPaths(studio, project).abs(t.image)}` : "The design is saved, but it was not drawn on this computer.");
     if (t.text) console.log(`Words on it: ${t.text}`);
     if (t.idea) console.log(`The idea: ${t.idea}`);
+    if (t.imagePrompt) console.log(`\nPrompt for an image model such as Nano Banana, to make the same thumbnail as a rendered picture:\n\n${t.imagePrompt}\n`);
     return;
   }
   if (command === "subtitles" || command === "captions") {

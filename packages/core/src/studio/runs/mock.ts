@@ -194,7 +194,7 @@ export class MockStudioRunner implements StudioRunner {
       case "thumbnail": {
         await call("document_read", { kind: "outline" });
         const word = (notes ?? project.title).split(/\s+/).filter(Boolean).slice(0, 2).join(" ").toUpperCase();
-        const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours." });
+        const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours.", imagePrompt: `A YouTube thumbnail, 16:9, 1280 by 720. One large flat circle in a bright accent colour on the right, filling half the frame, on a dark background that is lighter behind the circle and darker at the corners. On the left, the words "${word}" in huge heavy white sans-serif capitals with a thick dark outline. No other text anywhere, no logos, no watermark, no extra objects, and nothing in the bottom-right corner. High contrast, bold simple shapes, readable at 160 pixels wide. A sample prompt from the stand-in runner.` });
         text = `Designed thumbnail version ${saved.version}.`;
         break;
       }

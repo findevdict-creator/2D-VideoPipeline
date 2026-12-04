@@ -1402,7 +1402,7 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
     <section className="card">
       <h3>Thumbnail</h3>
       <p className="muted">
-        Claude designs a thumbnail for the video, 1280 by 720, following the studio's guide for thumbnails that get clicked: one subject, at most three words, strong contrast, and a reason to be curious. It goes into every 16:9 export.
+        Claude designs one thumbnail for the video, 1280 by 720, following the studio's guide for thumbnails that get clicked: one subject, at most three words, strong contrast, readable at phone size, and a reason to be curious that the title does not already give. It goes into every 16:9 export. With it comes a prompt to paste into an image model such as Nano Banana, which makes the same thumbnail as a rendered picture.
       </p>
       {design?.url ? (
         <div className="thumbnail">
@@ -1439,6 +1439,7 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
       ) : design ? (
         <p className="muted">A design is saved, but it has not been drawn on this computer.</p>
       ) : null}
+      {design?.imagePrompt && <CopyField label="Prompt for an image model (Nano Banana)" value={design.imagePrompt} rows={7} count={`${design.imagePrompt.split(/\s+/).length} words`} onChange={() => {}} />}
       {failed && !designing && <p className="notice notice-bad">The last design run failed: {failed.split("\n")[0]}</p>}
       {designing ? (
         <p className="notice">Claude is designing the thumbnail. It draws a version, looks at it small, and improves it, which takes a few minutes. Progress is on the Activity tab.</p>

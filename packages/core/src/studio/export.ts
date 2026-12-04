@@ -21,7 +21,7 @@ import { getChapter, listChapters } from "./store/chapters.js";
 import { fromRow, fromRows } from "./store/mapping.js";
 import { getProject, projectPaths, type Project } from "./store/projects.js";
 import { getScene, type Scene } from "./store/scenes.js";
-import { copyThumbnail } from "./thumbnail.js";
+import { copyThumbnail, writeImagePrompt } from "./thumbnail.js";
 import { fullDescription, getYouTubeDetails, uploadSheet } from "./youtube.js";
 import { photoCredits } from "./photos.js";
 
@@ -386,6 +386,8 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   try {
     const designed = format === "landscape" && (await copyThumbnail(studio, project.id, thumbnail));
     if (!designed) await ffmpeg(["-ss", ((first.frames * 0.8) / project.fps).toFixed(3), "-i", video, "-frames:v", "1", "-q:v", "2", thumbnail]);
+    // The prompt that makes the same thumbnail with an image model goes along, ready to paste.
+    else writeImagePrompt(studio, project.id, path.join(folder, "thumbnail-prompt.txt"));
   } catch (err) {
     notes.push(`The thumbnail could not be made: ${(err as Error).message.split("\n")[0]}`);
   }

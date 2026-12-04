@@ -10,6 +10,35 @@ The studio's rules for a video people click and keep watching are in
 it when they write; this skill is for checking what they wrote and for acting on real
 numbers afterwards.
 
+## The standing rules
+
+These hold for every video. The guides carry them in full; check each one before a script,
+a title or a thumbnail is handed over, and do not relax one without the person saying so.
+
+Hook, the first thirty seconds:
+
+- Open on the most dramatic true moment or claim. No intro, no channel name, no "in this
+  video".
+- By 0:10 the stakes are said in one sentence and the key visual is on screen.
+- Every 30 to 45 seconds a new question or a reveal, to the end of the video.
+
+Titles:
+
+- Five options, each under 60 characters, hook word first.
+- The video fully delivers what the title promises. No hype it cannot back up.
+- Written from the viewer's search or curiosity, not as a summary.
+
+Thumbnails (`packages/lib/guides/thumbnail-design.md`):
+
+- One subject, high contrast, at most three big words, readable at phone size. The picture
+  at 160 pixels wide decides.
+- The thumbnail adds curiosity. It never repeats the title.
+- One thumbnail per video, and with it a ready-to-paste prompt for an image model such as
+  Nano Banana that makes the same thumbnail as a rendered picture.
+
+Length: a long-form video runs five to eight minutes. A script that runs longer is cut,
+starting with what is off the promise.
+
 ## Check a script
 
 Run the check once the scene lists are written, before the scenes are built, because a
@@ -31,9 +60,10 @@ Act on findings from the most severe down:
   or to a chapter's scene list. Send it as the review note on that outline or chapter.
 - A finding on one scene is a review note on that scene.
 - A finding on the title and thumbnail: write the upload details again
-  (`npm run studio -- youtube <project> --notes "..."`) or ask for a new thumbnail
-  (`npm run studio -- thumbnail <project> --notes "..."`). They are a pair: neither repeats
-  a word of the other.
+  (`npm run studio -- youtube <project> --notes "..."`), which gives five titles, or ask
+  for a new thumbnail (`npm run studio -- thumbnail <project> --notes "..."`), which draws
+  one and writes its image prompt. They are a pair: neither repeats a word of the other.
+  The export folder holds `thumbnail.jpg` and `thumbnail-prompt.txt`.
 
 Run the check again after the changes. Stop when the verdict is "ready"; do not chase low
 findings.
@@ -72,6 +102,15 @@ How to read them:
 - Low CTR: the title and thumbnail do not open a question for the people being shown the
   video. Half of all channels sit between 2% and 10%, and CTR falls as a video is shown
   more widely, so compare with the channel's own earlier videos, not with a target.
+- CTR under 2% on a video that has been shown for a few days: the packaging is the first
+  thing to change. Ask for a new thumbnail from another angle and pick the
+  title from the five by the viewer's question, not by what sums the video up.
+- 40% or more gone by 1:00: the opening. Check, in this order, that the first sentence is
+  the most dramatic moment the video has, that the stakes are said by 0:10, that the
+  thumbnail's subject is on screen by 0:10, and that the first real piece of the answer
+  arrives by 0:30. Then look for the first stretch of 45 seconds without a new question.
+- An average view duration that is a small share of a video over eight minutes: the video
+  is too long for what it promises. Cut it to five to eight minutes before anything else.
 - Good CTR and a low share still watching at 0:30: the opening does not deliver on what the
   title and thumbnail promised. Fix the first sentence or the packaging, whichever is
   wrong about the video.

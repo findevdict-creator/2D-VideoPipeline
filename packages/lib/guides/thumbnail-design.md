@@ -137,24 +137,43 @@ read a word.
 - The video's theme font and its accent colour are the starting point. Do not pick a new
   display font for one thumbnail.
 
-## A second angle
+## One thumbnail, and a prompt for an image model
 
-The person tests more than one thumbnail on a video, and makes the others elsewhere, often
-with an image generator. A test only teaches something when the thumbnails differ in idea,
-not in shade.
+Every video gets one thumbnail: the single strongest idea, drawn once and improved until it
+passes the stamp test. Do not draw alternatives.
 
-- Name the angle you drew in one or two words: the paradox, the result, the object, the
-  number, the mistake, the comparison.
-- Name one or two other angles on the same promise, a sentence each, that would look
-  nothing like yours. If you drew the paradox as a diagram, the other might be the real
-  object, photographed, with the surprising number.
-- A drawn thumbnail is exact: clean shapes, a diagram that is true to the video, text that
-  is spelled right. Lean on that. Leave realism and texture to the generated one.
+With it you write an image prompt: a ready-to-paste text prompt for an image model such as
+Nano Banana, so the person can make the same thumbnail as a rendered picture. A drawn
+thumbnail is exact and flat; a generated one has light, material and depth. The prompt
+describes the thumbnail you drew, not a different idea, and it carries every rule of this
+guide in its own words, because the image model has not read the guide.
+
+Write it as one block of plain text, in full sentences, in this order:
+
+1. What it is and its shape: "A YouTube thumbnail, 16:9, 1280 by 720."
+2. The one subject: what it is, its material and colour, how large it is in the frame (40
+   to 60 percent), on which side, and the unfinished moment it is caught in.
+3. The background: one saturated colour or a strong gradient, named, lighter behind the
+   subject and darker at the corners. Nothing else in it.
+4. The words, when there are any: the exact text in double quotes, at most three words, in
+   capitals, with where it sits, the heavy sans-serif weight, the fill colour and the thick
+   dark outline. Say that there is no other text anywhere in the image.
+5. The emphasis device, if the design has one: the arrow or circle, its colour, and the
+   exact spot it points at.
+6. Light and finish: a bright rim light that separates the subject from the background,
+   high contrast, bold simple shapes, readable at 160 pixels wide.
+7. What to leave out: no logos, no watermark, no extra objects, no people unless the design
+   has one, no small detail, and nothing in the bottom-right corner, where YouTube prints
+   the video's length.
+
+Name colours in words and as hex values from the video's theme. Name no brand, no living
+person and no artist's style. Keep it under 200 words.
 
 ## The stamp test
 
 You are shown the thumbnail three times: full size, at 320 by 180, and at 160 by 90, which
-is how it looks on a phone. Judge the two small ones.
+is how it looks on a phone. Judge the two small ones, and let the one that is 160 pixels
+wide decide: a thumbnail that only works larger does not work.
 
 1. In one second, can you say what the video is about and why you would click?
 2. Can you read every word?
@@ -169,6 +188,8 @@ is how it looks on a phone. Judge the two small ones.
 10. Is the question still open, with the answer not shown?
 11. Will the viewer see this subject in the first seconds of the video?
 12. Is the accent colour used once?
+13. Does the image prompt describe this thumbnail, with its words in quotes, its one
+    subject, and the rules an image model would otherwise break?
 
 If any answer is no, change the design and look again. Two or three rounds are normal.
 
