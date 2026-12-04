@@ -7,7 +7,7 @@ import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
+import { checkImagePrompt, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src/studio/voices.js";
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
@@ -27,7 +27,7 @@ test("the design guides exist and the runs that draw are told to read them", () 
   const scene = fs.readFileSync(DESIGN_GUIDE, "utf8");
   for (const heading of ["## One idea, one focal point", "## Layout", "## Text", "## Colour", "## Motion", "## Before you hand the scene over"]) assert.ok(scene.includes(heading), heading);
   const thumbnail = fs.readFileSync(THUMBNAIL_GUIDE, "utf8");
-  for (const heading of ["## The three-element rule", "## Curiosity", "## Text", "## Colour and contrast", "## Stand out from the feed", "## One style across videos", "## Three variants", "## The stamp test"]) assert.ok(thumbnail.includes(heading), heading);
+  for (const heading of ["## The three-element rule", "## Curiosity", "## Text", "## Colour and contrast", "## Stand out from the feed", "## One style across videos", "## One thumbnail, and a prompt for an image model", "## The stamp test"]) assert.ok(thumbnail.includes(heading), heading);
   assert.ok(systemPrompt("scene").includes(DESIGN_GUIDE));
   assert.ok(systemPrompt("foundation").includes(DESIGN_GUIDE));
   assert.ok(systemPrompt("thumbnail").includes(THUMBNAIL_GUIDE));
@@ -179,7 +179,7 @@ test("the retention guide exists and the runs that plan and write are told to re
   for (const fromScript of [true, false]) assert.match(systemPrompt("chapter", { fromScript }), /"Key visual".*on screen within the first ten seconds/);
   const guide = fs.readFileSync(RETENTION_GUIDE, "utf8");
   for (const rule of ["## The title", "## Length", "five to eight minutes", "By ten seconds the key visual is on screen", "Every 30 to 45 seconds", "hook word comes first"]) assert.ok(guide.includes(rule), rule);
-  assert.ok(fs.readFileSync(THUMBNAIL_GUIDE, "utf8").includes("## Three variants"));
+  assert.ok(fs.readFileSync(THUMBNAIL_GUIDE, "utf8").includes("## One thumbnail, and a prompt for an image model"));
   assert.match(systemPrompt("thumbnail"), /never repeats a word of the title/);
   assert.match(systemPrompt("chapter"), /no recap of what was covered/);
 });
@@ -384,19 +384,24 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   const second = getThumbnail(studio, project.id)!;
   assert.deepEqual([second.version, second.text], [2, "SOUND WAVES"]);
 
-  // A video has three thumbnails, each from another angle, to test against each other.
-  assert.deepEqual(second.variants!.map((v) => [v.variant, v.version, v.text, v.angle]), [[2, 2, "WHY?", "the question"], [3, 2, "LOOK", "the pointer"]]);
-  for (const v of second.variants!) assert.ok(fs.existsSync(projectPaths(studio, project).abs(v.source)), v.source);
+  // One thumbnail per video, and with it a prompt that makes the same picture with an image model.
+  assert.equal((second as any).variants, undefined);
+  assert.match(second.imagePrompt!, /^A YouTube thumbnail, 16:9.*"SOUND WAVES"/s);
   const designer = { studio, projectId: project.id, run, log: () => {} };
-  const third = (await callTool(designer, "thumbnail_save", { code: THUMB, variant: 3, text: "165 YEARS", angle: "the number" })).output as any;
-  assert.deepEqual([third.saved, third.variant, third.version, third.variantsSaved], [true, 3, 3, [1, 2, 3]]);
-  assert.equal(third.stillToDraw, undefined);
-  const after = getThumbnail(studio, project.id)!;
-  assert.deepEqual([after.version, after.text, after.variants!.map((v) => v.text)], [2, "SOUND WAVES", ["WHY?", "165 YEARS"]], "saving one variant leaves the other two");
-  // The same words on two variants are one idea drawn twice.
-  assert.match(((await callTool(designer, "thumbnail_save", { code: THUMB, variant: 2, text: "sound waves" })).output as any).problems.join(" "), /Variant 1 already carries the words "SOUND WAVES"/);
-  assert.equal((await callTool(designer, "thumbnail_save", { code: THUMB, variant: 4 })).ok, false);
-  for (const rule of ['"variant" 1, 2 or 3', "Test & compare", "first ten seconds"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
+  const bare = (await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS" })).output as any;
+  assert.match(bare.imagePromptMissing, /no image prompt yet/);
+  const PROMPT = `A YouTube thumbnail, 16:9, 1280 by 720. ${"One huge blue planet on the right on a bright orange background. ".repeat(4)} The words "165 YEARS" in heavy white capitals with a thick dark outline on the left. No other text, no logos, nothing in the bottom-right corner.`;
+  assert.match(((await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS", imagePrompt: "A planet." })).output as any).problems.join(" "), /too short.*Say "16:9".*does not contain the thumbnail's words, "165 YEARS"/s);
+  const withPrompt = (await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS", imagePrompt: PROMPT })).output as any;
+  assert.deepEqual([withPrompt.saved, withPrompt.imagePromptMissing], [true, undefined]);
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
+  assert.deepEqual(checkImagePrompt(PROMPT, "165 YEARS"), []);
+  // A redraw with the same words keeps the prompt; new words drop it, because it would describe the old picture.
+  await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS" });
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
+  await callTool(designer, "thumbnail_save", { code: THUMB, text: "SOUND WAVES" });
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, undefined);
+  for (const rule of ['"imagePrompt"', "Nano Banana", "a video gets one thumbnail", "first ten seconds"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
 
   // The tool belongs to thumbnail runs, and refuses what cannot be a thumbnail.
   const ctx = { studio, projectId: project.id, run, log: () => {} };
@@ -420,10 +425,10 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   const echo = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: title.split(" ").find((w) => w.length > 4)! })).output as any;
   assert.equal(echo.saved, false);
   assert.match(echo.problems.join(" "), /printed right under it/);
-  const angled = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "HOW?", angle: "the paradox", others: ["The real headphone, cut open, with the number 180."] })).output as any;
+  const angled = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "WHY?", angle: "the paradox", others: ["The real headphone, cut open, with the number 180."] })).output as any;
   assert.equal(angled.saved, true);
   assert.deepEqual([getThumbnail(studio, project.id)!.angle, getThumbnail(studio, project.id)!.others], ["the paradox", ["The real headphone, cut open, with the number 180."]]);
-  assert.equal(getThumbnail(studio, project.id)!.version, 3, "a refused design replaces nothing");
+  assert.equal(getThumbnail(studio, project.id)!.version, 7, "a refused design replaces nothing");
   o.stop();
   studio.close();
 });

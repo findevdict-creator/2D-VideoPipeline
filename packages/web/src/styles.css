@@ -181,7 +181,6 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 .thumbnail { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin: 10px 0; align-items: start; }
 .thumbnail img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }
 .thumbnail img.thumbnail-small { width: 160px; border-radius: 6px; }
-.thumbnail-variant { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 10px; margin: 8px 0; align-items: start; }
 .upload-details { display: grid; gap: 12px; margin: 10px 0; }
 .copy-field textarea { resize: vertical; }
 @media (max-width: 800px) { .thumbnail { grid-template-columns: 1fr; } }

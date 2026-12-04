@@ -20,7 +20,7 @@ import { listAssets, listProjectReferences, listSceneReferences, type Asset } fr
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
+import { checkImagePrompt, checkThumbnail, checkThumbnailText, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
@@ -700,15 +700,15 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "thumbnail_save",
     description:
-      "Save the video's thumbnail: a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720. Returns the picture at full size and at the sizes it is seen at in a list of videos. A video has three thumbnails, each from a different angle, for YouTube's \"Test & compare\": say which with \"variant\". Each save replaces the design of that variant and leaves the other two.",
+      "Save the video's thumbnail: a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720. Returns the picture at full size and at the size it is seen at in a list of videos. Each save replaces the design.",
     writers: ["thumbnail"],
     input: z.object({
       code: z.string().min(20),
-      variant: z.number().int().min(1).max(3).optional().describe("Which of the video's three thumbnails this is: 1 (the default, the one that goes into the export), 2 or 3. Save variant 1 first"),
       text: z.string().max(60).optional().describe("The words on the thumbnail, exactly as drawn: three at most, none of them a word in the upload title. Empty when it has none"),
       idea: z.string().max(400).optional().describe("The promise the thumbnail makes and why someone would click, in one or two sentences"),
       angle: z.string().max(40).optional().describe("The angle this thumbnail takes on the video's promise, in one or two words: the paradox, the result, the object, the number"),
       others: z.array(z.string().max(300)).max(3).optional().describe("The concepts you considered and did not draw, a sentence each"),
+      imagePrompt: z.string().max(3000).optional().describe("With your last save: a ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. One block of plain text: the 16:9 shape, the one subject, the background, the exact words in double quotes, the light, and what to leave out"),
     }),
     handler: async (ctx, input) => {
       scopeOf(ctx, ["thumbnail"]);
@@ -716,16 +716,10 @@ const tools: ToolDef<any>[] = [
       const project = getProject(studio, ctx.projectId);
       const problems = await checkThumbnail(studio, project, input.code);
       problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title, project.settings.checks));
+      if (input.imagePrompt?.trim()) problems.push(...checkImagePrompt(input.imagePrompt, input.text ?? ""));
       if (problems.length) return { saved: false, problems };
-      const variant = input.variant ?? 1;
-      const before = getThumbnail(studio, ctx.projectId);
-      if (variant > 1 && !before) return { saved: false, problems: ["Save variant 1 first: it is the thumbnail the others are tested against."] };
-      // Three thumbnails with the same words are one idea drawn three times, and a test between them teaches nothing.
-      const same = [...(variant === 1 ? [] : [{ variant: 1, text: before!.text }]), ...(before?.variants ?? [])].find((o) => o.variant !== variant && o.text.trim() && o.text.trim().toLowerCase() === (input.text ?? "").trim().toLowerCase());
-      if (same) return { saved: false, problems: [`Variant ${same.variant} already carries the words "${same.text}". Each variant takes a different angle, with its own words, subject and layout.`] };
       const saved = await saveThumbnail(studio, ctx.projectId, input);
-      const missing = [1, 2, 3].filter((n) => n !== 1 && !(saved.thumbnail.variants ?? []).some((v) => v.variant === n));
-      const result = { saved: true, variant, version: variant === 1 ? saved.thumbnail.version : saved.thumbnail.variants!.find((v) => v.variant === variant)!.version, size: THUMBNAIL_SIZE, variantsSaved: [1, ...(saved.thumbnail.variants ?? []).map((v) => v.variant)], ...(missing.length ? { stillToDraw: `Variant ${missing.join(" and ")}: the video needs all three, each from a different angle.` } : {}) };
+      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE, ...(saved.thumbnail.imagePrompt ? {} : { imagePromptMissing: 'This design has no image prompt yet. Give "imagePrompt" with your last save: the person pastes it into an image model to make this thumbnail as a rendered picture.' }) };
       if (saved.drawProblem) return { ...result, drawProblem: `The thumbnail could not be drawn: ${saved.drawProblem}. If that is a fault in the code, fix it and save again.` };
       if (!saved.image || !saved.small) return result;
       return {

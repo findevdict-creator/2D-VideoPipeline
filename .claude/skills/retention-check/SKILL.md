@@ -33,7 +33,8 @@ Thumbnails (`packages/lib/guides/thumbnail-design.md`):
 - One subject, high contrast, at most three big words, readable at phone size. The picture
   at 160 pixels wide decides.
 - The thumbnail adds curiosity. It never repeats the title.
-- Three distinct variants per video, for YouTube's "Test & compare".
+- One thumbnail per video, and with it a ready-to-paste prompt for an image model such as
+  Nano Banana that makes the same thumbnail as a rendered picture.
 
 Length: a long-form video runs five to eight minutes. A script that runs longer is cut,
 starting with what is off the promise.
@@ -60,9 +61,9 @@ Act on findings from the most severe down:
 - A finding on one scene is a review note on that scene.
 - A finding on the title and thumbnail: write the upload details again
   (`npm run studio -- youtube <project> --notes "..."`), which gives five titles, or ask
-  for new thumbnails (`npm run studio -- thumbnail <project> --notes "..."`), which draws
-  three variants. They are a pair: neither repeats a word of the other. The export folder
-  holds `thumbnail.jpg`, `thumbnail-2.jpg` and `thumbnail-3.jpg` for "Test & compare".
+  for a new thumbnail (`npm run studio -- thumbnail <project> --notes "..."`), which draws
+  one and writes its image prompt. They are a pair: neither repeats a word of the other.
+  The export folder holds `thumbnail.jpg` and `thumbnail-prompt.txt`.
 
 Run the check again after the changes. Stop when the verdict is "ready"; do not chase low
 findings.
@@ -102,7 +103,7 @@ How to read them:
   video. Half of all channels sit between 2% and 10%, and CTR falls as a video is shown
   more widely, so compare with the channel's own earlier videos, not with a target.
 - CTR under 2% on a video that has been shown for a few days: the packaging is the first
-  thing to change. Upload the three thumbnail variants to "Test & compare" and pick the
+  thing to change. Ask for a new thumbnail from another angle and pick the
   title from the five by the viewer's question, not by what sums the video up.
 - 40% or more gone by 1:00: the opening. Check, in this order, that the first sentence is
   the most dramatic moment the video has, that the stakes are said by 0:10, that the

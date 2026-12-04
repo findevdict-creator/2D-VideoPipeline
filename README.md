@@ -389,7 +389,7 @@ npm run studio -- export <project> --format shorts --subtitles off       # no su
 A package is a folder under `exports/` in the project:
 
 - the video, and its subtitles as an `.srt` file
-- `thumbnail.jpg`: the thumbnail Claude designed, when there is one and the export is 16:9, otherwise a frame from late in the first scene. With it come `thumbnail-2.jpg` and `thumbnail-3.jpg`, the other two variants, for YouTube's "Test & compare"
+- `thumbnail.jpg`: the thumbnail Claude designed, when there is one and the export is 16:9, otherwise a frame from late in the first scene., and `thumbnail-prompt.txt`, the prompt that makes the same thumbnail with an image model such as Nano Banana
 - `description.txt`: the title, the description, and the chapter times the way video sites read them (`0:00 The question`). With upload details written, this is the full description to paste, hashtags included
 - `youtube.txt`, when upload details are written: the title, other titles to try, the description and the tags as one comma-separated line
 - `export.json`: the format, size and length, and which version of each scene went in
@@ -431,9 +431,11 @@ Settings, each at the studio, project and video level, and at the scene level wh
 
 ### Thumbnail
 
-On the **Video** tab, "Design a thumbnail" has Claude design three for the video at 1280 by 720, each from a different angle, as soon as the outline exists. It follows [`packages/lib/guides/thumbnail-design.md`](packages/lib/guides/thumbnail-design.md), the studio's guide for thumbnails that get clicked: one promise, at most three elements, no more than three words of text that add to the title instead of repeating it, one large subject shown at its unfinished moment and seen in the video's first seconds, strong contrast with one accent colour, a look unlike the other thumbnails on the subject, one style from video to video, and nothing in the lower right corner where the video's length is shown. Claude sketches three ideas from different angles, draws all three as variants 1, 2 and 3, and checks each at 320 by 180 and at the 160 by 90 a phone shows before it saves. The studio refuses text of more than three words, any word that is in the upload title, and a variant with the same words as another. The card shows all three with the angle each takes, so that a test between them on YouTube teaches something.
+On the **Video** tab, "Design a thumbnail" has Claude design one for the video at 1280 by 720, as soon as the outline exists. It follows [`packages/lib/guides/thumbnail-design.md`](packages/lib/guides/thumbnail-design.md), the studio's guide for thumbnails that get clicked: one promise, at most three elements, no more than three words of text that add to the title instead of repeating it, one large subject shown at its unfinished moment and seen in the video's first ten seconds, strong contrast with one accent colour, a look unlike the other thumbnails on the subject, one style from video to video, and nothing in the lower right corner where the video's length is shown. Claude sketches three ideas from different angles, builds the strongest, and checks it at 320 by 180 and at the 160 by 90 a phone shows before it saves. The studio refuses text of more than three words and any word that is in the upload title.
 
-The card shows variant 1 at full size and at the small size, and the other two at the small size. "Ask for changes" takes a note ("make the number bigger", "try a red background") and makes a new version; earlier versions stay in the project's `thumbnail/` folder. The guide is a plain file you can edit.
+With the thumbnail Claude writes a **prompt for an image model** such as Nano Banana: one block of text that describes the same thumbnail (the 16:9 shape, the one subject, the background, the exact words, the light, and what to leave out), so you can make it as a rendered picture. The card shows it with a copy button, `studio thumbnail` prints it, and a 16:9 export carries it as `thumbnail-prompt.txt`.
+
+The card shows the thumbnail at full size and at the small size. "Ask for changes" takes a note ("make the number bigger", "try a red background") and makes a new version; earlier versions stay in the project's `thumbnail/` folder. The guide is a plain file you can edit.
 
 ```bash
 npm run studio -- thumbnail <project>
@@ -485,7 +487,7 @@ npm run studio -- answer <project>          # read the script again
 npm run studio -- answer <project> --yes    # build anyway
 ```
 
-YouTube can test up to three thumbnails and three titles against each other and keeps the one with the most watch time. Every video has three thumbnail variants and five titles for that: upload the three thumbnails, and choose the titles to test from the five.
+YouTube can test up to three thumbnails and three titles against each other and keeps the one with the most watch time. Every video has five titles to choose from for that. It has one thumbnail; to test a second, make one from the image prompt or ask for a new design from another angle.
 
 ## How Claude works on a project
 

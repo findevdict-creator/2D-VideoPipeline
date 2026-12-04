@@ -137,24 +137,37 @@ read a word.
 - The video's theme font and its accent colour are the starting point. Do not pick a new
   display font for one thumbnail.
 
-## Three variants
+## One thumbnail, and a prompt for an image model
 
-Every video gets three thumbnails, for YouTube's "Test & compare", which shows each to part
-of the audience and keeps the one that earns the most watch time. A test only teaches
-something when the thumbnails differ in idea, not in shade.
+Every video gets one thumbnail: the single strongest idea, drawn once and improved until it
+passes the stamp test. Do not draw alternatives.
 
-- Draw three, each from a different angle on the same promise: the paradox, the result, the
-  object, the number, the mistake, the comparison. Name each angle in one or two words.
-- The three would not be mistaken for one another at 160 pixels wide. Change the subject or
-  how it is shown, the words and the layout. The same picture with another word or another
-  background colour is one variant, not two.
-- Each one obeys every rule in this guide by itself and passes the stamp test by itself:
-  one subject, at most three words, none of them from the title, the question left open.
-- All three keep the channel's style: the same font, outline treatment and accent colour.
-- All three make a promise the video keeps. A variant that would win the click and lose the
-  viewer in the first ten seconds is not a candidate.
-- A drawn thumbnail is exact: clean shapes, a diagram that is true to the video, text that
-  is spelled right. Lean on that.
+With it you write an image prompt: a ready-to-paste text prompt for an image model such as
+Nano Banana, so the person can make the same thumbnail as a rendered picture. A drawn
+thumbnail is exact and flat; a generated one has light, material and depth. The prompt
+describes the thumbnail you drew, not a different idea, and it carries every rule of this
+guide in its own words, because the image model has not read the guide.
+
+Write it as one block of plain text, in full sentences, in this order:
+
+1. What it is and its shape: "A YouTube thumbnail, 16:9, 1280 by 720."
+2. The one subject: what it is, its material and colour, how large it is in the frame (40
+   to 60 percent), on which side, and the unfinished moment it is caught in.
+3. The background: one saturated colour or a strong gradient, named, lighter behind the
+   subject and darker at the corners. Nothing else in it.
+4. The words, when there are any: the exact text in double quotes, at most three words, in
+   capitals, with where it sits, the heavy sans-serif weight, the fill colour and the thick
+   dark outline. Say that there is no other text anywhere in the image.
+5. The emphasis device, if the design has one: the arrow or circle, its colour, and the
+   exact spot it points at.
+6. Light and finish: a bright rim light that separates the subject from the background,
+   high contrast, bold simple shapes, readable at 160 pixels wide.
+7. What to leave out: no logos, no watermark, no extra objects, no people unless the design
+   has one, no small detail, and nothing in the bottom-right corner, where YouTube prints
+   the video's length.
+
+Name colours in words and as hex values from the video's theme. Name no brand, no living
+person and no artist's style. Keep it under 200 words.
 
 ## The stamp test
 
@@ -175,8 +188,8 @@ wide decide: a thumbnail that only works larger does not work.
 10. Is the question still open, with the answer not shown?
 11. Will the viewer see this subject in the first seconds of the video?
 12. Is the accent colour used once?
-13. Beside the video's other two variants at 160 by 90, is this one plainly a different
-    idea?
+13. Does the image prompt describe this thumbnail, with its words in quotes, its one
+    subject, and the rules an image model would otherwise break?
 
 If any answer is no, change the design and look again. Two or three rounds are normal.
 

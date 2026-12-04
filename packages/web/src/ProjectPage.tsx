@@ -1402,7 +1402,7 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
     <section className="card">
       <h3>Thumbnail</h3>
       <p className="muted">
-        Claude designs three thumbnails for the video, 1280 by 720, each from a different angle, following the studio's guide for thumbnails that get clicked: one subject, at most three words, strong contrast, readable at phone size, and a reason to be curious that the title does not already give. All three go into every 16:9 export, ready for YouTube's "Test &amp; compare".
+        Claude designs one thumbnail for the video, 1280 by 720, following the studio's guide for thumbnails that get clicked: one subject, at most three words, strong contrast, readable at phone size, and a reason to be curious that the title does not already give. It goes into every 16:9 export. With it comes a prompt to paste into an image model such as Nano Banana, which makes the same thumbnail as a rendered picture.
       </p>
       {design?.url ? (
         <div className="thumbnail">
@@ -1420,30 +1420,7 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
               </p>
             )}
             {design.idea && <p className="muted small">{design.idea}</p>}
-            {design.variants.length > 0 && (
-              <div className="thumbnail-variants">
-                <p className="muted small">{design.angle ? `Variant 1 takes the angle "${design.angle}". ` : ""}The other variants, at the size a phone shows them. Upload all three to "Test &amp; compare" on YouTube, which keeps the one that earns the most watch time.</p>
-                {design.variants.map((v) => (
-                  <div key={v.variant} className="thumbnail-variant">
-                    {v.smallUrl ? <img className="thumbnail-small" src={v.smallUrl} alt={`Thumbnail variant ${v.variant}`} /> : <span className="muted small">Not drawn on this computer.</span>}
-                    <div className="small">
-                      <strong>
-                        Variant {v.variant}
-                        {v.angle ? `: ${v.angle}` : ""}
-                      </strong>
-                      {v.text ? ` · ${v.text}` : ""}
-                      {v.idea && <div className="muted">{v.idea}</div>}
-                      {v.url && (
-                        <a href={v.url} download={`thumbnail-${v.variant}.png`}>
-                          Download
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {design.variants.length === 0 && design.others.length > 0 && (
+            {design.others.length > 0 && (
               <div className="muted small">
                 {design.angle ? `This one takes the angle "${design.angle}". ` : ""}YouTube can test up to three thumbnails against each other, and a test teaches most when they differ in idea. Angles Claude did not draw, to ask for
                 here or to make elsewhere:
@@ -1462,9 +1439,10 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
       ) : design ? (
         <p className="muted">A design is saved, but it has not been drawn on this computer.</p>
       ) : null}
+      {design?.imagePrompt && <CopyField label="Prompt for an image model (Nano Banana)" value={design.imagePrompt} rows={7} count={`${design.imagePrompt.split(/\s+/).length} words`} onChange={() => {}} />}
       {failed && !designing && <p className="notice notice-bad">The last design run failed: {failed.split("\n")[0]}</p>}
       {designing ? (
-        <p className="notice">Claude is designing the three thumbnails. It draws each one, looks at it at phone size, and improves it, which takes several minutes. Progress is on the Activity tab.</p>
+        <p className="notice">Claude is designing the thumbnail. It draws a version, looks at it small, and improves it, which takes a few minutes. Progress is on the Activity tab.</p>
       ) : asking ? (
         <NotesBox
           label="Send to Claude"
