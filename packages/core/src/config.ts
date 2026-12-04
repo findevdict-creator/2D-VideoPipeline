@@ -215,8 +215,18 @@ const FileConfigSchema = z.object({
 export interface PipelineConfig {
   /** How agents are run. claude-cli uses your Claude Code login; agent-sdk uses ANTHROPIC_API_KEY. */
   runner: RunnerKind;
-  /** Model for every agent, for example "opus" (default) or "sonnet". */
+  /** Model for every agent of the original pipeline, for example "opus" (default) or "sonnet". */
   model?: string;
+  /**
+   * A model asked for with --model or PIPELINE_MODEL. In the studio it replaces the model of
+   * every stage, whatever the settings say. Efforts stay as set.
+   */
+  modelOverride?: string;
+  /**
+   * "model" from pipeline.config.json. In the studio it is the model of every stage that no
+   * level of the settings sets, in place of the built-in ones.
+   */
+  fileModel?: string;
   /** Where production folders are created. */
   productionsDir: string;
   /** How many Director review rounds an agent gets before the work goes to you. */
@@ -304,6 +314,8 @@ export function loadConfig(overrides: ConfigOverrides = {}): PipelineConfig {
     runner,
     // Pinned so a Claude Code default that needs extra usage credits does not stop the run.
     model: overrides.model ?? process.env.PIPELINE_MODEL ?? file.model ?? "opus",
+    modelOverride: (overrides.modelOverride ?? overrides.model ?? process.env.PIPELINE_MODEL) || undefined,
+    fileModel: (overrides.fileModel ?? file.model) || undefined,
     productionsDir: path.resolve(
       rootDir,
       overrides.productionsDir ?? process.env.PIPELINE_PRODUCTIONS_DIR ?? file.productionsDir ?? "productions",

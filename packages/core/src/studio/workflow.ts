@@ -7,6 +7,7 @@ import { ffmpeg } from "./media/ffmpeg.js";
 import { Lanes } from "./runs/lanes.js";
 import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
+import { claudeFor, describeUse } from "./runs/claudeOptions.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
 import { answerGate } from "./answer.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
@@ -215,6 +216,8 @@ export class Orchestrator {
     fs.mkdirSync(cwd, { recursive: true });
 
     const task = taskPrompt(project, run, target);
+    // A scene may set its own model and effort; every other run follows its video.
+    const use = claudeFor(studio, run.targetKind, run.targetKind === "scene" ? { sceneId: run.targetId! } : { projectId: project.id });
     const request = {
       run,
       project,
@@ -223,7 +226,8 @@ export class Orchestrator {
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task,
       cwd,
       writesFiles: run.targetKind === "scene",
-      model: studio.config.model,
+      model: use.model,
+      effort: use.effort,
       onLog: log,
       onSession: (sessionId: string) => {
         run = updateRun(studio, runId, { claudeSessionId: sessionId });
@@ -231,6 +235,8 @@ export class Orchestrator {
       signal,
     };
     log("info", run.payload.continued ? `${run.agent} continues where it stopped when the studio closed${run.payload.notes ? `, on your notes: ${run.payload.notes}` : ""}` : `${run.agent} started${run.payload.notes ? ` on your notes: ${run.payload.notes}` : ""}`);
+    // The stand-in runner calls no model, so there is nothing to report.
+    if (this.runner.kind !== "mock") log("info", `Running on ${describeUse(use)}.`);
     const started = Date.now();
     const once = async (attempt: typeof request & { resumeSessionId?: string }) => {
       try {

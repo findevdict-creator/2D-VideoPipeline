@@ -641,6 +641,34 @@ Each level stores only what it sets itself. Everything else is inherited, and ea
 
 Defaults for a whole computer can also be given in `pipeline.config.json` under `settings`, with the same names the levels use, for example `{ "settings": { "three": { "engine": "blender-cycles" } } }`. They sit below the studio level.
 
+### Model and effort for each stage
+
+Claude does the work in stages, and each stage runs on its own model and at its own effort. Both are under **Settings → Claude**, at the studio, project and video level, and scene building can also be set for one scene, so a scene that keeps coming out wrong can be built again with more thought.
+
+| Stage | What it does | Model | Effort |
+|---|---|---|---|
+| Outline | Plans the promise, the thread and the chapters | `opus` | high |
+| Bible | Chooses the look and writes the rulebook | `opus` | high |
+| Shared parts | Builds shared components and characters | `opus` | medium |
+| Script | Writes the whole narration | `opus` | high |
+| Scene planning | Turns each chapter into its scene list | `opus` | medium |
+| Scene building | Writes and checks each scene's code | `opus` | medium |
+| Thumbnail | Designs the thumbnail | `opus` | medium |
+| Script checks | Coherence, answer and retention checks | `opus` | high |
+| Short jobs | Length recommendation, Shorts ideas, upload details, translations | `sonnet` | medium |
+
+The outline, the bible and the script are short and decide everything after them, so they get the most thought. Scene building is where most of a video's usage goes, so it is the stage to lower first when you run into your plan's limit: set its effort to low, or its model to `sonnet`.
+
+A model is a Claude Code name such as `opus`, `sonnet` or `haiku`, or a model's full name. An effort is one of low, medium, high, extra high (`xhigh`) and max, which is what Claude Code's `--effort` takes, or "The model's own", which passes none. A change applies to runs that start after it, and each run's log says what it ran on.
+
+In `pipeline.config.json` the same choices go under `settings`, by the stage's name in the file: `outline`, `bible`, `foundation`, `script`, `chapter`, `scene`, `thumbnail`, `checks` and `helpers`.
+
+```json
+{ "settings": { "claude": { "scene": { "model": "sonnet", "effort": "low" }, "script": { "effort": "max" } } } }
+```
+
+`npm run studio -- --model sonnet` (or `PIPELINE_MODEL`) still puts every stage on one model for as long as the studio runs, whatever the settings say; efforts stay as set. A top-level `"model"` in the config file is the model of every stage that no setting names.
+
 ### Machine settings
 
 In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and render settings described below apply to the studio too.
@@ -663,7 +691,7 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `render.manim.timeoutSec` | `600` | How long Manim may take to draw one scene before it is stopped |
 | `render.manim.latex` | `auto` | `off` shows equations as plain text even when LaTeX is installed |
 | `runner` | `claude-cli` | `mock` writes fixed samples instead of calling Claude. Also `--runner` or `PIPELINE_RUNNER` |
-| `model` | `opus` | Model for every run. Also `--model` or `PIPELINE_MODEL` |
+| `model` | empty | One model for every stage that no setting names, in place of the ones under [Model and effort for each stage](#model-and-effort-for-each-stage). `--model` or `PIPELINE_MODEL` replaces every stage's model |
 
 ## Development
 

@@ -83,11 +83,11 @@ export function sampleShortIdeas(title: string, count: number): ShortIdea[] {
 }
 
 /** Ask Claude for the angles. One question with no tools; nothing is created here. */
-export async function planShorts(studio: Studio, source: { title: string; description: string; outline?: string }, request: ShortsRequest, signal?: AbortSignal): Promise<ShortIdea[]> {
+export async function planShorts(studio: Studio, source: { title: string; description: string; outline?: string }, request: ShortsRequest, signal?: AbortSignal, projectId?: string): Promise<ShortIdea[]> {
   const { count, lengthSec } = checkShortsRequest(request);
   if (studio.config.runner === "mock") return sampleShortIdeas(source.title, count);
   const material = [`Title: ${source.title}`, `Description:\n${source.description}`, source.outline ? `The long video's outline:\n${source.outline}` : ""].filter(Boolean).join("\n\n");
-  return parseShortIdeas(await askClaude(studio, `${prompt(count, lengthSec)}${material}\n---\n`, signal, "Claude could not plan the Shorts", 180_000), count);
+  return parseShortIdeas(await askClaude(studio, `${prompt(count, lengthSec)}${material}\n---\n`, signal, "Claude could not plan the Shorts", 180_000, { stage: "helpers", projectId }), count);
 }
 
 /** The description a Short is planned and written from: its own angle first, then what the long video is about. */
@@ -111,7 +111,7 @@ export async function createShorts(studio: Studio, projectId: string, request: S
   const of = getProject(studio, projectId);
   if (of.kind !== "video") throw new Error("Shorts are planned from a video.");
   const outline = latestDocument(studio, of.id, "outline");
-  const ideas = await planShorts(studio, { title: of.title, description: of.description, outline: outline ? readDocument(studio, outline) : undefined }, { count, lengthSec }, signal);
+  const ideas = await planShorts(studio, { title: of.title, description: of.description, outline: outline ? readDocument(studio, outline) : undefined }, { count, lengthSec }, signal, of.id);
   const { voice, theme, tone, audience, captions, sfx, images, sceneTypes } = of.settings;
   const made: Project[] = [];
   for (const idea of ideas) {

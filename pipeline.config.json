@@ -1,6 +1,5 @@
 {
   "runner": "claude-cli",
-  "model": "opus",
   "maxDirectorRounds": 2,
   "voice": {
     "engine": "kokoro",

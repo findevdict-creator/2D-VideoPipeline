@@ -159,7 +159,7 @@ export async function writeYouTubeDetails(studio: Studio, projectId: string, opt
   const details =
     studio.config.runner === "mock"
       ? sampleDetails(studio, projectId)
-      : parseDetails(await askClaude(studio, `${PROMPT}${videoBrief(studio, projectId, opts.notes)}\n---\n`, opts.signal, "Claude could not write the upload details", 180_000));
+      : parseDetails(await askClaude(studio, `${PROMPT}${videoBrief(studio, projectId, opts.notes)}\n---\n`, opts.signal, "Claude could not write the upload details", 180_000, { stage: "helpers", projectId }));
   fs.writeFileSync(file(studio, project), JSON.stringify(details, null, 2) + "\n");
   studio.emit("project.updated", { projectId });
   return details;

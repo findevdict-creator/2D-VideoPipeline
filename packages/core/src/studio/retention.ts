@@ -256,7 +256,7 @@ export async function writeRetentionCheck(studio: Studio, projectId: string, opt
   const check =
     studio.config.runner === "mock"
       ? sampleRetentionCheck(measures, counted, lines)
-      : parseRetentionCheck(await askClaude(studio, `${PROMPT}${fs.readFileSync(RETENTION_GUIDE, "utf8")}\n---\n${retentionBrief(studio, projectId, lines, opts.notes)}\n---\n`, opts.signal, "Claude could not check the script", 300_000), measures, counted);
+      : parseRetentionCheck(await askClaude(studio, `${PROMPT}${fs.readFileSync(RETENTION_GUIDE, "utf8")}\n---\n${retentionBrief(studio, projectId, lines, opts.notes)}\n---\n`, opts.signal, "Claude could not check the script", 300_000, { stage: "checks", projectId }), measures, counted);
   fs.writeFileSync(file(studio, project), JSON.stringify(check, null, 2) + "\n");
   studio.emit("project.updated", { projectId });
   return check;

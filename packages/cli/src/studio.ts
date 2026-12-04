@@ -95,7 +95,7 @@ A scene is named by its label, such as 1.3, or by its id.
 Options:
   --workspace <folder>                   where studio.db and projects live (default: ~/VideoStudio, or STUDIO_WORKSPACE)
   --runner <claude-cli|mock>             how Claude runs: your Claude Code login, or a stand-in that writes fixed samples
-  --model <name>                         model for every agent
+  --model <name>                         one model for every stage, in place of the ones under Settings > Claude
   --final                                render or assemble at full quality (default: fast preview)
   --chapter <number>                     assemble one chapter only
   --label <text>                         name for an added asset

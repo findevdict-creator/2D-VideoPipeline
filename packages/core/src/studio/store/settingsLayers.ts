@@ -11,7 +11,7 @@
  */
 import type { PipelineConfig } from "../../config.js";
 import { nowIso } from "../ids.js";
-import { ProjectSettingsSchema, type ProjectSettings } from "../model/project.js";
+import { CLAUDE_STAGES, ProjectSettingsSchema, type ProjectSettings } from "../model/project.js";
 import type { Studio } from "../studio.js";
 
 export const LEVELS = ["studio", "project", "video", "scene"] as const;
@@ -87,6 +87,8 @@ export function configTree(config: PipelineConfig): Tree {
     images: { maxPerVideo: studio.images.maxPerProject },
     quality: { crf: render.crf, previewCrf: render.previewCrf, previewScale: render.previewScale, stillScale: render.stillScale, stillsPerScene: animator.stillsPerScene },
   };
+  // One model named for the whole file is every stage's model, unless "settings" names one for a stage.
+  if (config.fileModel) fromFile.claude = Object.fromEntries(CLAUDE_STAGES.map((s) => [s, { model: config.fileModel }]));
   return deepMerge(fromFile, config.settings ?? {});
 }
 
