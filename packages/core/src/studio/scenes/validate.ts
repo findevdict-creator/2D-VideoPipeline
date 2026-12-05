@@ -1,3 +1,4 @@
+import { lookOnly } from "../research.js";
 import { is3d, type SceneSpec } from "../model/scene.js";
 import type { Studio } from "../studio.js";
 import { findAsset } from "../store/assets.js";
@@ -15,6 +16,7 @@ export function checkSpecAssets(studio: Studio, projectId: string, spec: SceneSp
     const asset = findAsset(studio, projectId, assetId);
     if (!asset) problems.push(`${where}: there is no asset with the id "${assetId}" in this project. Use asset_list to see what exists.`);
     else if (!kinds.includes(asset.kind)) problems.push(`${where}: asset "${assetId}" is ${article(asset.kind)}, but this needs ${kinds.map(article).join(" or ")}`);
+    else if (lookOnly(asset)) problems.push(`${where}: "${asset.label}" was found on the web without a licence that clearly allows showing it, so it is for looking at only and cannot be in a scene. Draw the thing, or use a picture the person may show`);
     return asset;
   };
 

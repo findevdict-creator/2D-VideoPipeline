@@ -62,6 +62,7 @@ const choice = (key: string, section: string, label: string, help: string, lowes
 
 /** The stages as a person meets them, and what each one does. */
 export const STAGE_LABELS: Record<ClaudeStage, { label: string; does: string }> = {
+  research: { label: "Research", does: "Searches the web before the outline and proposes sources and pictures for you to pick from." },
   outline: { label: "Outline", does: "Plans the video: its promise, its thread and its chapters. Short, and everything after follows from it." },
   bible: { label: "Bible", does: "Chooses the look and writes the rulebook every scene follows." },
   foundation: { label: "Shared parts", does: "Builds the components and characters that scenes share." },

@@ -3,7 +3,7 @@ import path from "node:path";
 import { slugify } from "../../production.js";
 import { dimensions } from "../../render/project.js";
 import { newId, nowIso } from "../ids.js";
-import { NewProjectSchema, ProjectSettingsSchema, type NewProject, type ProjectSettings, type ProjectStage } from "../model/project.js";
+import { ASPECTS, BacklogEntrySchema, NewProjectSchema, ProjectSettingsSchema, type NewProject, type ProjectSettings, type ProjectStage } from "../model/project.js";
 import type { Studio } from "../studio.js";
 import { fromRow, fromRows } from "./mapping.js";
 import { diffLeaves, deepMerge, readLayer, settingsFor, writeLayer, type Tree } from "./settingsLayers.js";
@@ -33,9 +33,20 @@ export interface Project {
   shortIdea: string;
   /** Set while the video is archived: kept whole, and left out of the lists. */
   archivedAt: string | null;
+  /** What the person noted about the video in the backlog: its angle, its hook, who it is for. */
+  notes: string;
+  /** When the person wants it out, as YYYY-MM-DD. */
+  targetDate: string | null;
+  /** Until the outline is started: "idea" for a thought, "ready" for a video that can be started. */
+  planStatus: PlanStatus;
+  /** Where it stands in the backlog, lowest first. Null when it was never placed. */
+  planOrder: number | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export const PLAN_STATUSES = ["idea", "ready"] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
 /** Where a project's files live. Database rows store paths relative to `dir`, with forward slashes. */
 export function projectPaths(studio: Studio, project: Pick<Project, "slug">) {
@@ -65,10 +76,15 @@ export interface NewProjectExtras {
   kind?: Project["kind"];
   shortOf?: string;
   shortIdea?: string;
+  /** What the backlog keeps with a video. */
+  notes?: string;
+  targetDate?: string | null;
+  planStatus?: PlanStatus;
 }
 
 export function createProject(studio: Studio, input: NewProject, extras: NewProjectExtras = {}): Project {
-  const data = NewProjectSchema.parse(input);
+  // A video noted in the backlog may be a title only. One that is started straight away needs its description.
+  const data = extras.planStatus ? { ...BacklogEntrySchema.parse(input), title: BacklogEntrySchema.parse(input).title as string | undefined } : NewProjectSchema.parse(input);
   const group = data.groupId ? studio.db.get<{ id: string }>("SELECT id FROM project_groups WHERE id = ? OR slug = ?", [data.groupId, data.groupId]) : undefined;
   if (data.groupId && !group) throw new Error(`No project called "${data.groupId}"`);
   const title = data.title ?? titleFrom(data.description);
@@ -86,8 +102,8 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
   const id = newId("prj");
   const stamp = nowIso();
   studio.db.run(
-    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, created_at, updated_at)
-     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :stamp, :stamp)`,
+    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, notes, target_date, plan_status, created_at, updated_at)
+     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :notes, :targetDate, :planStatus, :stamp, :stamp)`,
     {
       id,
       slug,
@@ -103,6 +119,9 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
       kind: extras.kind ?? "video",
       shortOf: extras.shortOf ?? null,
       shortIdea: extras.shortIdea ?? "",
+      notes: extras.notes?.trim() ?? "",
+      targetDate: checkDate(extras.targetDate),
+      planStatus: extras.planStatus ?? "ready",
       stamp,
     },
   );
@@ -155,7 +174,17 @@ export function deleteProject(studio: Studio, id: string): void {
 export function updateProject(
   studio: Studio,
   id: string,
-  patch: { title?: string; description?: string; stage?: ProjectStage; targetDurationSec?: number; settings?: DeepPartial<ProjectSettings> },
+  patch: {
+    title?: string;
+    description?: string;
+    stage?: ProjectStage;
+    targetDurationSec?: number;
+    settings?: DeepPartial<ProjectSettings>;
+    notes?: string;
+    /** Null takes the date away. */
+    targetDate?: string | null;
+    planStatus?: PlanStatus;
+  },
 ): Project {
   const current = getProject(studio, id);
   let settings = current.settings;
@@ -167,7 +196,7 @@ export function updateProject(
   }
   studio.db.run(
     `UPDATE projects SET title = :title, description = :description, stage = :stage, target_duration_sec = :target,
-       settings_json = :settings, updated_at = :stamp WHERE id = :id`,
+       settings_json = :settings, notes = :notes, target_date = :targetDate, plan_status = :planStatus, updated_at = :stamp WHERE id = :id`,
     {
       id: current.id,
       title: patch.title ?? current.title,
@@ -175,11 +204,61 @@ export function updateProject(
       stage: patch.stage ?? current.stage,
       target: patch.targetDurationSec ?? current.targetDurationSec,
       settings: JSON.stringify(settings),
+      notes: patch.notes?.trim() ?? current.notes,
+      targetDate: patch.targetDate === undefined ? current.targetDate : checkDate(patch.targetDate),
+      planStatus: patch.planStatus ?? current.planStatus,
       stamp: nowIso(),
     },
   );
   studio.emit("project.updated", { projectId: current.id });
   return getProject(studio, current.id);
+}
+
+/** A date as the backlog keeps it, YYYY-MM-DD, or null for none. */
+function checkDate(given: string | null | undefined): string | null {
+  const text = given?.trim();
+  if (!text) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(Date.parse(`${text}T00:00:00Z`))) throw new Error(`"${text}" is not a date. Give it as year-month-day, such as 2027-01-31.`);
+  return text;
+}
+
+/**
+ * Whether anything of the video itself has been written or asked for. Until then it waits
+ * in the backlog. Research does not start a video: it is done before the outline.
+ */
+export function videoStarted(studio: Studio, project: Pick<Project, "id" | "stage">): boolean {
+  if (project.stage !== "outline") return true;
+  return Boolean(
+    studio.db.get("SELECT 1 FROM documents WHERE project_id = ? AND kind <> 'research' LIMIT 1", [project.id]) ??
+      studio.db.get("SELECT 1 FROM agent_runs WHERE project_id = ? AND target_kind <> 'research' LIMIT 1", [project.id]),
+  );
+}
+
+/** Change a video's shape. Only while nothing of it is written: everything after the outline is planned for the frame. */
+export function setAspect(studio: Studio, id: string, aspect: string): Project {
+  const project = getProject(studio, id);
+  if (!(ASPECTS as readonly string[]).includes(aspect)) throw new Error(`A video's shape is one of: ${ASPECTS.join(", ")}.`);
+  if (videoStarted(studio, project)) throw new Error("The shape is fixed once the outline is started, because everything after it is planned for that frame. Export the finished video in another shape instead.");
+  const { width, height } = dimensions(aspect as Project["aspect"], studio.config.render.resolution);
+  studio.db.run("UPDATE projects SET aspect = ?, width = ?, height = ?, updated_at = ? WHERE id = ?", [aspect, width, height, nowIso(), project.id]);
+  studio.emit("project.updated", { projectId: project.id });
+  return getProject(studio, project.id);
+}
+
+/**
+ * Put videos in the order given, for the backlog. Videos left out keep their place among
+ * themselves and follow the ones named.
+ */
+export function orderBacklog(studio: Studio, ids: string[]): void {
+  studio.db.tx(() => {
+    ids.forEach((id, i) => studio.db.run("UPDATE projects SET plan_order = ? WHERE id = ? AND kind = 'video'", [i + 1, id]));
+  });
+  studio.emit("project.updated", {});
+}
+
+/** Videos in backlog order: the placed ones first, then the rest, oldest first. */
+export function inBacklogOrder<T extends Pick<Project, "planOrder" | "createdAt">>(videos: T[]): T[] {
+  return [...videos].sort((a, b) => (a.planOrder ?? Infinity) - (b.planOrder ?? Infinity) || a.createdAt.localeCompare(b.createdAt));
 }
 
 /**

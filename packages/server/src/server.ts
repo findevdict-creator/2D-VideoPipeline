@@ -11,13 +11,15 @@ import { build } from "esbuild";
 import { REPO_ROOT } from "@studio/core/paths";
 import { serve } from "@studio/core/studio/media/fileServer";
 import { REFERENCE_ROLES } from "@studio/core/studio/model/asset";
-import { NewProjectSchema, ProjectSettingsSchema, type ProjectSettings } from "@studio/core/studio/model/project";
+import { BacklogEntrySchema, NewProjectSchema, ProjectSettingsSchema, type ProjectSettings } from "@studio/core/studio/model/project";
 import type { Studio } from "@studio/core/studio/studio";
 import { deleteAsset, getAsset, importAsset, setProjectReference, setSceneReference, updateAsset } from "@studio/core/studio/store/assets";
 import { assetPreview } from "@studio/core/studio/assets/preview";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { getChapter } from "@studio/core/studio/store/chapters";
-import { archiveProject, createProject, deleteProject, getProject, updateProject } from "@studio/core/studio/store/projects";
+import { archiveProject, createProject, deleteProject, getProject, orderBacklog, PLAN_STATUSES, setAspect, updateProject, type PlanStatus } from "@studio/core/studio/store/projects";
+import { dismissResearch, importResearch, keepBrief, researchInfo, setLookOnly } from "@studio/core/studio/research";
+import { scriptMarkdown } from "@studio/core/studio/scriptExport";
 import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
 import { generateImage, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
@@ -198,6 +200,72 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }
     return { slug: project.slug, shorts: made, ...(shortsError ? { shortsError } : {}) };
   });
+  // ---------- The backlog: videos noted before any of them is started ----------
+  route("POST", "/api/backlog", async ({ body }) => {
+    const given: unknown[] = Array.isArray(body?.entries) ? body.entries : [body];
+    if (!given.length || given.length > 100) throw new Refused("Add between 1 and 100 videos at a time.");
+    // Every entry is checked before any is made, so a mistake in one line leaves nothing half-added.
+    const entries = given.map((entry, i) => {
+      const parsed = BacklogEntrySchema.safeParse(entry);
+      if (!parsed.success) throw new Refused(`${given.length > 1 ? `Line ${i + 1}: ` : ""}${parsed.error.issues.map((issue) => issue.message).join(". ")}`);
+      const e = (entry ?? {}) as Record<string, unknown>;
+      const status = (PLAN_STATUSES as readonly string[]).includes(String(e.planStatus)) ? (e.planStatus as PlanStatus) : parsed.data.description.trim().length >= 10 ? "ready" : "idea";
+      return { input: parsed.data, notes: typeof e.notes === "string" ? e.notes : "", targetDate: typeof e.targetDate === "string" ? e.targetDate : null, planStatus: status };
+    });
+    const slugs: string[] = [];
+    for (const entry of entries) {
+      const project = await refuse(() => createProject(studio, entry.input, { notes: entry.notes, targetDate: entry.targetDate, planStatus: entry.planStatus }));
+      for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);
+      slugs.push(project.slug);
+    }
+    return { slugs };
+  });
+  route("POST", "/api/backlog/order", ({ body }) => {
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((id: unknown): id is string => typeof id === "string") : [];
+    orderBacklog(studio, ids.map((id: string) => getProject(studio, id).id));
+    return { ok: true };
+  });
+  /** A video's shape can still be changed while nothing of it has been drawn. */
+  route("POST", "/api/projects/:project/shape", ({ params, body }) =>
+    refuse(() => {
+      setAspect(studio, getProject(studio, params.project!).id, String(body?.aspect ?? ""));
+      return { ok: true };
+    }),
+  );
+
+  // ---------- Research: Claude proposes, the person picks what is fetched ----------
+  route("POST", "/api/projects/:project/research", ({ params, body }) => refuse(() => ({ run: o.research(getProject(studio, params.project!).id, typeof body?.focus === "string" ? body.focus : undefined).id })));
+  const itemIds = (body: any): string[] => (Array.isArray(body?.items) ? body.items.filter((id: unknown): id is string => typeof id === "string") : []);
+  route("POST", "/api/projects/:project/research/import", async ({ params, body }) => {
+    const project = getProject(studio, params.project!);
+    const ids = itemIds(body);
+    if (!ids.length) throw new Refused("Tick what you want to import first.");
+    const done = await refuse(() => importResearch(studio, project.id, ids, { allowLocal: studio.config.runner === "mock" }));
+    for (const asset of done.added) prepare(asset);
+    await share(project.id);
+    return { added: done.added.map((a) => a.id), failed: done.failed };
+  });
+  route("POST", "/api/projects/:project/research/dismiss", ({ params, body }) =>
+    refuse(() => {
+      dismissResearch(studio, getProject(studio, params.project!).id, itemIds(body), body?.dismissed !== false);
+      return { ok: true };
+    }),
+  );
+  route("POST", "/api/projects/:project/research/brief", async ({ params }) => {
+    const project = getProject(studio, params.project!);
+    const asset = await refuse(() => keepBrief(studio, project.id));
+    prepare(asset);
+    return { id: asset.id };
+  });
+  route("POST", "/api/assets/:asset/look-only", ({ params, body }) => refuse(() => ({ lookOnly: researchInfo(setLookOnly(studio, params.asset!, body?.lookOnly !== false))?.lookOnly === true })));
+
+  // ---------- The script as a file, for review outside the studio ----------
+  route("GET", "/api/projects/:project/script.md", async ({ params, res }) => {
+    const { fileName, markdown } = await refuse(() => scriptMarkdown(studio, getProject(studio, params.project!).id));
+    res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": `attachment; filename="${fileName}"`, "Cache-Control": "no-store", "Content-Length": Buffer.byteLength(markdown) });
+    res.end(markdown);
+  });
+
   /** Plan Shorts from a video and make each as a video of its own. With `start`, their outlines are written straight away. */
   const makeShorts = async (projectId: string, request: { count: number; lengthSec: number }, start: boolean) => {
     const shorts = await createShorts(studio, projectId, request);
@@ -216,7 +284,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }
   });
   route("GET", "/api/projects/:project", ({ params }) => projectSnapshot(studio, o, params.project!));
-  route("PATCH", "/api/projects/:project", ({ params, body }) => {
+  route("PATCH", "/api/projects/:project", async ({ params, body }) => {
     const project = getProject(studio, params.project!);
     // Only what the request names is changed. A group such as the theme or the music may be sent in part, and the rest of it stays.
     const given: Record<string, unknown> | undefined = body.settings && typeof body.settings === "object" ? body.settings : undefined;
@@ -231,7 +299,22 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }
     // A new look puts the scenes already drawn out of date, so it goes through the call that marks them.
     const { theme, ...rest } = patch;
-    updateProject(studio, project.id, { title: body.title, description: body.description, targetDurationSec: body.targetDurationSec, settings: given ? rest : undefined });
+    // The brief: what the backlog keeps with a video. The date is cleared with null or an empty string.
+    const planStatus = body.planStatus === undefined ? undefined : (PLAN_STATUSES as readonly string[]).includes(body.planStatus) ? (body.planStatus as PlanStatus) : undefined;
+    if (body.planStatus !== undefined && !planStatus) throw new Refused(`A video in the backlog is one of: ${PLAN_STATUSES.join(", ")}.`);
+    if (typeof body.title === "string" && body.title.trim().length < 2) throw new Refused("Give the video a title.");
+    if (typeof body.targetDurationSec === "number" && !NewProjectSchema.shape.targetDurationSec.safeParse(body.targetDurationSec).success) throw new Refused("A video is between 10 seconds and 60 minutes long.");
+    await refuse(() =>
+      updateProject(studio, project.id, {
+        title: typeof body.title === "string" ? body.title.trim() : undefined,
+        description: typeof body.description === "string" ? body.description.trim() : undefined,
+        targetDurationSec: body.targetDurationSec,
+        settings: given ? rest : undefined,
+        notes: typeof body.notes === "string" ? body.notes : undefined,
+        targetDate: body.targetDate === undefined ? undefined : body.targetDate || null,
+        planStatus,
+      }),
+    );
     const stale = theme ? setTheme(studio, project.id, theme) : [];
     return { ok: true, scenesNowStale: stale.length };
   });
@@ -722,6 +805,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
           const isJson = (req.headers["content-type"] ?? "").includes("application/json");
           const body = isJson ? await readJson(req) : {};
           const result = await r.handler({ params, body, req, res, url });
+          // A handler that sends a file answers for itself.
+          if (res.headersSent) return;
           return json(res, 200, result ?? { ok: true });
         }
         throw new Refused("There is nothing at this address.", 404);
