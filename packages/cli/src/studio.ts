@@ -75,7 +75,7 @@ Usage:
   npm run studio -- rollback <project> <scene> <version>            make an earlier version the current one again; its clip is reused
   npm run studio -- export <project>                 export the approved video as a package (--format landscape|shorts|square, --chapter, --fit, --zoom, --subtitles)
   npm run studio -- voice <project> [voice] [slow|normal|fast]   show the voices, or choose who narrates and how fast
-  npm run studio -- thumbnail <project>              have Claude design the thumbnail (--notes to ask for changes)
+  npm run studio -- thumbnail <project>              have Claude design the thumbnail and write its image prompt (--notes to ask for changes)
   npm run studio -- languages <project> [hi es ...]  add narration in other languages to the latest export: an audio file and subtitles each, nothing is rendered
   npm run studio -- youtube <project>                have Claude write the title, description and tags for uploading (--notes)
   npm run studio -- retention <project>              have Claude read the script for what would make a viewer leave (--notes for numbers from YouTube's analytics)
@@ -640,10 +640,11 @@ async function run(
     if (run?.status !== "done") throw new Error(`The thumbnail was not finished: ${run?.error ?? run?.status ?? "no run"}`);
     const t = getThumbnail(studio, project.id);
     if (!t) throw new Error("Claude finished without saving a thumbnail. Run the command again.");
-    console.log(t.image ? `Thumbnail: ${projectPaths(studio, project).abs(t.image)}` : "The design is saved, but it was not drawn on this computer.");
+    if (t.source) console.log(t.image ? `Thumbnail: ${projectPaths(studio, project).abs(t.image)}` : "The design is saved, but it was not drawn on this computer.");
     if (t.text) console.log(`Words on it: ${t.text}`);
     if (t.idea) console.log(`The idea: ${t.idea}`);
-    if (t.imagePrompt) console.log(`\nPrompt for an image model such as Nano Banana, to make the same thumbnail as a rendered picture:\n\n${t.imagePrompt}\n`);
+    if (t.imagePrompt) console.log(`\nPrompt for an image model such as Nano Banana. Paste it as it is:\n\n${t.imagePrompt}\n`);
+    if (!t.source) console.log('The thumbnail was not drawn here. To have Claude draw it as well, switch on "Also draw the thumbnail" in the video\'s settings.');
     return;
   }
   if (command === "subtitles" || command === "captions") {

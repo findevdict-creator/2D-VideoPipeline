@@ -270,6 +270,12 @@ export const ProjectSettingsSchema = z.object({
     })
     .prefault({}),
   /** What a new set of Shorts starts from. */
+  thumbnail: z
+    .object({
+      /** Also draw the thumbnail in code, as a picture. Off, the video gets its image prompt only. */
+      draw: z.boolean().default(false),
+    })
+    .prefault({}),
   shorts: z.object({ count: z.number().int().min(1).max(10).default(3), lengthSec: z.number().int().min(15).max(180).default(45) }).prefault({}),
   /** How the narration is written. */
   script: z

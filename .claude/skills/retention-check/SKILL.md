@@ -33,8 +33,16 @@ Thumbnails (`packages/lib/guides/thumbnail-design.md`):
 - One subject, high contrast, at most three big words, readable at phone size. The picture
   at 160 pixels wide decides.
 - The thumbnail adds curiosity. It never repeats the title.
-- One thumbnail per video, and with it a ready-to-paste prompt for an image model such as
-  Nano Banana that makes the same thumbnail as a rendered picture.
+- One thumbnail per video, always written as a ready-to-paste prompt for an image model
+  such as Nano Banana. Drawing it in the studio as well is the setting "Also draw the
+  thumbnail", which is off unless the person switches it on.
+- The prompt follows the evidence in the guide's section "The image prompt": one idea read
+  in under two seconds, a face only when the video has one, words top-left, one saturated
+  background, a concrete subject with one thing left open.
+- The prompt works by itself: it opens with what the video is about, and the person pastes
+  it into an empty chat and adds nothing. Its background is dark or one solid colour, its
+  words are written first, the still feels as if it is moving, the accent colour is used
+  once, and with the words covered the picture still says what the video is about.
 
 Length: a long-form video runs five to eight minutes. A script that runs longer is cut,
 starting with what is off the promise.
@@ -61,9 +69,9 @@ Act on findings from the most severe down:
 - A finding on one scene is a review note on that scene.
 - A finding on the title and thumbnail: write the upload details again
   (`npm run studio -- youtube <project> --notes "..."`), which gives five titles, or ask
-  for a new thumbnail (`npm run studio -- thumbnail <project> --notes "..."`), which draws
-  one and writes its image prompt. They are a pair: neither repeats a word of the other.
-  The export folder holds `thumbnail.jpg` and `thumbnail-prompt.txt`.
+  for a new thumbnail (`npm run studio -- thumbnail <project> --notes "..."`), which writes
+  its image prompt, and draws it when that setting is on. They are a pair: neither repeats a word of the other.
+  The export folder holds `thumbnail-prompt.txt` beside `thumbnail.jpg`.
 
 Run the check again after the changes. Stop when the verdict is "ready"; do not chase low
 findings.

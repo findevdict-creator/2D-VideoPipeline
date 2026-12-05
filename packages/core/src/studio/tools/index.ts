@@ -20,7 +20,7 @@ import { listAssets, listProjectReferences, listSceneReferences, type Asset } fr
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { checkImagePrompt, checkThumbnail, checkThumbnailText, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
+import { checkImagePrompt, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
@@ -167,6 +167,8 @@ const tools: ToolDef<any>[] = [
         theme: project.settings.theme,
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
         generatedImages: imageGuide(studio, project.id),
+        /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
+        thumbnail: { draw: project.settings.thumbnail.draw },
         photos: photoGuide(studio),
         packaging: packaging(studio, project.id),
         ...(listSources(studio, project.id).length
@@ -700,26 +702,31 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "thumbnail_save",
     description:
-      "Save the video's thumbnail: a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720. Returns the picture at full size and at the size it is seen at in a list of videos. Each save replaces the design.",
+      "Save the video's thumbnail design. It always carries \"imagePrompt\", the prompt the person pastes into an image model. When project_get says thumbnail.draw, it also carries \"code\": a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720, and the tool returns the picture at full size and at the sizes it is seen at in a list of videos. Each save replaces the design.",
     writers: ["thumbnail"],
     input: z.object({
-      code: z.string().min(20),
+      code: z.string().min(20).optional().describe("Only when project_get says thumbnail.draw: the thumbnail as a React component"),
       text: z.string().max(60).optional().describe("The words on the thumbnail, exactly as drawn: three at most, none of them a word in the upload title. Empty when it has none"),
       idea: z.string().max(400).optional().describe("The promise the thumbnail makes and why someone would click, in one or two sentences"),
       angle: z.string().max(40).optional().describe("The angle this thumbnail takes on the video's promise, in one or two words: the paradox, the result, the object, the number"),
       others: z.array(z.string().max(300)).max(3).optional().describe("The concepts you considered and did not draw, a sentence each"),
-      imagePrompt: z.string().max(3000).optional().describe("With your last save: a ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. One block of plain text: the 16:9 shape, the one subject, the background, the exact words in double quotes, the light, and what to leave out"),
+      imagePrompt: z.string().max(3000).optional().describe("Required: a ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. One block of plain text: the 16:9 shape, the one subject, the background, the exact words in double quotes, the light, and what to leave out"),
     }),
     handler: async (ctx, input) => {
       scopeOf(ctx, ["thumbnail"]);
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
-      const problems = await checkThumbnail(studio, project, input.code);
+      const draw = project.settings.thumbnail.draw;
+      if (draw && !input.code) return { saved: false, problems: ["This video's thumbnail is also drawn. Give \"code\" as well as the image prompt."] };
+      const problems = draw ? await checkThumbnail(studio, project, input.code!) : [];
       problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title, project.settings.checks));
-      if (input.imagePrompt?.trim()) problems.push(...checkImagePrompt(input.imagePrompt, input.text ?? ""));
+      // The prompt is compulsory. A redraw with the same words may leave it out and keeps the one it had.
+      const before = getThumbnail(studio, ctx.projectId);
+      const kept = !input.imagePrompt?.trim() && before?.imagePrompt && before.text === (input.text?.trim() ?? "") ? before.imagePrompt : undefined;
+      problems.push(...checkImagePrompt(input.imagePrompt?.trim() || kept || "", input.text ?? ""));
       if (problems.length) return { saved: false, problems };
-      const saved = await saveThumbnail(studio, ctx.projectId, input);
-      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE, ...(saved.thumbnail.imagePrompt ? {} : { imagePromptMissing: 'This design has no image prompt yet. Give "imagePrompt" with your last save: the person pastes it into an image model to make this thumbnail as a rendered picture.' }) };
+      const saved = await saveThumbnail(studio, ctx.projectId, { ...input, code: draw ? input.code : undefined });
+      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE, drawn: draw };
       if (saved.drawProblem) return { ...result, drawProblem: `The thumbnail could not be drawn: ${saved.drawProblem}. If that is a fault in the code, fix it and save again.` };
       if (!saved.image || !saved.small) return result;
       return {
