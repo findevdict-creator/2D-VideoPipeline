@@ -53,7 +53,52 @@ export const RUN_KIND: Record<string, string> = {
   chapter: "Scene list",
   scene: "Scene",
   thumbnail: "Thumbnail",
+  research: "Research",
 };
+
+/** Where a video stands, as the backlog says it. */
+export const PLAN: Record<string, { label: string; tone: string }> = {
+  idea: { label: "Idea", tone: "quiet" },
+  ready: { label: "Ready to start", tone: "warn" },
+  production: { label: "In production", tone: "busy" },
+  finished: { label: "Finished", tone: "good" },
+};
+
+/** Whether lists of videos are shown as cards or as rows. The choice is kept on this computer, one for each list. */
+export function useView(name: string, first: "cards" | "list" = "cards"): ["cards" | "list", (view: "cards" | "list") => void] {
+  const key = `studio.view.${name}`;
+  const [view, setView] = useState<"cards" | "list">(() => {
+    try {
+      const kept = localStorage.getItem(key);
+      return kept === "cards" || kept === "list" ? kept : first;
+    } catch {
+      return first;
+    }
+  });
+  return [
+    view,
+    (next) => {
+      setView(next);
+      try {
+        localStorage.setItem(key, next);
+      } catch {
+        // Kept for this visit only.
+      }
+    },
+  ];
+}
+
+export function ViewToggle({ view, onChange }: { view: "cards" | "list"; onChange: (view: "cards" | "list") => void }) {
+  return (
+    <div className="view-toggle" role="group" aria-label="How the list is shown">
+      {(["cards", "list"] as const).map((v) => (
+        <button key={v} className={`view-btn ${view === v ? "view-on" : ""}`} aria-pressed={view === v} onClick={() => onChange(v)}>
+          {v === "cards" ? "Cards" : "List"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export const TYPE_NAME: Record<string, string> = {
   "remotion-2d": "2D animation",

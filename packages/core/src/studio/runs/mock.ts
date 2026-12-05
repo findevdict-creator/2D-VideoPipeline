@@ -72,6 +72,8 @@ export class MockStudioRunner implements StudioRunner {
   sfx = true;
   /** Give the video a recurring character. Left unset, it follows whether the description asks for one. */
   character?: boolean;
+  /** What a research run proposes. Left unset, a fixed sample at example.com. Tests point it at their own stand-in for the web. */
+  researchItems?: { kind: string; url: string; pageUrl?: string; title: string; from?: string; why: string; licence?: string; creator?: string }[];
   /** Called before every tool call. Throw a UsageLimitError from it to stand in for Claude's usage limit. */
   beforeTool?: (req: StudioRunRequest, tool: string) => void;
 
@@ -196,6 +198,20 @@ export class MockStudioRunner implements StudioRunner {
         const word = (notes ?? project.title).split(/\s+/).filter(Boolean).slice(0, 2).join(" ").toUpperCase();
         const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours.", imageBrief: `The video is about ${project.title.replace(/[`$\\{}<>]/g, "")}. It is for a curious viewer who has never looked into the subject, and it answers the one question they would ask first. The thumbnail should leave them wondering how it works and sure that the video will tell them. A sample brief from the stand-in runner.` });
         text = `Designed thumbnail version ${saved.version}.`;
+        break;
+      }
+      case "research": {
+        const items = this.researchItems ?? [
+          { kind: "article", url: "https://example.com/how-it-works", title: `How it works: ${project.title}`, from: "example.com", why: "A sample article from the stand-in runner. It explains the subject from the start." },
+          { kind: "pdf", url: "https://example.com/report.pdf", title: "The original report", from: "example.com", why: "A sample report from the stand-in runner, for the numbers the video states." },
+          { kind: "image", url: "https://example.com/open.png", pageUrl: "https://example.com/open", title: "The thing itself", from: "example.com", why: "A sample picture with an open licence.", licence: "CC BY-SA 4.0", creator: "A. Sample" },
+          { kind: "image", url: "https://example.com/press.jpg", pageUrl: "https://example.com/press", title: "A press photo", from: "example.com", why: "A sample picture that states no licence, so it is for looking at only." },
+        ];
+        const saved = await call("research_save", {
+          brief: `## What the video rests on\n\nThis is a sample brief from the stand-in runner, which searches nothing. A real run lists the facts that matter for "${project.title}", each followed by the address it came from.\n\n- The subject was first described in a report: https://example.com/report.pdf\n- A plain explanation of how it works: https://example.com/how-it-works\n\n## Not confirmed\n\nNothing here was checked.${notes ? `\n\nLooked for in particular: ${notes}` : ""}`,
+          items,
+        });
+        text = `Proposed ${saved.proposed} thing(s) for you to pick from.`;
         break;
       }
       case "scene": {

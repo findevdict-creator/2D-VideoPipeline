@@ -22,6 +22,17 @@ export interface NewVideo {
   /** Shorts to plan from the same description. */
   shorts?: { count: number; lengthSec: number };
 }
+/** A video noted in the backlog: a title is enough. */
+export interface BacklogEntry {
+  title: string;
+  description?: string;
+  notes?: string;
+  targetDurationSec?: number;
+  aspect?: string;
+  targetDate?: string;
+  groupId?: string;
+}
+export type ResearchItem = NonNullable<Snapshot["research"]["found"]>["items"][number];
 export type Run = Snapshot["runs"][number];
 export type Asset = Snapshot["assets"][number];
 export type PhotoSearch = Awaited<ReturnType<typeof import("../../core/src/studio/photos").searchPhotos>>;
@@ -63,6 +74,19 @@ export const api = {
   approveChapterScenes: (id: string) => request<{ approved: number }>("POST", `/api/chapters/${id}/approve-scenes`, {}),
   recommendLength: (description: string) => request<{ seconds: number; reason: string }>("POST", "/api/recommend-length", { description }),
   createProject: (input: NewVideo) => request<{ slug: string; shorts: string[]; shortsError?: string }>("POST", "/api/projects", input),
+  /** Note videos in the backlog. Nothing is started. */
+  addToBacklog: (entries: BacklogEntry[]) => request<{ slugs: string[] }>("POST", "/api/backlog", { entries }),
+  orderBacklog: (ids: string[]) => request("POST", "/api/backlog/order", { ids }),
+  /** A video's brief: what it is called and about, and what the backlog keeps with it. An empty date clears it. */
+  saveBrief: (slug: string, brief: { title?: string; description?: string; notes?: string; targetDurationSec?: number; targetDate?: string; planStatus?: "idea" | "ready" }) => request("PATCH", `/api/projects/${encodeURIComponent(slug)}`, brief),
+  setShape: (slug: string, aspect: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/shape`, { aspect }),
+  research: (slug: string, focus?: string) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/research`, { focus }),
+  importResearch: (slug: string, items: string[]) => request<{ added: string[]; failed: { title: string; problem: string }[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/research/import`, { items }),
+  dismissResearch: (slug: string, items: string[], dismissed = true) => request("POST", `/api/projects/${encodeURIComponent(slug)}/research/dismiss`, { items, dismissed }),
+  keepResearchBrief: (slug: string) => request<{ id: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/research/brief`, {}),
+  setLookOnly: (assetId: string, lookOnly: boolean) => request("POST", `/api/assets/${assetId}/look-only`, { lookOnly }),
+  /** Where the script is downloaded from, as Markdown. */
+  scriptUrl: (slug: string) => `/api/projects/${encodeURIComponent(slug)}/script.md`,
   project: (slug: string) => request<Snapshot>("GET", `/api/projects/${encodeURIComponent(slug)}`),
   chooseColours: (slug: string, choice: { scheme?: string; palette?: Record<string, string>; fontFamily?: string; locked?: boolean }) =>
     request<{ scenesNowStale: number; warnings: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/colours`, choice),

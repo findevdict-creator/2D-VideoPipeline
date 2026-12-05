@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { api, settingsApi, type GroupSummary, type ProjectSummary } from "./api";
-import { ago, Chip, duration, Link, STAGES, useAction, useRoute, useToast } from "./ui";
+import { ago, Chip, duration, Link, STAGES, useAction, useRoute, useToast, useView, ViewToggle } from "./ui";
 
 /** Lengths offered by name. Any other length, from 10 seconds to 60 minutes, is typed in. */
-const LENGTHS = [30, 60, 120, 180, 300, 600, 1200, 1800, 2700, 3600];
+export const LENGTHS = [30, 60, 120, 180, 300, 600, 1200, 1800, 2700, 3600];
 const MIN_LENGTH = 10;
 const MAX_LENGTH = 3600;
 
@@ -123,8 +123,8 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
         const made = await api.createProject({ description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined });
         if (made.shortsError) toast(`The video was created, but its Shorts were not: ${made.shortsError} You can plan them again on the video's Plan tab.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Plan → Shorts.`, "good");
-        // A video that waits for its files opens where files are added.
-        go(`/p/${encodeURIComponent(made.slug)}${start ? "" : "/assets"}`);
+        // A video that is set up first opens on its brief, the first of the steps before the outline.
+        go(`/p/${encodeURIComponent(made.slug)}`);
       } finally {
         setWorking(undefined);
       }
@@ -247,17 +247,17 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
         <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(true)}>
           {working ?? "Start with the outline"}
         </button>
-        <button className="btn" disabled={busy || !ready} onClick={() => create(false)} title="Creates the video and opens its Assets tab. The outline is written when you press Start there.">
-          Add files first
+        <button className="btn" disabled={busy || !ready} onClick={() => create(false)} title="Creates the video and opens its setup steps. The outline is written when you press Start there.">
+          Set up first
         </button>
-        <span className="muted small grow">“Add files first” creates the video and waits: add documents, images, clips and links, then start the outline so Claude plans from them.</span>
+        <span className="muted small grow">“Set up first” creates the video and waits: choose its settings, let Claude research it, add documents, images, clips and links, then start the outline so Claude plans from them.</span>
       </div>
       {runner === "mock" && <p className="notice">The studio is running with the stand-in runner, which writes a fixed sample plan instead of calling Claude.</p>}
     </section>
   );
 }
 
-const SHAPE: Record<string, string> = { "16:9": "Wide", "9:16": "Tall", "1:1": "Square" };
+export const SHAPE: Record<string, string> = { "16:9": "Wide", "9:16": "Tall", "1:1": "Square" };
 
 /** One video in a list. */
 export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: ProjectSummary }) {
@@ -282,16 +282,72 @@ export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: P
   );
 }
 
-/** Videos in a grid, each long video followed by the Shorts planned from it. */
-export function VideoGrid({ videos, all }: { videos: ProjectSummary[]; all?: ProjectSummary[] }) {
+/** Videos as cards or as rows, each long video followed by the Shorts planned from it. `name` keeps the choice of view for this list. */
+export function VideoGrid({ videos, all, name = "videos", tools }: { videos: ProjectSummary[]; all?: ProjectSummary[]; name?: string; tools?: React.ReactNode }) {
+  const [view, setView] = useView(name);
   const known = all ?? videos;
   const shortsOf = (id: string) => videos.filter((v) => v.shortOf === id).reverse();
   const tops = videos.filter((v) => !v.shortOf || !videos.some((p) => p.id === v.shortOf));
+  const ordered = tops.flatMap((v) => [v, ...shortsOf(v.id)]);
+  const parentOf = (v: ProjectSummary) => (v.shortOf ? known.find((p) => p.id === v.shortOf) : undefined);
+  const stage = (v: ProjectSummary) => (v.stage === "done" ? "Finished" : !v.started ? "Not started" : (STAGES.find((s) => s.stage === v.stage)?.name ?? v.stage));
   return (
-    <div className="grid">
-      {tops.flatMap((v) => [v, ...shortsOf(v.id)]).map((v) => (
-        <VideoCard key={v.id} video={v} parent={v.shortOf ? known.find((p) => p.id === v.shortOf) : undefined} />
-      ))}
-    </div>
+    <>
+      <div className="row wrap centred list-tools">
+        {tools}
+        <span className="grow" />
+        {videos.length > 0 && <ViewToggle view={view} onChange={setView} />}
+      </div>
+      {view === "cards" ? (
+        <div className="grid">
+          {ordered.map((v) => (
+            <VideoCard key={v.id} video={v} parent={parentOf(v)} />
+          ))}
+        </div>
+      ) : (
+        videos.length > 0 && (
+          <div className="table-wrap">
+            <table className="list-table">
+              <thead>
+                <tr>
+                  <th>Video</th>
+                  <th>Stage</th>
+                  <th>Length</th>
+                  <th>Scenes</th>
+                  <th>Changed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ordered.map((v) => (
+                  <tr key={v.id}>
+                    <td className={`list-main ${v.shortOf && parentOf(v) && videos.includes(parentOf(v)!) ? "list-sub" : ""}`}>
+                      <Link to={`/p/${encodeURIComponent(v.slug)}`} className="list-title">
+                        {v.title}
+                      </Link>
+                      <div className="muted small clamp-2">
+                        {parentOf(v) ? `From “${parentOf(v)!.title}”. ` : ""}
+                        {v.shortOf ? v.shortIdea || v.description : v.description}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="row wrap chips">
+                        <Chip tone={v.stage === "done" ? "good" : !v.started ? "warn" : "quiet"}>{stage(v)}</Chip>
+                        {v.shortOf && <Chip tone="busy">Short</Chip>}
+                        {v.toReview > 0 && <Chip tone="warn">{v.toReview} to review</Chip>}
+                      </div>
+                    </td>
+                    <td className="nowrap">
+                      {duration(v.targetDurationSec)} <span className="muted">· {SHAPE[v.aspect] ?? v.aspect}</span>
+                    </td>
+                    <td className="nowrap">{v.scenes ? `${v.approved} of ${v.scenes} approved` : <span className="muted">–</span>}</td>
+                    <td className="nowrap muted">{ago(v.updatedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      )}
+    </>
   );
 }

@@ -30,7 +30,8 @@ export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug
     <>
       {waiting && (
         <p className="notice">
-          Nothing has been written yet. Add the files and links the video should be built on, then press <strong>Start the outline</strong> above. Claude reads them before it plans.
+          Nothing has been written yet. Add the files and links the video should be built on, then press <strong>Start the outline</strong> above. Claude reads them before it plans. To have Claude look for sources and pictures on the
+          web, use the Research tab.
         </p>
       )}
       {shared && (
@@ -461,6 +462,38 @@ function UnsplashPhotos({ snap, slug }: { snap: Snapshot; slug: string }) {
   );
 }
 
+/** For a picture research found: where it is from, and whether Claude may show it or only look at it. */
+function ResearchNote({ asset }: { asset: Asset }) {
+  const [busy, act] = useAction();
+  const info = asset.research!;
+  return (
+    <div className="small research-note">
+      <p className="muted">
+        Found by research on{" "}
+        <a href={info.pageUrl ?? info.url} target="_blank" rel="noreferrer">
+          {info.from}
+        </a>
+        {info.creator ? `, by ${info.creator}` : ""}. {info.licence ? `Licence as stated there: ${info.licence}.` : "No licence is stated there."}
+      </p>
+      {info.lookOnly ? (
+        <p className="notice">
+          <strong>For looking at only.</strong> Claude sees what it shows and cannot put it in a scene.{" "}
+          <button className="link" disabled={busy} onClick={() => confirm("Allow this picture in the video? Do this only when you have checked that you may show it, for example because you have permission or its licence allows it.") && act(() => api.setLookOnly(asset.id, false), "Allowed in the video")}>
+            I may show it
+          </button>
+        </p>
+      ) : (
+        <p className="muted">
+          It can be shown in scenes.{" "}
+          <button className="link" disabled={busy} onClick={() => act(() => api.setLookOnly(asset.id, true))}>
+            Keep it for looking at only
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function AssetCard({ asset, shared }: { asset: Asset; shared: boolean }) {
   const [again, setAgain] = useState<string | null>(null);
   const [docNote, setDocNote] = useState(asset.sourceNote);
@@ -573,6 +606,7 @@ function AssetCard({ asset, shared }: { asset: Asset; shared: boolean }) {
           . Free to use; a line of thanks is added to the video's description when you export.
         </p>
       )}
+      {asset.research && asset.kind === "image" && <ResearchNote asset={asset} />}
       {asset.generated && (
         <>
           <p className="muted small" title={asset.generated.prompt}>

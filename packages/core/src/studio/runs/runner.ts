@@ -21,6 +21,8 @@ export interface StudioRunRequest {
   cwd: string;
   /** True when the agent writes code files in cwd. Planning runs only use the studio's tools. */
   writesFiles: boolean;
+  /** True for research: the run may search and read the web, and reads no files on this computer. */
+  webAccess?: boolean;
   /** Continue this Claude session instead of starting a new one. */
   resumeSessionId?: string;
   model?: string;
@@ -104,7 +106,9 @@ export class ClaudeCliStudioRunner implements StudioRunner {
     fs.writeFileSync(systemFile, req.systemPrompt);
 
     // Built-in tools: reading always, writing only for runs that produce code. No shell, no web.
-    const builtIn = req.writesFiles ? "Read,Glob,Grep,Edit,Write" : "Read,Glob,Grep";
+    // A research run is the other way round: it reads the web, where anyone may have written anything,
+    // so it gets no way to read this computer's files and can only hand over proposals.
+    const builtIn = req.webAccess ? "WebSearch,WebFetch" : req.writesFiles ? "Read,Glob,Grep,Edit,Write" : "Read,Glob,Grep";
     const args = [
       "-p",
       "--output-format", "stream-json",

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, listen, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import { Backlog } from "./Backlog";
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
@@ -132,12 +133,21 @@ function HomePage() {
 
       {data && <NewVideoForm groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
 
-      {loose.length > 0 && (
+      {loose.some((v) => v.started) && (
         <>
           <h2>Videos in no project</h2>
           <p className="muted small">Open one and choose a project at the top of its page to move it there.</p>
-          <VideoGrid videos={loose} all={data?.projects} />
+          <VideoGrid videos={loose.filter((v) => v.started)} all={data?.projects} name="loose" />
         </>
+      )}
+      {data && (
+        <details className="home-backlog" open={loose.some((v) => !v.started)}>
+          <summary>
+            Backlog of videos in no project <span className="count count-quiet">{loose.filter((v) => !v.started).length}</span>
+          </summary>
+          <p className="muted small">Each project has a backlog of its own, on its Backlog tab. This one is for videos that belong to none.</p>
+          <Backlog videos={loose} onChanged={refresh} />
+        </details>
       )}
       {data && !data.projects.length && <p className="muted">No videos yet. They are kept in {data.workspace}.</p>}
       {data && data.archived.length > 0 && <Archived videos={data.archived} onChanged={refresh} />}
@@ -194,6 +204,7 @@ function GroupCard({ group }: { group: GroupSummary }) {
 // ---------- One project: its videos and the assets they share ----------
 
 const GROUP_TABS = [
+  { id: "backlog", name: "Backlog" },
   { id: "videos", name: "Videos" },
   { id: "assets", name: "Shared assets" },
   { id: "settings", name: "Settings" },
@@ -224,7 +235,10 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
     );
   }
   const { group, videos } = data;
-  const current = GROUP_TABS.find((t) => t.id === tab)?.id ?? "videos";
+  // A project with nothing under way yet opens on what is planned for it.
+  const inWork = videos.filter((v) => v.started);
+  const waiting = videos.filter((v) => !v.started);
+  const current = GROUP_TABS.find((t) => t.id === tab)?.id ?? (inWork.length || !waiting.length ? "videos" : "backlog");
   const base = `/g/${encodeURIComponent(slug)}`;
   const asGroups = [{ ...group }];
   const remove = () => {
@@ -287,25 +301,35 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
         {GROUP_TABS.map((t) => (
           <Link key={t.id} to={`${base}/${t.id}`} className={`tab ${t.id === current ? "tab-on" : ""}`}>
             {t.name}
-            {t.id !== "settings" && <span className="count count-quiet">{t.id === "videos" ? videos.length : group.sharedAssets}</span>}
+            {t.id !== "settings" && <span className="count count-quiet">{t.id === "videos" ? inWork.length : t.id === "backlog" ? waiting.length : group.sharedAssets}</span>}
           </Link>
         ))}
       </nav>
       {current === "videos" && (
         <>
-          {adding || !videos.length ? (
-            <NewVideoForm groups={asGroups} group={group.slug} runner={data.runner} />
-          ) : (
-            <div className="row board-tools">
-              <button className="btn btn-primary" onClick={() => setAdding(true)}>
-                New video in this project
-              </button>
-              <span className="muted small">A new video starts with the project's shared assets already in it.</span>
-            </div>
+          {(adding || !videos.length) && <NewVideoForm groups={asGroups} group={group.slug} runner={data.runner} />}
+          <VideoGrid
+            videos={inWork as ProjectSummary[]}
+            all={videos as ProjectSummary[]}
+            tools={
+              !adding && videos.length > 0 ? (
+                <>
+                  <button className="btn btn-primary" onClick={() => setAdding(true)}>
+                    New video in this project
+                  </button>
+                  <span className="muted small">A new video starts with the project's shared assets already in it.</span>
+                </>
+              ) : undefined
+            }
+          />
+          {!inWork.length && waiting.length > 0 && (
+            <p className="muted">
+              No video is under way yet. {waiting.length === 1 ? "One is" : `${waiting.length} are`} waiting in the <Link to={`${base}/backlog`}>Backlog</Link>.
+            </p>
           )}
-          <VideoGrid videos={videos as ProjectSummary[]} />
         </>
       )}
+      {current === "backlog" && <Backlog videos={videos as ProjectSummary[]} group={group.slug} onChanged={refresh} />}
       {current === "assets" && <SharedAssets slug={data.librarySlug} />}
       {current === "settings" && <SettingsForm level="project" id={group.id} open={["3D scenes"]} />}
     </main>

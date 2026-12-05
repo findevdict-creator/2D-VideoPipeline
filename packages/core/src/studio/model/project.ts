@@ -141,7 +141,7 @@ export type BlenderSettings = z.infer<typeof BlenderSettingsSchema>;
  * (coherence, answer, retention) and "helpers" the short jobs (a length recommendation, Shorts
  * ideas, upload details, translations).
  */
-export const CLAUDE_STAGES = ["outline", "bible", "foundation", "script", "chapter", "scene", "thumbnail", "checks", "helpers"] as const;
+export const CLAUDE_STAGES = ["research", "outline", "bible", "foundation", "script", "chapter", "scene", "thumbnail", "checks", "helpers"] as const;
 export type ClaudeStage = (typeof CLAUDE_STAGES)[number];
 /** Claude Code's effort levels, as its --effort flag takes them. "default" passes none, which leaves it to the model. */
 export const EFFORTS = ["default", "low", "medium", "high", "xhigh", "max"] as const;
@@ -152,6 +152,7 @@ export type Effort = (typeof EFFORTS)[number];
  * most of a video's usage goes, so it runs at medium.
  */
 export const CLAUDE_DEFAULTS: Record<ClaudeStage, { model: string; effort: Effort }> = {
+  research: { model: "opus", effort: "medium" },
   outline: { model: "opus", effort: "high" },
   bible: { model: "opus", effort: "high" },
   foundation: { model: "opus", effort: "medium" },
@@ -320,3 +321,9 @@ export const NewProjectSchema = z.object({
   groupId: z.string().min(1).optional(),
 });
 export type NewProject = z.input<typeof NewProjectSchema>;
+
+/** A video noted in the backlog. A title is enough; the description can wait until the video is started. */
+export const BacklogEntrySchema = NewProjectSchema.extend({
+  title: z.string().trim().min(2, "Give the video a title").max(120),
+  description: z.string().max(20_000).default(""),
+});

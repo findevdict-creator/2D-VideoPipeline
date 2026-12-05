@@ -44,6 +44,7 @@ import { cueFrames, ensureVoice } from "../voice.js";
 import { checkCrop, checkSourceRefs, documentInfo, figureFromPage, listSources, pagePicture, readSource, searchSources } from "../documents.js";
 import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../images.js";
 import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } from "../photos.js";
+import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
 import { defineTool, ToolRefusal, type ToolContext, type ToolDef } from "./types.js";
 
 export { ToolRefusal, type ToolContext, type ToolDef, type ToolOutput } from "./types.js";
@@ -159,6 +160,8 @@ const tools: ToolDef<any>[] = [
       return {
         title: project.title,
         description: project.description,
+        /** The person's own notes on the video from the backlog: its angle, its hook, who it is for. */
+        ...(project.notes ? { notes: project.notes } : {}),
         targetDurationSec: project.targetDurationSec,
         frame: { aspect: project.aspect, width: project.width, height: project.height, fps: project.fps },
         stage: project.stage,
@@ -170,6 +173,9 @@ const tools: ToolDef<any>[] = [
         /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
         thumbnail: { draw: project.settings.thumbnail.draw },
         photos: photoGuide(studio),
+        ...(getResearch(studio, project.id)
+          ? { research: { proposed: getResearch(studio, project.id)!.items.map((i) => ({ kind: i.kind, title: i.title, url: i.url, status: i.status })), note: "What research proposed to the person so far. Only what they imported is in the video, under its assets and sources." } }
+          : {}),
         packaging: packaging(studio, project.id),
         ...(listSources(studio, project.id).length
           ? {
@@ -309,7 +315,8 @@ const tools: ToolDef<any>[] = [
           // What a generated picture was asked to show helps to choose it. It is never something to put on screen.
           ...(generatedInfo(a) ? { generated: { prompt: generatedInfo(a)!.prompt, by: generatedInfo(a)!.by } } : {}),
           ...(photoInfo(a) ? { photograph: true } : {}),
-          ...(a.kind === "image" || a.kind === "video" ? { showAsItIs: "Show this file as it is: no credit, source line, watermark or \"AI-generated\" tag on it, and no filter or recolouring." } : {}),
+          ...(lookOnly(a) ? { lookOnly: "Found on the web without a licence that clearly allows showing it. Look at it to learn what the thing looks like; never put it in a scene." } : {}),
+          ...((a.kind === "image" || a.kind === "video") && !lookOnly(a) ? { showAsItIs: "Show this file as it is: no credit, source line, watermark or \"AI-generated\" tag on it, and no filter or recolouring." } : {}),
           reference: refs.get(a.id) ? { role: refs.get(a.id)!.role, note: refs.get(a.id)!.note } : null,
           ...(a.meta.model ? { model: modelSummary(a.meta.model as ModelInfo) } : {}),
         })),
@@ -789,6 +796,28 @@ const tools: ToolDef<any>[] = [
         ...(saved.removed?.length ? { removedBuiltScenes: saved.removed.map((s) => s.title), note: "Scenes of the earlier list that are not in this one were removed, including the built ones named here." } : {}),
         estimatedSec: Math.round((words / 150) * 60),
         chapterTargetSec: chapter.targetDurationSec,
+      };
+    },
+  }),
+
+  // ---------- Research ----------
+  defineTool({
+    name: "research_save",
+    description:
+      "Hand over what research found: the brief, and the things you propose the person adds to the video. Nothing is added by this call. The person sees each proposal with its address and your reason, and picks what is fetched. Saving again replaces the proposals they have not acted on.",
+    writers: ["research"],
+    input: ResearchInputSchema,
+    handler: (ctx, input) => {
+      const run = scopeOf(ctx, ["research"]);
+      // The stand-in runner proposes addresses on this computer, where the tests keep their stand-in for the web.
+      const { research, dropped } = saveResearch(ctx.studio, ctx.projectId, input, run.payload.notes ?? "", { allowLocal: ctx.studio.config.runner === "mock" });
+      const open = research.items.filter((i) => i.status === "proposed");
+      return {
+        saved: true,
+        version: research.version,
+        proposed: open.length,
+        ...(dropped.length ? { dropped, note: "The proposals named under \"dropped\" were not kept, for the reason given with each." } : {}),
+        ...(open.some((i) => i.kind === "image" && !i.canShow) ? { lookOnly: open.filter((i) => i.kind === "image" && !i.canShow).map((i) => i.title), lookOnlyNote: "These pictures state no licence that allows showing them, so the person is told they are for looking at only." } : {}),
       };
     },
   }),
