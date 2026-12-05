@@ -118,7 +118,7 @@ export const api = {
   deleteVoice: (voiceSlug: string) => request("DELETE", `/api/voices/${encodeURIComponent(voiceSlug)}`),
   previewVoice: (slug: string, choice: { voice?: string; pace?: string; text?: string }) => request<{ url: string; silent: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/voice/preview`, choice),
   updateSettings: (slug: string, settings: { sceneTypes?: string[]; captions?: boolean; theme?: { look?: string }; voice?: Record<string, unknown>; music?: Record<string, unknown>; sfx?: Record<string, unknown> }) => request("PATCH", `/api/projects/${encodeURIComponent(slug)}`, { settings }),
-  startStage: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/stage/start`, { notes }),
+  startStage: (slug: string, notes?: string, skipResearch = false) => request("POST", `/api/projects/${encodeURIComponent(slug)}/stage/start`, { notes, skipResearch }),
   approveStage: (slug: string) => request<{ stage: Stage; shorts?: string[]; shortsError?: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/stage/approve`, {}),
   /** Hold a video at its outline so only its Shorts are made first, or with `on: false` carry on with the full video. */
   shortFirst: (slug: string, input: { on: boolean; shorts?: { count: number; lengthSec: number } }) => request<{ shortFirst: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/short-first`, input),

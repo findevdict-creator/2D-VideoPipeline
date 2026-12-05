@@ -442,7 +442,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }
   });
   route("POST", "/api/projects/:project/stage/start", ({ params, body }) => {
-    const runs = o.startStage(getProject(studio, params.project!).id, notes(body) || undefined);
+    const runs = o.startStage(getProject(studio, params.project!).id, notes(body) || undefined, { skipResearch: body?.skipResearch === true });
     return { started: runs.length };
   });
   route("POST", "/api/projects/:project/stage/approve", async ({ params, body }) => {

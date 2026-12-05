@@ -23,7 +23,8 @@ import { approveDocument, latestDocument } from "./store/documents.js";
 import { getProject, holdForShorts, projectPaths, setShortFirst, updateProject, type Project } from "./store/projects.js";
 import { syncFromLongVideo } from "./store/groups.js";
 import { prepareDocument } from "./documents.js";
-import { researchHome } from "./research.js";
+import { describeMaterial, videoMaterial } from "./material.js";
+import { researchHome, researchPending, skipPendingResearch } from "./research.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
 import type { SceneSpec } from "./model/scene.js";
@@ -222,7 +223,9 @@ export class Orchestrator {
     }
     fs.mkdirSync(cwd, { recursive: true });
 
-    const task = taskPrompt(project, run, target);
+    // The outline is told what there is to plan around. With no documents and no files it is told nothing, and plans from the description.
+    const material = run.targetKind === "outline" ? describeMaterial(videoMaterial(studio, project.id)) : "";
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}) });
     // A scene may set its own model and effort; every other run follows its video.
     const use = claudeFor(studio, run.targetKind, run.targetKind === "scene" ? { sceneId: run.targetId! } : { projectId: project.id });
     const request = {
@@ -440,8 +443,29 @@ export class Orchestrator {
     return { stage: project.stage, about: ABOUT[project.stage], running, waitingOn };
   }
 
+  /**
+   * The outline is planned around the research the person chose, so it waits until research has
+   * finished and every proposal and the brief are decided: imported or dismissed, kept or left out.
+   * A video with no research passes straight through.
+   */
+  private settleResearch(projectId: string, skip: boolean): void {
+    const { studio } = this;
+    // A Short's research is its long video's, so that is where a search may still be running.
+    if (listRuns(studio, researchHome(studio, projectId).id, { active: true }).some((r) => r.targetKind === "research")) {
+      throw new Error("Claude is still researching this video. The outline is planned from what you pick of it, so wait for the research to finish, or stop it under Activity.");
+    }
+    const pending = researchPending(studio, projectId);
+    if (!pending.proposals && !pending.brief) return;
+    if (skip) {
+      skipPendingResearch(studio, projectId);
+      return;
+    }
+    const open = [pending.proposals ? (pending.proposals === 1 ? "1 proposal is" : `${pending.proposals} proposals are`) + " neither imported nor dismissed" : "", pending.brief ? "the research brief is not kept as a source" : ""].filter(Boolean).join(", and ");
+    throw new Error(`Research is not decided yet: ${open}. The outline is planned around what you keep, so decide on the Research tab first, or start the outline without them.`);
+  }
+
   /** Start, or start again, the work of the project's current stage. `notes` asks for changes to what exists. */
-  startStage(projectId: string, notes?: string): AgentRun[] {
+  startStage(projectId: string, notes?: string, opts: { /** The person starts the outline without the research they have not decided on. */ skipResearch?: boolean } = {}): AgentRun[] {
     const { studio } = this;
     const project = getProject(studio, projectId);
     if (project.shortFirst === "held") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on from its outline.");
@@ -453,6 +477,7 @@ export class Orchestrator {
       case "outline":
         // A backlog entry may be a title and nothing more. The outline is planned from the description.
         if (project.description.trim().length < 10) throw new Error("Describe the video in at least a sentence before its outline is started. Its Brief tab is where the description is written.");
+        this.settleResearch(projectId, opts.skipResearch === true);
         review("outline");
         return [this.startRun({ projectId, kind: "outline", notes })];
       case "bible":

@@ -54,6 +54,8 @@ export interface Research {
   brief: string;
   /** The asset the brief was kept as, once the person kept it. */
   briefAssetId?: string;
+  /** True once the person said the outline is to be written without the brief. */
+  briefSkipped?: boolean;
   items: ResearchItem[];
 }
 
@@ -316,6 +318,40 @@ export async function importResearch(studio: Studio, givenProjectId: string, ite
   return { research, added, failed };
 }
 
+/**
+ * What research found that the person has not decided on yet: proposals neither imported nor
+ * dismissed, and a brief neither kept nor left out. The outline waits for these, so that it is
+ * planned with what the person chose and not written past it.
+ */
+export function researchPending(studio: Studio, givenProjectId: string): { proposals: number; brief: boolean } {
+  // A Short's outline waits on the research of its long video, where every decision about it is kept.
+  const projectId = researchHome(studio, givenProjectId).id;
+  const research = getResearch(studio, projectId);
+  if (!research) return { proposals: 0, brief: false };
+  const assets = new Set(listAssets(studio, projectId).map((a) => a.id));
+  // Something imported and later removed from the assets is a proposal again, as the Research tab shows it.
+  const proposals = research.items.filter((i) => i.status === "proposed" || (i.status === "imported" && !(i.assetId && assets.has(i.assetId)))).length;
+  const kept = Boolean(research.briefAssetId && assets.has(research.briefAssetId));
+  return { proposals, brief: Boolean(research.brief) && !kept && !research.briefSkipped };
+}
+
+/** The person starts the outline without what is still undecided: open proposals are dismissed and the brief is left out. Both can be taken back on the Research tab. */
+export function skipPendingResearch(studio: Studio, givenProjectId: string): Research | undefined {
+  const projectId = researchHome(studio, givenProjectId).id;
+  const research = getResearch(studio, projectId);
+  if (!research) return undefined;
+  const pending = researchPending(studio, projectId);
+  if (!pending.proposals && !pending.brief) return research;
+  const assets = new Set(listAssets(studio, projectId).map((a) => a.id));
+  for (const item of research.items) {
+    if (item.status === "imported" && !(item.assetId && assets.has(item.assetId))) delete item.assetId;
+    else if (item.status !== "proposed") continue;
+    item.status = "dismissed";
+    delete item.problem;
+  }
+  return write(studio, projectId, { ...research, ...(pending.brief ? { briefSkipped: true } : {}) });
+}
+
 /** Put proposals aside, or bring them back. */
 export function dismissResearch(studio: Studio, projectId: string, itemIds: string[], dismissed = true): Research {
   const research = getResearch(studio, projectId);
@@ -343,7 +379,7 @@ export async function keepBrief(studio: Studio, projectId: string): Promise<Asse
     let asset = await importAsset(studio, project.id, tmp, { label: "Research brief", kind: "document", sourceNote: "What Claude found on the web for this video, kept by you. Check a fact against its source before the video rests on it." });
     asset = updateAsset(studio, asset.id, { meta: { use: "source", research: { url: "", from: "Research", importedAt: nowIso() } satisfies ResearchInfo } });
     await prepareDocument(studio, asset).catch(() => {});
-    write(studio, projectId, { ...research, briefAssetId: asset.id });
+    write(studio, projectId, { ...research, briefAssetId: asset.id, briefSkipped: false });
     return asset;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

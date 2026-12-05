@@ -67,7 +67,7 @@ test("a Short takes its long video's research and assets, including what is adde
   ];
   const o = new NoRenderOrchestrator(studio, runner);
   const server = await startServer(studio, { port: 0, orchestrator: o });
-  const { ok, upload } = client(server);
+  const { call, ok, upload } = client(server);
   try {
     // The Shorts are planned first, with nothing in the long video yet: the case that used to leave them empty.
     const made = await ok("POST", "/api/projects", { description: DESCRIPTION, targetDurationSec: 180, aspect: "16:9", start: false, shorts: { count: 2, lengthSec: 30 } });
@@ -120,6 +120,11 @@ test("a Short takes its long video's research and assets, including what is adde
 
     // A file that reaches the long video without the page, such as one a run adds, is brought over before the Short's next run.
     await importAsset(studio, getProject(studio, made.slug).id, card(studio, "late.png", 120), { label: "late" });
+    // The Short's outline waits, like the long video's, until the research they share is decided.
+    const waits = await call("POST", `/api/projects/${second}/stage/start`, {});
+    assert.equal(waits.status, 400);
+    assert.match(waits.data.error, /Research is not decided yet/);
+    await ok("POST", `/api/projects/${second}/research/brief`, {});
     await ok("POST", `/api/projects/${second}/stage/start`, {});
     await o.idle();
     assert.ok(labels(await ok("GET", `/api/projects/${second}`)).includes("late"));

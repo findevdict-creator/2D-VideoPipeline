@@ -184,6 +184,20 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
 // ---------- Before the outline: the brief, and the steps of setting a video up ----------
 
 /** The steps before anything is written, with the way to the next one and the button that starts the outline. */
+/**
+ * Start the stage's work. The outline is planned around the research the person chose, so when
+ * proposals or the brief are still undecided, they are asked first whether to start without them.
+ * Resolves to false when they would rather decide on the Research tab.
+ */
+async function startStage(snap: Snapshot, notes?: string): Promise<boolean> {
+  const { proposals, brief } = snap.project.stage === "outline" ? snap.research.pending : { proposals: 0, brief: false };
+  if (!proposals && !brief) return (await api.startStage(snap.project.slug, notes), true);
+  const open = [proposals ? (proposals === 1 ? "1 proposal is" : `${proposals} proposals are`) + " neither imported nor dismissed" : "", brief ? "the research brief is not kept as a source" : ""].filter(Boolean).join(", and ");
+  if (!confirm(`Research is not decided yet: ${open}.\n\nThe outline is planned around what you keep. Start it without them? They are dismissed, and you can bring them back on the Research tab.\n\nPress Cancel to decide on the Research tab first.`)) return false;
+  await api.startStage(snap.project.slug, notes, true);
+  return true;
+}
+
 function SetupBar({ snap, current, base, onStarted }: { snap: Snapshot; current: Tab; base: string; onStarted: () => void }) {
   const [busy, act] = useAction();
   const at = SETUP.findIndex((s) => s.id === current);
@@ -215,7 +229,7 @@ function SetupBar({ snap, current, base, onStarted }: { snap: Snapshot; current:
           <strong>{at >= 0 ? SETUP[at]!.about : "Nothing has been written yet. Set the video up, then start the outline."}</strong>
           <p>
             {snap.project.planStatus === "idea" ? "This video is an idea in the backlog. " : ""}
-            Nothing is written until you start the outline, and every step here can be skipped.
+            Nothing is written until you start the outline, and every step here can be skipped. When there is research or there are files, the outline is planned around them.
             {!described && " The outline is planned from the description, so write that on the Brief tab first."}
           </p>
         </div>
@@ -225,7 +239,7 @@ function SetupBar({ snap, current, base, onStarted }: { snap: Snapshot; current:
               Next: {next.name}
             </Link>
           )}
-          <button className={`btn ${next ? "" : "btn-primary"}`} disabled={busy || !described || snap.research.searching} title={snap.research.searching ? "Claude is still researching. Wait for it, or stop it under Activity." : undefined} onClick={() => act(async () => (await api.startStage(snap.project.slug), onStarted()))}>
+          <button className={`btn ${next ? "" : "btn-primary"}`} disabled={busy || !described || snap.research.searching} title={snap.research.searching ? "Claude is still researching. Wait for it, or stop it under Activity." : undefined} onClick={() => act(async () => ((await startStage(snap)) ? onStarted() : undefined))}>
             Start the outline
           </button>
         </div>
@@ -460,7 +474,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
               </button>
             )}
             {(stuck || sceneWork || cutShort) && (
-              <button className={`btn ${ready ? "" : "btn-primary"}`} disabled={busy} onClick={() => act(() => api.startStage(slug))}>
+              <button className={`btn ${ready ? "" : "btn-primary"}`} disabled={busy} onClick={() => act(() => startStage(snap))}>
                 {sceneWork ? "Build the remaining scenes" : cutShort ? "Continue" : waitingToStart ? "Start the outline" : "Start"}
               </button>
             )}
@@ -474,7 +488,8 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           busy={busy}
           onCancel={() => setAsking(false)}
           onSend={async (notes) => {
-            if (await act(() => api.startStage(slug, notes))) setAsking(false);
+            let sent = false;
+            if ((await act(async () => void (sent = await startStage(snap, notes)))) && sent) setAsking(false);
           }}
         />
       )}

@@ -161,12 +161,15 @@ export function ResearchTab({ snap, slug }: { snap: Snapshot; slug: string }) {
                 {found.briefKept ? (
                   <Chip tone="good">Kept under Assets</Chip>
                 ) : (
+                  <>
+                    {found.briefSkipped && <Chip>Left out of the outline</Chip>}
                   <button className="btn btn-small" disabled={busy} title="Adds the brief to this video's assets as a source document, so the outline and every later stage read it." onClick={() => act(() => api.keepResearchBrief(slug), "The brief is under Assets as a source")}>
                     Keep as a source
                   </button>
+                  </>
                 )}
               </div>
-              <p className="muted small">What Claude read, with the address each fact came from. It is not part of the video unless you keep it. Check a fact at its source before the video rests on it.</p>
+              <p className="muted small">What Claude read, with the address each fact came from. It is not part of the video unless you keep it: kept, the outline is planned from it. Check a fact at its source before the video rests on it.</p>
               <DocView id={`research-${found.version}`} markdown={found.brief} />
             </section>
           </div>
