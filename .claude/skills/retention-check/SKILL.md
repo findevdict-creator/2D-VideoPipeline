@@ -33,16 +33,14 @@ Thumbnails (`packages/lib/guides/thumbnail-design.md`):
 - One subject, high contrast, at most three big words, readable at phone size. The picture
   at 160 pixels wide decides.
 - The thumbnail adds curiosity. It never repeats the title.
-- One thumbnail per video, always written as a ready-to-paste prompt for an image model
-  such as Nano Banana. Drawing it in the studio as well is the setting "Also draw the
-  thumbnail", which is off unless the person switches it on.
-- The prompt follows the evidence in the guide's section "The image prompt": one idea read
-  in under two seconds, a face only when the video has one, words top-left, one saturated
-  background, a concrete subject with one thing left open.
-- The prompt works by itself: it opens with what the video is about, and the person pastes
-  it into an empty chat and adds nothing. Its background is dark or one solid colour, its
-  words are written first, the still feels as if it is moving, the accent colour is used
-  once, and with the words covered the picture still says what the video is about.
+- One thumbnail per video, always as a ready-to-paste prompt for an image model such as
+  Nano Banana. Drawing it in the studio as well is the setting "Also draw the thumbnail",
+  which is off unless the person switches it on.
+- The prompt is a brief plus rules, not a description of the picture. The brief says what
+  the video is about, its hook and the feeling to leave. The studio adds the title and the
+  design rules. The image model chooses the subject, the words, the colours and the
+  layout. Never write the words, colours or layout into the brief.
+- The prompt works by itself: the person pastes it into an empty chat and adds nothing.
 
 Length: a long-form video runs five to eight minutes. A script that runs longer is cut,
 starting with what is off the promise.
