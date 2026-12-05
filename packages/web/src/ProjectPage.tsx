@@ -2,7 +2,9 @@ import { LanguagesCard } from "./Languages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, listen, type Snapshot } from "./api";
 import { AssetsTab } from "./Assets";
+import { EditEntry } from "./Backlog";
 import { ChecksTab } from "./Checks";
+import { ResearchTab } from "./Research";
 import { DocView } from "./DocView";
 import { ShortsFields, shortsOk, VideoCard } from "./NewVideo";
 import { SettingsForm } from "./Settings";
@@ -11,17 +13,30 @@ import { SceneDrawer } from "./SceneDrawer";
 import { CloneVoice } from "./VoiceClone";
 import { ago, CHAPTER_STATUS, Chip, closedMidRun, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, STAGES, TYPE_NAME, useAction, useRoute, useToast } from "./ui";
 
-/** In the order the work goes: what the video rests on, its plan, its parts, its scenes, the checks of its script, then the video. */
+/**
+ * In the order the work goes. First what is decided before anything is written: what the
+ * video is, how it is made, what the web has on it and the files it rests on. Then its plan,
+ * its parts, its scenes, the checks of its script, and the video.
+ */
 const TABS = [
-  { id: "plan", name: "Plan" },
+  { id: "brief", name: "Brief" },
+  { id: "settings", name: "Settings" },
+  { id: "research", name: "Research" },
   { id: "assets", name: "Assets" },
+  { id: "plan", name: "Plan" },
   { id: "shared", name: "Shared parts" },
   { id: "scenes", name: "Scenes" },
   { id: "checks", name: "Script checks" },
   { id: "video", name: "Video" },
   { id: "activity", name: "Activity" },
-  { id: "settings", name: "Settings" },
 ] as const;
+/** The steps before the outline, in order, and what each is for. */
+const SETUP: { id: Tab; name: string; about: string }[] = [
+  { id: "brief", name: "Brief", about: "Say what the video is: its title, what it is about, how long, and when you want it out." },
+  { id: "settings", name: "Settings", about: "Choose how it is made: the voice, the look, the scene types, and which model does each stage. What you leave alone follows the project's settings." },
+  { id: "research", name: "Research", about: "Optional. Claude searches the web and proposes sources and pictures. You pick what is added." },
+  { id: "assets", name: "Assets", about: "Add your own documents, images, clips and links. Claude reads them before it plans." },
+];
 type Tab = (typeof TABS)[number]["id"];
 
 const HOME_TAB: Record<string, Tab> = { outline: "plan", bible: "plan", foundation: "shared", script: "plan", chapters: "scenes", scenes: "scenes", assembly: "video", done: "video" };
@@ -67,8 +82,8 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
   if (missing) return <main className="page"><p className="notice notice-bad">{missing}</p><Link to="/">Back to your projects</Link></main>;
   if (!snap) return <main className="page"><p className="muted">Loading…</p></main>;
 
-  // A video that waits for its files opens where files are added.
-  const current: Tab = (TABS.find((t) => t.id === tab)?.id ?? (snap.started ? HOME_TAB[snap.project.stage] : "assets")) as Tab;
+  // A video that has not started opens on the first step of its setup.
+  const current: Tab = (TABS.find((t) => t.id === tab)?.id ?? (snap.started ? HOME_TAB[snap.project.stage] : "brief")) as Tab;
   const base = `/p/${encodeURIComponent(slug)}`;
   const counts: Partial<Record<Tab, number>> = {
     scenes: snap.scenes.filter((s) => s.status === "needs_review").length,
@@ -76,6 +91,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
     shared: snap.sharedRequests.length,
     checks: (snap.answer.needsConfirm ? 1 : 0) + (seams(snap) ? 1 : 0),
     plan: snap.scriptRevision.pending ? 1 : 0,
+    research: snap.research.found?.items.filter((i) => i.status === "proposed").length ?? 0,
   };
 
   return (
@@ -112,14 +128,18 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
         </section>
       )}
       {snap.usage && <UsageBanner usage={snap.usage} />}
-      <StageBar
-        snap={snap}
-        onChanged={() => {
-          // An approved stage hands over to the next one, so show the tab where that stage's work appears.
-          go(base);
-          void load();
-        }}
-      />
+      {snap.started ? (
+        <StageBar
+          snap={snap}
+          onChanged={() => {
+            // An approved stage hands over to the next one, so show the tab where that stage's work appears.
+            go(base);
+            void load();
+          }}
+        />
+      ) : (
+        <SetupBar snap={snap} current={current} base={base} onStarted={() => (go(`${base}/plan`), void load())} />
+      )}
 
       <nav className="tabs">
         {TABS.map((t) => (
@@ -130,6 +150,8 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
         ))}
       </nav>
 
+      {current === "brief" && <BriefTab snap={snap} onChanged={load} />}
+      {current === "research" && <ResearchTab snap={snap} slug={slug} />}
       {current === "plan" && <PlanTab snap={snap} />}
       {current === "shared" && <SharedTab snap={snap} />}
       {current === "scenes" && <ScenesTab snap={snap} checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
@@ -141,6 +163,89 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
 
       {openScene && <SceneDrawer sceneId={openScene} snapshot={snap} refreshKey={version} onClose={() => setOpenScene(undefined)} />}
     </main>
+  );
+}
+
+// ---------- Before the outline: the brief, and the steps of setting a video up ----------
+
+/** The steps before anything is written, with the way to the next one and the button that starts the outline. */
+function SetupBar({ snap, current, base, onStarted }: { snap: Snapshot; current: Tab; base: string; onStarted: () => void }) {
+  const [busy, act] = useAction();
+  const at = SETUP.findIndex((s) => s.id === current);
+  const next = SETUP[at + 1];
+  const described = snap.project.description.trim().length >= 10;
+  const marks: Partial<Record<Tab, string>> = {
+    research: snap.research.searching ? "…" : snap.research.found ? String(snap.research.found.items.filter((i) => i.status === "imported").length) : "",
+    assets: snap.assets.length ? String(snap.assets.length) : "",
+  };
+  return (
+    <section className="card stage">
+      <ol className="steps">
+        {SETUP.map((s, i) => (
+          <li key={s.id} className={i === at ? "step step-now" : at > i ? "step step-done" : "step"}>
+            <Link to={`${base}/${s.id}`} className="step-link">
+              <span className="step-dot">{at > i ? "✓" : i + 1}</span>
+              {s.name}
+              {marks[s.id] ? <span className="count count-quiet">{marks[s.id]}</span> : null}
+            </Link>
+          </li>
+        ))}
+        <li className="step">
+          <span className="step-dot">{SETUP.length + 1}</span>
+          Outline
+        </li>
+      </ol>
+      <div className="stage-body">
+        <div className="stage-text">
+          <strong>{at >= 0 ? SETUP[at]!.about : "Nothing has been written yet. Set the video up, then start the outline."}</strong>
+          <p>
+            {snap.project.planStatus === "idea" ? "This video is an idea in the backlog. " : ""}
+            Nothing is written until you start the outline, and every step here can be skipped.
+            {!described && " The outline is planned from the description, so write that on the Brief tab first."}
+          </p>
+        </div>
+        <div className="stage-actions">
+          {next && (
+            <Link to={`${base}/${next.id}`} className="btn btn-primary">
+              Next: {next.name}
+            </Link>
+          )}
+          <button className={`btn ${next ? "" : "btn-primary"}`} disabled={busy || !described || snap.research.searching} title={snap.research.searching ? "Claude is still researching. Wait for it, or stop it under Activity." : undefined} onClick={() => act(async () => (await api.startStage(snap.project.slug), onStarted()))}>
+            Start the outline
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** What the video is: its title, what it is about, the person's notes, its length, shape and target date. */
+function BriefTab({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
+  const { project } = snap;
+  const plan = project.stage === "done" ? "finished" : snap.started ? "production" : project.planStatus;
+  return (
+    <div className="columns columns-wide">
+      <section className="card">
+        <h3 className="brief-head">Brief</h3>
+        <EditEntry key={project.updatedAt} video={{ slug: project.slug, title: project.title, description: project.description, notes: project.notes, targetDurationSec: project.targetDurationSec, aspect: project.aspect, targetDate: project.targetDate, plan, started: snap.started }} onDone={onChanged} />
+      </section>
+      <section className="card">
+        <h3>What this is for</h3>
+        <p className="muted">
+          The description is what Claude plans the outline from: what the video explains, where it starts and who it is for. Your notes are read with it, so the angle or the hook you have in mind is planned for.
+        </p>
+        <p className="muted small">The length and the shape are fixed once the outline is started, because everything after it is planned to them. The target date is for you: it is shown in the backlog.</p>
+        {snap.group ? (
+          <p className="small">
+            This video is in the backlog of <Link to={`/g/${encodeURIComponent(snap.group.slug)}/backlog`}>{snap.group.name}</Link>.
+          </p>
+        ) : (
+          <p className="small">
+            This video is in the <Link to="/">backlog of videos in no project</Link>.
+          </p>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -339,6 +444,28 @@ function Doc({ title, doc, empty }: { title: string; doc: Snapshot["documents"][
   );
 }
 
+/** The script as a Markdown file, to read and mark up outside the studio. */
+function ExportScript({ snap }: { snap: Snapshot }) {
+  const any = Boolean(snap.documents.script) || snap.scenes.length > 0;
+  return (
+    <section className="card">
+      <h3>Review it outside the studio</h3>
+      <p className="muted small">
+        One Markdown file with the whole narration, chapter by chapter, and how long each chapter runs. A chapter that already has scenes is given scene by scene, in the words the narrator says now.
+      </p>
+      {any ? (
+        <a className="btn" href={api.scriptUrl(snap.project.slug)} download>
+          Export script as Markdown
+        </a>
+      ) : (
+        <button className="btn" disabled title="There is nothing to export until the script or a chapter's scene list is written.">
+          Export script as Markdown
+        </button>
+      )}
+    </section>
+  );
+}
+
 /**
  * The script after it was approved: ask for changes to it, and approve the version that
  * comes back. Only the chapters whose words changed get their scene lists cut again.
@@ -482,6 +609,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
             <Doc title="Script" doc={snap.documents.script} empty="Written after the bible and the shared parts: every word of the narration, as one piece, before any scene is planned." />
           </div>
           <div>
+            <ExportScript snap={snap} />
             {snap.scriptRevision.canRevise && <ReviseScript snap={snap} />}
             <section className="card">
               <h3>What this is for</h3>

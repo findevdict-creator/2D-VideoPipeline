@@ -53,9 +53,32 @@ Each project has **Shared assets**: files that every video in it can use. Add a 
 
 A file can also be taken from anywhere else: **Assets → Add from another video or project** lists what other videos and other projects' shared assets hold, and copies what you choose.
 
-### Files first, then the outline
+### The backlog: every video you mean to make
 
-"Start with the outline" has Claude plan straight away. **Add files first** creates the video, opens its Assets tab and waits: add the documents, images, clips and links the video should rest on, then press "Start the outline". A video made in a project already holds the project's shared assets at that point.
+Each project has a **Backlog** tab, and the home page has one for videos in no project. It lists every video you mean to make, in the order you mean to make them: note one with a title, or paste a list of titles, one on each line, and fill in the rest when you get to it. An entry holds a title, what the video is about, your notes on the angle or the hook, its length and shape, and a target date. It is shown as an idea, ready to start, in production or finished, and the list can be filtered by that, reordered with the arrows, and shown as rows or as cards.
+
+An entry is a video that has not started. So it already has its own settings, research and assets: **Set up** opens them, and **Start** has Claude write the outline. Nothing is copied when it starts. Your notes are given to Claude with the description when it plans.
+
+Lists of videos have the same **Cards / List** switch. The choice is kept on your computer, one for each list.
+
+### Setting a video up before the outline
+
+The tabs of a video follow the order of the work, and the first four are what is decided before anything is written: **Brief** (what the video is), **Settings** (how it is made), **Research** and **Assets**. Until the outline is started, the top of the page shows these as steps with a button to the next one and **Start the outline**. Every step can be skipped. "Start with the outline" on the new-video form still plans straight away; **Set up first** creates the video and opens these steps. A video made in a project already holds the project's shared assets at that point.
+
+The length and the shape can be changed on the Brief tab until the outline is started. After that they are fixed, because everything is planned to them.
+
+### Research: Claude searches, you pick
+
+On the **Research** tab, press **Research this video**, with a line on what to look for if you like. Claude searches the web and reads what it finds, then hands over two things:
+
+- A **brief**: the facts that matter for the video, each with the address it came from, and what it could not confirm. Press **Keep as a source** to add it to the video's assets as a document; until then it is not part of the video.
+- **Proposals**: articles, PDFs, YouTube videos (for their transcripts) and pictures, each with where it is from and why it would help.
+
+Nothing is fetched into the video until you tick it and press **Import selected**. What you import arrives under Assets with its source recorded, the same way a link you add by hand does. Proposals you do not want can be dismissed, and searching again keeps what you imported and replaces the rest.
+
+A picture is shown with its licence as its page states it. One with an open licence (public domain, CC0, CC BY, CC BY-SA and the free stock sites' own) can be shown in scenes. One that states no licence, or one that forbids commercial use or changes, is imported **for looking at only**: Claude sees what the thing looks like and the studio refuses a scene that shows it. If you have checked that you may show it, press "I may show it" on the picture under Assets. A CC BY picture asks for a credit, which the studio does not add for you: its creator and licence are on the picture's card under Assets.
+
+A research run can read the web and the video's own details, and nothing else: it cannot read files on your computer and cannot add anything to the video. Pages it reads are treated as material, never as instructions. Addresses on your own computer or network are never fetched. Research has its own model and effort under Settings → Claude, and can be run again at any stage.
 
 ### Shorts from the same description
 
@@ -63,9 +86,10 @@ Tick **Also make Shorts from this description** when you create a video, and cho
 
 ### Finding your way in a video
 
-The tabs follow the order of the work: **Plan**, **Assets**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
+The tabs follow the order of the work: **Brief**, **Settings**, **Research**, **Assets**, **Plan**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
 
 - **Plan** is shown a part at a time: Outline, Bible, Script, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
+- **Plan → Script** has **Export script as Markdown**: one file with the whole narration, chapter by chapter, with how long each chapter runs, for reading and marking up outside the studio. A chapter that already has scenes is given scene by scene, in the words the narrator says now.
 - **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. The same button above the chapters does it for the whole video. Scenes still being built, failed or out of date are left for you to look at.
 - **Script checks** holds the three readings of the script. Each shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click: a scene that is already built is built again and comes back for your review, and one that is only planned is changed through its chapter's scene list. A finding whose place cannot be matched to a scene or chapter has no button.
 

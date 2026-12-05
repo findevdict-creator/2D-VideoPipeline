@@ -297,6 +297,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     stage: orchestrator.stageStatus(project.id),
     /** Set while work is on hold for Claude's usage limit. */
     usage: orchestrator.usagePause(),
+    /** "mock" when the studio runs with the stand-in runner. */
+    runner: studio.config.runner,
     /** What research proposed for this video, and whether Claude is searching now. */
     research: researchView(studio, project),
     /** The designed thumbnail, when there is one, and whether one is being designed now. */
