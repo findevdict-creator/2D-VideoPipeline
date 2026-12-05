@@ -20,9 +20,11 @@ import type { Studio } from "./studio.js";
 import { getChapter, listChapters, syncChapterStatus, updateChapter, type Chapter, type ChapterStatus } from "./store/chapters.js";
 import type { Clip, ClipQuality } from "./store/clips.js";
 import { approveDocument, latestDocument } from "./store/documents.js";
+import { getProject, holdForShorts, projectPaths, setShortFirst, updateProject, type Project } from "./store/projects.js";
+import { syncFromLongVideo } from "./store/groups.js";
+import { prepareDocument } from "./documents.js";
 import { describeMaterial, videoMaterial } from "./material.js";
-import { researchPending, skipPendingResearch } from "./research.js";
-import { getProject, projectPaths, updateProject, type Project } from "./store/projects.js";
+import { researchHome, researchPending, skipPendingResearch } from "./research.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
 import type { SceneSpec } from "./model/scene.js";
@@ -197,6 +199,10 @@ export class Orchestrator {
     if (signal.aborted) return updateRun(studio, runId, this.stopped ? { status: "failed", error: CLOSED_MID_RUN, finishedAt: nowIso() } : { status: "cancelled", finishedAt: nowIso() });
     let run = updateRun(studio, runId, { status: "running", startedAt: nowIso() });
     const project = getProject(studio, run.projectId);
+    // A Short works from what its long video has, so anything added there since is brought over before the run reads the video.
+    if (project.shortOf) {
+      for (const copy of await syncFromLongVideo(studio, project.id).catch(() => [])) if (copy.kind === "document") await prepareDocument(studio, copy).catch(() => {});
+    }
     const p = projectPaths(studio, project);
     const log = (kind: Parameters<typeof appendRunLog>[2], text: string) => appendRunLog(studio, run, kind, text);
 
@@ -444,7 +450,8 @@ export class Orchestrator {
    */
   private settleResearch(projectId: string, skip: boolean): void {
     const { studio } = this;
-    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "research")) {
+    // A Short's research is its long video's, so that is where a search may still be running.
+    if (listRuns(studio, researchHome(studio, projectId).id, { active: true }).some((r) => r.targetKind === "research")) {
       throw new Error("Claude is still researching this video. The outline is planned from what you pick of it, so wait for the research to finish, or stop it under Activity.");
     }
     const pending = researchPending(studio, projectId);
@@ -461,6 +468,7 @@ export class Orchestrator {
   startStage(projectId: string, notes?: string, opts: { /** The person starts the outline without the research they have not decided on. */ skipResearch?: boolean } = {}): AgentRun[] {
     const { studio } = this;
     const project = getProject(studio, projectId);
+    if (project.shortFirst === "held") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on from its outline.");
     const review = (kind: "outline" | "bible") => {
       const doc = latestDocument(studio, projectId, kind);
       if (notes && doc) addReview(studio, { projectId, targetKind: "document", targetId: doc.id, targetVersion: doc.version, decision: "revise", notes });
@@ -686,6 +694,8 @@ export class Orchestrator {
       case "outline":
         approveDocument(studio, latestDocument(studio, projectId, "outline")!.id, notes);
         next("bible");
+        // Short first: the long video stops here, with its outline approved, and only its Shorts go on.
+        if (getProject(studio, projectId).shortFirst === "waiting") return holdForShorts(studio, projectId);
         break;
       case "bible":
         approveDocument(studio, latestDocument(studio, projectId, "bible")!.id, notes);
@@ -720,6 +730,20 @@ export class Orchestrator {
     }
     this.startStage(projectId);
     return getProject(studio, projectId);
+  }
+
+  /**
+   * Carry on with a long video that was held while its Shorts were made: the bible is
+   * written from the outline that was approved then, with the same research and assets.
+   */
+  makeFullVideo(projectId: string): Project {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (!project.shortFirst) throw new Error("This video is not on hold.");
+    setShortFirst(studio, project.id, false);
+    // Still at its outline, it simply goes on as any video does once that is approved.
+    if (project.shortFirst === "held") this.startStage(project.id);
+    return getProject(studio, project.id);
   }
 
   // ---------- Scenes ----------
@@ -846,7 +870,8 @@ export class Orchestrator {
    * picks what is fetched. `focus` says what to look for in particular.
    */
   research(projectId: string, focus?: string): AgentRun {
-    const project = getProject(this.studio, projectId);
+    // Research is kept with the long video, so asked for from a Short it is done there, for all of its Shorts.
+    const project = researchHome(this.studio, projectId);
     if (project.kind !== "video") throw new Error("Research is done for a video.");
     if (project.description.trim().length < 10 && !focus?.trim()) throw new Error("Describe the video in a sentence first, or say what to look for.");
     return this.startRun({ projectId: project.id, kind: "research", notes: focus?.trim() || undefined, task: "build" });

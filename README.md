@@ -82,9 +82,15 @@ A research run can read the web and the video's own details, and nothing else: i
 
 **The outline is planned around what you chose.** When a video has research you kept or files you added, Claude reads every document, the research brief among them, and looks at every image and clip before it plans, and each chapter of the outline gets a line "Material:" naming the documents and pictures it is built from. So the outline waits for research: it does not start while Claude is still searching, or while a proposal is neither imported nor dismissed or the brief is neither kept nor left out. **Start the outline** then asks whether to start without them, which dismisses what is open; you can bring it back on the Research tab. From the command line that is `npm run studio -- start <project> --skip-research`. A video with no research and no files is planned from its description, as before.
 
-### Shorts from the same description
+### Shorts inside a long video
 
-Tick **Also make Shorts from this description** when you create a video, and choose how many (1 to 10) and how long each is (15 to 180 seconds). Claude plans each Short around a different angle of the description, such as one fact, one mistake or one question, so no two tell the same thing. Each becomes a 9:16 video of its own next to the long one, with the same voice and files, and goes through the same stages; a Short usually has one chapter, so it skips the script. Shorts can also be planned later, from **Plan → Shorts** on the video's page, where the outline is used as well. They start with the video, or wait with it when you chose "Add files first".
+When you create a video, **Make** offers three choices: the full video, the full video and Shorts, or Shorts first. With Shorts, choose how many (1 to 10) and how long each is (15 to 180 seconds). Claude plans each Short around a different angle, such as one fact, one mistake or one question, so no two tell the same thing. Shorts can also be planned later, from **Plan → Shorts** on the video's page, where the outline and the research brief are used as well.
+
+A Short is a 9:16 video with its own scenes and its own export, and it lives inside the long video it was planned from. It is listed on that video's **Plan → Shorts** and nowhere else: the project's lists and the backlog show the long video, with a chip that says how many Shorts are in it. A Short goes through the same stages; it usually has one chapter, so it skips the script.
+
+A Short takes what its long video has. The long video's assets, what research brought in and the kept research brief are copied into each Short when it is planned, whenever something is added to the long video, and again before each of the Short's stages starts. An asset you remove from a Short stays removed. Research is done once, for the long video: a Short's Research tab shows the same research, and what you search for or import there is kept with the long video and reaches all of its Shorts. Images Claude generated for the long video's own scenes are not passed on.
+
+**Shorts first** is for trying a subject before making the whole video. The outline is written for the long video, from your research and assets. When you approve it, the Shorts are planned from it and only they are made. The long video shows **On hold, Short first**, and **Make the full video** carries it on later from the same outline, research and assets. A video that is still at its outline can be made Short first from **Plan → Shorts**.
 
 A Short is written to rules of its own, in [`packages/lib/guides/shorts.md`](packages/lib/guides/shorts.md): one idea, the hook spoken in the first second, a change of picture every two to four seconds, an ending on the payoff, everything that matters in the middle of the vertical frame, a title under 40 characters where it can be, and a vertical cover. A vertical video, or one planned as a Short, is given that guide at every stage in place of the long-video rules where they differ. Its thumbnail prompt asks an image model for a 9:16 cover, never a 16:9 thumbnail, and a drawn cover is 1080 by 1920. The `shorts-check` skill in `.claude/skills` holds the same rules for Claude Code.
 
@@ -99,7 +105,7 @@ The tabs follow the order of the work: **Brief**, **Settings**, **Research**, **
 
 ### Putting a video away, or deleting it
 
-At the top of a video's page, **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the home page, where each can be restored. **Delete** removes the video for good, with its plan, scenes, renders, exports and files, and asks first. Shorts planned from a deleted video stay. Neither works while Claude or a render is busy with the video.
+At the top of a video's page, **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the home page, where each can be restored. **Delete** removes the video for good, with its plan, scenes, renders, exports and files, and asks first. A long video's Shorts are part of it: archiving it puts them away with it, restoring it brings them back, and deleting it deletes them too, after naming them. A Short can also be archived or deleted by itself. Neither works while Claude or a render is busy with the video or one of its Shorts.
 
 ### Long videos, chapter by chapter
 

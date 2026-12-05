@@ -17,8 +17,8 @@ import { deleteAsset, getAsset, importAsset, setProjectReference, setSceneRefere
 import { assetPreview } from "@studio/core/studio/assets/preview";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { getChapter } from "@studio/core/studio/store/chapters";
-import { archiveProject, createProject, deleteProject, getProject, orderBacklog, PLAN_STATUSES, setAspect, updateProject, type PlanStatus } from "@studio/core/studio/store/projects";
-import { dismissResearch, importResearch, keepBrief, researchInfo, setLookOnly } from "@studio/core/studio/research";
+import { archiveProject, createProject, deleteProject, getProject, orderBacklog, PLAN_STATUSES, setAspect, setShortFirst, shortsOf, updateProject, type PlanStatus } from "@studio/core/studio/store/projects";
+import { dismissResearch, importResearch, keepBrief, researchHome, researchInfo, setLookOnly } from "@studio/core/studio/research";
 import { scriptMarkdown } from "@studio/core/studio/scriptExport";
 import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
@@ -39,7 +39,7 @@ import { recommendLength } from "@studio/core/studio/length";
 import { getLanguage } from "@studio/core/studio/model/language";
 import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
-import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
+import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { checkShortsRequest, createShorts } from "@studio/core/studio/shorts";
 import { blenderView, changeSettings, describeSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
@@ -108,7 +108,11 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   /** After something was added to a project's shared assets: every video of the project gets its copy. */
   const share = async (projectId: string) => {
     for (const copy of await shareWithGroup(studio, projectId)) prepare(copy);
+    // What a long video is given, its Shorts are given too.
+    for (const copy of await shareWithShorts(studio, projectId)) prepare(copy);
   };
+  // Shorts made before they took their long video's assets this way are caught up when the studio starts.
+  background(syncAllShorts(studio).then((copies) => copies.forEach(prepare)));
   const refuse = async <T>(work: () => T | Promise<T>): Promise<T> => {
     try {
       return await work();
@@ -183,14 +187,18 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     if (!parsed.success) throw new Refused(parsed.error.issues.map((i) => i.message).join(". "));
     // Shorts asked for with the video are checked first, so a mistake there does not leave a video behind.
     const shorts = body?.shorts ? await refuse(() => checkShortsRequest(body.shorts)) : undefined;
-    const project = await refuse(() => createProject(studio, parsed.data));
+    // Short first: the outline is written for the long video, and once it is approved only the Shorts are made.
+    const shortFirst = body?.shortFirst === true;
+    if (shortFirst && parsed.data.aspect === "9:16") throw new Refused("Short first is for a long video that gets Shorts. A vertical video is made as it is.");
+    const project = await refuse(() => createProject(studio, parsed.data, { shortFirst }));
+    if (shortFirst && shorts) updateProject(studio, project.id, { settings: { shorts } });
     for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);
     // "start: false" leaves the outline unwritten, so files and links can be added first.
     const start = body?.start !== false;
     if (start) o.startStage(project.id);
     let made: string[] = [];
     let shortsError: string | undefined;
-    if (shorts) {
+    if (shorts && !shortFirst) {
       try {
         made = await makeShorts(project.id, shorts, start);
       } catch (err) {
@@ -242,7 +250,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     if (!ids.length) throw new Refused("Tick what you want to import first.");
     const done = await refuse(() => importResearch(studio, project.id, ids, { allowLocal: studio.config.runner === "mock" }));
     for (const asset of done.added) prepare(asset);
-    await share(project.id);
+    // From a Short, it was fetched into its long video, and reaches the Short from there.
+    await share(researchHome(studio, project.id).id);
     return { added: done.added.map((a) => a.id), failed: done.failed };
   });
   route("POST", "/api/projects/:project/research/dismiss", ({ params, body }) =>
@@ -255,6 +264,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const project = getProject(studio, params.project!);
     const asset = await refuse(() => keepBrief(studio, project.id));
     prepare(asset);
+    await share(asset.projectId);
     return { id: asset.id };
   });
   route("POST", "/api/assets/:asset/look-only", ({ params, body }) => refuse(() => ({ lookOnly: researchInfo(setLookOnly(studio, params.asset!, body?.lookOnly !== false))?.lookOnly === true })));
@@ -266,7 +276,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     res.end(markdown);
   });
 
-  /** Plan Shorts from a video and make each as a video of its own. With `start`, their outlines are written straight away. */
+  /** Plan Shorts from a video and make each inside that video. With `start`, their outlines are written straight away. */
   const makeShorts = async (projectId: string, request: { count: number; lengthSec: number }, start: boolean) => {
     const shorts = await createShorts(studio, projectId, request);
     for (const short of shorts) if (start) o.startStage(short.id);
@@ -435,7 +445,27 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const runs = o.startStage(getProject(studio, params.project!).id, notes(body) || undefined, { skipResearch: body?.skipResearch === true });
     return { started: runs.length };
   });
-  route("POST", "/api/projects/:project/stage/approve", ({ params, body }) => ({ stage: o.approveStage(getProject(studio, params.project!).id, notes(body)).stage }));
+  route("POST", "/api/projects/:project/stage/approve", async ({ params, body }) => {
+    const project = o.approveStage(getProject(studio, params.project!).id, notes(body));
+    // Short first: with the outline approved, the Shorts are planned from it and started. The long video waits.
+    if (project.shortFirst !== "held" || shortsOf(studio, project.id).length) return { stage: project.stage };
+    try {
+      return { stage: project.stage, shorts: await makeShorts(project.id, checkShortsRequest(project.settings.shorts), true) };
+    } catch (err) {
+      return { stage: project.stage, shorts: [], shortsError: (err as Error).message };
+    }
+  });
+  // Hold a video at its outline so only its Shorts are made first, or carry on with the full video.
+  route("POST", "/api/projects/:project/short-first", ({ params, body }) =>
+    refuse(() => {
+      const project = getProject(studio, params.project!);
+      if (body?.on === false) return { shortFirst: o.makeFullVideo(project.id).shortFirst };
+      const shorts = body?.shorts ? checkShortsRequest(body.shorts) : undefined;
+      const held = setShortFirst(studio, project.id, true);
+      if (shorts) updateProject(studio, project.id, { settings: { shorts } });
+      return { shortFirst: held.shortFirst };
+    }),
+  );
   route("POST", "/api/projects/:project/script/skip", ({ params }) => {
     try {
       return { stage: o.skipScript(getProject(studio, params.project!).id).stage };

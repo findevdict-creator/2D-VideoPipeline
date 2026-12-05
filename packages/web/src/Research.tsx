@@ -52,6 +52,11 @@ export function ResearchTab({ snap, slug }: { snap: Snapshot; slug: string }) {
 
   return (
     <>
+      {research.from && (
+        <p className="notice">
+          This Short shares the research of its long video, <Link to={`/p/${encodeURIComponent(research.from.slug)}/research`}>{research.from.title}</Link>. What you search for or import here is kept there, and every Short of that video gets it.
+        </p>
+      )}
       <p className="muted lead">
         Claude searches the web for what this video could rest on: sources for its facts, the best explanations already out there, and pictures of the real thing. It only proposes. Nothing is added to the video until you tick it and press
         Import, and everything that is added keeps where it came from.

@@ -9,7 +9,7 @@ import { sniffMime } from "./images.js";
 import { addLink, checkUrl, linkInfo, youtubeId, type AddLinkOptions } from "./links.js";
 import type { Studio } from "./studio.js";
 import { getAsset, importAsset, listAssets, updateAsset, type Asset } from "./store/assets.js";
-import { getProject, projectPaths } from "./store/projects.js";
+import { getProject, longVideoOf, projectPaths, type Project } from "./store/projects.js";
 
 /**
  * Research before the outline: Claude searches the web and proposes what the video could
@@ -79,7 +79,17 @@ export const ResearchInputSchema = z.object({
 });
 export type ResearchInput = z.infer<typeof ResearchInputSchema>;
 
-const file = (studio: Studio, projectId: string) => projectPaths(studio, getProject(studio, projectId)).at("research", "research.json");
+/**
+ * The video whose research this is. Research is done once for a long video and its Shorts:
+ * a Short reads the research of the video it lives in, and what is asked for or imported
+ * from the Short lands there, from where every Short of the video gets it.
+ */
+export function researchHome(studio: Studio, projectId: string): Project {
+  const project = getProject(studio, projectId);
+  return longVideoOf(studio, project) ?? project;
+}
+
+const file = (studio: Studio, projectId: string) => projectPaths(studio, researchHome(studio, projectId)).at("research", "research.json");
 
 export function getResearch(studio: Studio, projectId: string): Research | undefined {
   try {
@@ -93,7 +103,9 @@ function write(studio: Studio, projectId: string, research: Research): Research 
   const target = file(studio, projectId);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, JSON.stringify(research, null, 2));
-  studio.emit("research.changed", { projectId });
+  const home = researchHome(studio, projectId);
+  // The Shorts of the video show the same research, so their pages are told as well.
+  for (const id of [home.id, ...studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of = ?", [home.id]).map((r) => r.id)]) studio.emit("research.changed", { projectId: id });
   return research;
 }
 
@@ -266,7 +278,9 @@ export interface ImportOptions {
  * Fetch the proposals the person picked into the video's assets. Each is tried by itself:
  * one that fails says why and the rest still arrive. Returns the assets that were added.
  */
-export async function importResearch(studio: Studio, projectId: string, itemIds: string[], opts: ImportOptions = {}): Promise<{ research: Research; added: Asset[]; failed: { title: string; problem: string }[] }> {
+export async function importResearch(studio: Studio, givenProjectId: string, itemIds: string[], opts: ImportOptions = {}): Promise<{ research: Research; added: Asset[]; failed: { title: string; problem: string }[] }> {
+  // Asked for from a Short, it is fetched into the long video, which hands it to all of its Shorts.
+  const projectId = researchHome(studio, givenProjectId).id;
   let research = getResearch(studio, projectId);
   if (!research) throw new Error("There is no research for this video yet.");
   const added: Asset[] = [];
@@ -309,7 +323,9 @@ export async function importResearch(studio: Studio, projectId: string, itemIds:
  * dismissed, and a brief neither kept nor left out. The outline waits for these, so that it is
  * planned with what the person chose and not written past it.
  */
-export function researchPending(studio: Studio, projectId: string): { proposals: number; brief: boolean } {
+export function researchPending(studio: Studio, givenProjectId: string): { proposals: number; brief: boolean } {
+  // A Short's outline waits on the research of its long video, where every decision about it is kept.
+  const projectId = researchHome(studio, givenProjectId).id;
   const research = getResearch(studio, projectId);
   if (!research) return { proposals: 0, brief: false };
   const assets = new Set(listAssets(studio, projectId).map((a) => a.id));
@@ -320,7 +336,8 @@ export function researchPending(studio: Studio, projectId: string): { proposals:
 }
 
 /** The person starts the outline without what is still undecided: open proposals are dismissed and the brief is left out. Both can be taken back on the Research tab. */
-export function skipPendingResearch(studio: Studio, projectId: string): Research | undefined {
+export function skipPendingResearch(studio: Studio, givenProjectId: string): Research | undefined {
+  const projectId = researchHome(studio, givenProjectId).id;
   const research = getResearch(studio, projectId);
   if (!research) return undefined;
   const pending = researchPending(studio, projectId);
@@ -354,7 +371,7 @@ export function dismissResearch(studio: Studio, projectId: string, itemIds: stri
 export async function keepBrief(studio: Studio, projectId: string): Promise<Asset> {
   const research = getResearch(studio, projectId);
   if (!research?.brief) throw new Error("There is no research brief for this video yet.");
-  const project = getProject(studio, projectId);
+  const project = researchHome(studio, projectId);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-research-"));
   try {
     const tmp = path.join(dir, `research-brief-v${research.version}.md`);

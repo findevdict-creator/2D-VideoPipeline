@@ -57,7 +57,8 @@ export const shortsOk = (s: { count: number; lengthSec: number }, limits: ShortL
 
 /**
  * Describe a new video. It can be put in a project, started straight away or left waiting
- * for its files, and Shorts can be planned from the same description.
+ * for its files, and Shorts can be planned with it: next to the full video, or first, with
+ * the full video held at its outline until it is asked for.
  */
 export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { groups: GroupSummary[]; group?: string; runner?: string; onGroupsChanged?: () => void }) {
   const { go } = useRoute();
@@ -73,7 +74,10 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
   const [aspect, setAspect] = useState("16:9");
   const [into, setInto] = useState(group ?? "");
   const [newGroup, setNewGroup] = useState("");
-  const [withShorts, setWithShorts] = useState(false);
+  /** "": the full video only. "with": Shorts are planned next to it. "first": only the Shorts are made until the full video is asked for. */
+  const [shortsPlan, setShortsPlan] = useState<"" | "with" | "first">("");
+  const withShorts = shortsPlan !== "" && aspect !== "9:16";
+  const shortFirst = shortsPlan === "first" && aspect !== "9:16";
   const [shorts, setShorts] = useState({ count: 3, lengthSec: 45 });
   const [working, setWorking] = useState<string>();
   // The Shorts fields start from the settings of the project the video goes into, or the studio's.
@@ -113,14 +117,14 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
 
   const create = (start: boolean) =>
     act(async () => {
-      setWorking(withShorts ? "Planning the Shorts…" : "Creating…");
+      setWorking(withShorts && !shortFirst ? "Planning the Shorts…" : "Creating…");
       try {
         let groupId = into && into !== "+" ? into : undefined;
         if (into === "+") {
           groupId = (await api.createGroup({ name: newGroup.trim() })).slug;
           onGroupsChanged?.();
         }
-        const made = await api.createProject({ description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined });
+        const made = await api.createProject({ description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined });
         if (made.shortsError) toast(`The video was created, but its Shorts were not: ${made.shortsError} You can plan them again on the video's Plan tab.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Plan → Shorts.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
@@ -224,25 +228,42 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
           )}
         </div>
       )}
-      <div className="shorts-option">
-        <label className="check">
-          <input type="checkbox" checked={withShorts} onChange={(e) => setWithShorts(e.target.checked)} />
-          <span>
-            <strong>Also make Shorts from this description</strong>
-            <span className="muted small"> · Claude plans each one around a different angle. Each becomes a 9:16 video of its own, next to this one.</span>
-          </span>
-        </label>
-        {withShorts && (
-          <div className="row wrap">
-            <ShortsFields count={shorts.count} lengthSec={shorts.lengthSec} limits={SHORT_LIMITS} onChange={(next) => (setShortsTouched(true), setShorts(next))} />
-            {!shortsOk(shorts, SHORT_LIMITS) && (
-              <span className="warn small">
-                From 1 to {SHORT_LIMITS.maxCount} Shorts, each from {SHORT_LIMITS.minSec} to {SHORT_LIMITS.maxSec} seconds long.
-              </span>
-            )}
+      {aspect !== "9:16" && (
+        <div className="shorts-option">
+          <div className="row wrap centred shorts-plan" role="radiogroup" aria-label="What to make">
+            <strong>Make</strong>
+            {(
+              [
+                ["", "The full video"],
+                ["with", "The full video and Shorts"],
+                ["first", "Shorts first"],
+              ] as const
+            ).map(([value, name]) => (
+              <label key={value} className="check">
+                <input type="radio" name="shorts-plan" checked={shortsPlan === value} onChange={() => setShortsPlan(value)} />
+                <span>{name}</span>
+              </label>
+            ))}
           </div>
-        )}
-      </div>
+          {shortsPlan === "with" && <p className="muted small">Claude plans each Short around a different angle of this description. They are made alongside the full video and listed inside it, under Plan → Shorts.</p>}
+          {shortsPlan === "first" && (
+            <p className="muted small">
+              The outline is written for the full video. Once you approve it, the Shorts are planned from it and only they are made. The full video waits, and “Make the full video” continues it later from the same outline, research and
+              assets.
+            </p>
+          )}
+          {withShorts && (
+            <div className="row wrap">
+              <ShortsFields count={shorts.count} lengthSec={shorts.lengthSec} limits={SHORT_LIMITS} onChange={(next) => (setShortsTouched(true), setShorts(next))} />
+              {!shortsOk(shorts, SHORT_LIMITS) && (
+                <span className="warn small">
+                  From 1 to {SHORT_LIMITS.maxCount} Shorts, each from {SHORT_LIMITS.minSec} to {SHORT_LIMITS.maxSec} seconds long.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       <div className="row wrap centred new-actions">
         <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(true)}>
           {working ?? "Start with the outline"}
@@ -272,6 +293,8 @@ export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: P
       {parent && <span className="muted small">From “{parent.title}”</span>}
       <div className="row wrap centred">
         <Chip tone={video.stage === "done" ? "good" : !video.started ? "warn" : "quiet"}>{stage}</Chip>
+        {video.shortFirst === "held" && <Chip tone="warn">On hold, Short first</Chip>}
+        {video.shortCount > 0 && <Chip tone="busy">{video.shortCount === 1 ? "1 Short" : `${video.shortCount} Shorts`}</Chip>}
         {video.toReview > 0 && <Chip tone="warn">{video.toReview} to review</Chip>}
         <span className="muted small">
           {duration(video.targetDurationSec)} · {SHAPE[video.aspect] ?? video.aspect}
@@ -282,7 +305,7 @@ export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: P
   );
 }
 
-/** Videos as cards or as rows, each long video followed by the Shorts planned from it. `name` keeps the choice of view for this list. */
+/** Videos as cards or as rows. A long video says how many Shorts live inside it; the Shorts themselves are listed on its Plan tab. `name` keeps the choice of view for this list. */
 export function VideoGrid({ videos, all, name = "videos", tools }: { videos: ProjectSummary[]; all?: ProjectSummary[]; name?: string; tools?: React.ReactNode }) {
   const [view, setView] = useView(name);
   const known = all ?? videos;
@@ -333,6 +356,8 @@ export function VideoGrid({ videos, all, name = "videos", tools }: { videos: Pro
                       <div className="row wrap chips">
                         <Chip tone={v.stage === "done" ? "good" : !v.started ? "warn" : "quiet"}>{stage(v)}</Chip>
                         {v.shortOf && <Chip tone="busy">Short</Chip>}
+                        {v.shortFirst === "held" && <Chip tone="warn">On hold, Short first</Chip>}
+                        {v.shortCount > 0 && <Chip tone="busy">{v.shortCount === 1 ? "1 Short" : `${v.shortCount} Shorts`}</Chip>}
                         {v.toReview > 0 && <Chip tone="warn">{v.toReview} to review</Chip>}
                       </div>
                     </td>
