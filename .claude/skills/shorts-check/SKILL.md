@@ -58,10 +58,13 @@ Cover (the Short's thumbnail):
 
 ## Make Shorts from a long video
 
-In the studio's app, tick "Also make Shorts from this description" when the video is
-created, or use the Shorts part of the video's Plan tab, and choose how many and how long.
-There is no command for it. Each Short becomes a vertical video of its own, with its own
-angle and hook, and goes through the same stages as a long video. Each angle is different:
+In the studio's app, choose "The full video and Shorts" or "Shorts first" under Make when
+the video is created, or use the Shorts part of the video's Plan tab, and choose how many
+and how long. There is no command for it. Each Short is a vertical video that lives inside
+its long video, listed under that video's Plan tab, with its own angle and hook. It takes
+the long video's research and assets, including what is added there later, and goes
+through the same stages as a long video. With "Shorts first" the long video is held at its
+approved outline until "Make the full video" is pressed. Each angle is different:
 a fact, a mistake, a question, a number, a before and after.
 
 ## Check a Short's script

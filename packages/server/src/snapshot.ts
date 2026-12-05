@@ -5,7 +5,7 @@ import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
 import { findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
-import { getResearch, researchInfo } from "@studio/core/studio/research";
+import { getResearch, researchHome, researchInfo } from "@studio/core/studio/research";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, VOICES } from "@studio/core/studio/voices";
 import { CLIP_MAX_SEC, CLIP_MIN_SEC, cloneEngines, cloneId, listClones } from "@studio/core/studio/clones";
@@ -22,7 +22,7 @@ import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/stud
 import { is3d } from "@studio/core/studio/model/scene";
 import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
-import { getProject, listProjects, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
+import { getProject, listProjects, longVideoOf, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
 import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
@@ -186,6 +186,10 @@ function videoSummary(studio: Studio, p: Project) {
     /** For a Short: the video it was planned from, and the angle it takes. */
     shortOf: p.shortOf,
     shortIdea: p.shortIdea,
+    /** How many Shorts live inside this video. */
+    shortCount: p.shortOf ? 0 : shortsOf(studio, p.id).length,
+    /** For a long video made Short first: "waiting" for its outline, or "held" while only its Shorts are made. */
+    shortFirst: p.shortFirst,
     archivedAt: p.archivedAt,
     /** What the backlog keeps: the person's notes, the date they want it out, and its place in the list. */
     notes: p.notes,
@@ -209,11 +213,12 @@ export function projectList(studio: Studio, archived = false) {
 }
 
 function groupSummary(studio: Studio, group: Group) {
-  const videos = groupVideos(studio, group.id);
+  const videos = groupVideos(studio, group.id, { shorts: true });
   const library = studio.db.get<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'library'", [group.id]);
   return {
     ...group,
-    videos: videos.length,
+    /** The long videos. Shorts are counted apart: each lives inside one of these. */
+    videos: videos.filter((v) => !v.shortOf).length,
     shorts: videos.filter((v) => v.shortOf).length,
     sharedAssets: library ? listAssets(studio, library.id).length : 0,
     updatedAt: [group.updatedAt, ...videos.map((v) => v.updatedAt)].sort().at(-1)!,
@@ -281,14 +286,14 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       .map((r) => r.asset_id),
   );
   const group = project.groupId ? getGroup(studio, project.groupId) : null;
-  const shortOf = project.shortOf ? listProjects(studio).find((p) => p.id === project.shortOf) : undefined;
+  const shortOf = longVideoOf(studio, project);
   return {
     project,
     /** The project this video is grouped under, and the projects it could be moved to. */
     group: group ? { id: group.id, slug: group.slug, name: group.name } : null,
     groups: listGroups(studio).map((g) => ({ id: g.id, slug: g.slug, name: g.name })),
     /** For a Short: the video it was planned from. */
-    shortOf: shortOf ? { slug: shortOf.slug, title: shortOf.title } : null,
+    shortOf: shortOf ? { slug: shortOf.slug, title: shortOf.title, archived: Boolean(shortOf.archivedAt) } : null,
     /** The Shorts planned from this video. */
     shorts: shortsOf(studio, project.id).map((p) => videoSummary(studio, p)),
     shortLimits: { maxCount: SHORTS_MAX_COUNT, minSec: SHORT_MIN_SEC, maxSec: SHORT_MAX_SEC },
@@ -444,13 +449,21 @@ function languagesView(studio: Studio, project: Project, scenes: Scene[]) {
 }
 
 function researchView(studio: Studio, project: Project) {
-  const research = getResearch(studio, project.id);
-  const run = listRuns(studio, project.id, { limit: 60 }).find((r) => r.targetKind === "research");
-  const assets = new Set(listAssets(studio, project.id).map((a) => a.id));
+  // A Short shows the research of its long video: it is done once, there, for all of them.
+  const home = researchHome(studio, project.id);
+  const research = getResearch(studio, home.id);
+  const run = listRuns(studio, home.id, { limit: 60 }).find((r) => r.targetKind === "research");
+  const own = listAssets(studio, project.id);
+  const assets = new Set(own.map((a) => a.id));
+  // In a Short, what was imported is its own copy of the long video's asset, known by the address it came from.
+  const copies = home.id === project.id ? undefined : new Map(own.filter((a) => researchInfo(a)?.url).map((a) => [researchInfo(a)!.url, a.id]));
+  const briefCopy = copies ? own.find((a) => a.label === "Research brief" && researchInfo(a)?.from === "Research")?.id : undefined;
   return {
     searching: run?.status === "queued" || run?.status === "running",
     runId: run?.id ?? null,
     failed: run?.status === "failed" ? (run.error ?? "The run failed.") : null,
+    /** For a Short: the long video the research belongs to. */
+    from: home.id === project.id ? null : { slug: home.slug, title: home.title },
     found: research
       ? {
           version: research.version,
@@ -458,9 +471,13 @@ function researchView(studio: Studio, project: Project) {
           focus: research.focus,
           brief: research.brief,
           /** True while the brief is under the video's assets as a document. */
-          briefKept: Boolean(research.briefAssetId && assets.has(research.briefAssetId)),
+          briefKept: copies ? Boolean(briefCopy) : Boolean(research.briefAssetId && assets.has(research.briefAssetId)),
           // Something imported and later removed from the assets can be imported again.
-          items: research.items.map((i) => (i.status === "imported" && !(i.assetId && assets.has(i.assetId)) ? { ...i, status: "proposed" as const, assetId: undefined } : i)),
+          items: research.items.map((i) => {
+            if (i.status !== "imported") return i;
+            const assetId = copies ? copies.get(i.url) : i.assetId && assets.has(i.assetId) ? i.assetId : undefined;
+            return assetId ? { ...i, assetId } : { ...i, status: "proposed" as const, assetId: undefined };
+          }),
         }
       : null,
   };

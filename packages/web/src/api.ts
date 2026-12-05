@@ -21,6 +21,8 @@ export interface NewVideo {
   start?: boolean;
   /** Shorts to plan from the same description. */
   shorts?: { count: number; lengthSec: number };
+  /** Hold the long video once its outline is approved, and make only the Shorts until asked for the full video. */
+  shortFirst?: boolean;
 }
 /** A video noted in the backlog: a title is enough. */
 export interface BacklogEntry {
@@ -117,7 +119,9 @@ export const api = {
   previewVoice: (slug: string, choice: { voice?: string; pace?: string; text?: string }) => request<{ url: string; silent: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/voice/preview`, choice),
   updateSettings: (slug: string, settings: { sceneTypes?: string[]; captions?: boolean; theme?: { look?: string }; voice?: Record<string, unknown>; music?: Record<string, unknown>; sfx?: Record<string, unknown> }) => request("PATCH", `/api/projects/${encodeURIComponent(slug)}`, { settings }),
   startStage: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/stage/start`, { notes }),
-  approveStage: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/stage/approve`, {}),
+  approveStage: (slug: string) => request<{ stage: Stage; shorts?: string[]; shortsError?: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/stage/approve`, {}),
+  /** Hold a video at its outline so only its Shorts are made first, or with `on: false` carry on with the full video. */
+  shortFirst: (slug: string, input: { on: boolean; shorts?: { count: number; lengthSec: number } }) => request<{ shortFirst: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/short-first`, input),
   assemble: (slug: string, quality: "preview" | "final") => request("POST", `/api/projects/${encodeURIComponent(slug)}/assemble`, { quality }),
   rebuildStale: (slug: string) => request<{ scenes: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/stale/rebuild`, {}),
   resumeUsage: () => request("POST", "/api/usage/resume", {}),

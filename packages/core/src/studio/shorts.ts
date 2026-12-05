@@ -1,18 +1,21 @@
 /**
- * Shorts planned from a video's description: a number of short vertical videos, each on
- * one angle of the subject, each made as a video of its own in the same project.
+ * Shorts planned from a video: a number of short vertical videos, each on one angle of the
+ * subject. A Short has its own scenes and its own render, and lives inside the long video
+ * it was planned from: it is listed there, and takes that video's research and assets.
  */
 import { askClaude } from "./length.js";
 import { latestDocument, readDocument } from "./store/documents.js";
-import { copyAsset, syncSharedAssets } from "./store/groups.js";
-import { listAssets } from "./store/assets.js";
-import { createProject, getProject, type Project } from "./store/projects.js";
+import { getResearch } from "./research.js";
+import { syncFromLongVideo, syncSharedAssets } from "./store/groups.js";
+import { createProject, getProject, shortsOf, type Project } from "./store/projects.js";
 import type { Studio } from "./studio.js";
 
 export const SHORTS_MAX_COUNT = 10;
 /** YouTube takes Shorts of up to three minutes. */
 export const SHORT_MIN_SEC = 15;
 export const SHORT_MAX_SEC = 180;
+/** How much of a research brief the planning of angles is given, in characters. */
+const RESEARCH_IN_PLAN = 8000;
 
 /** What one Short is about. */
 export interface ShortIdea {
@@ -83,10 +86,10 @@ export function sampleShortIdeas(title: string, count: number): ShortIdea[] {
 }
 
 /** Ask Claude for the angles. One question with no tools; nothing is created here. */
-export async function planShorts(studio: Studio, source: { title: string; description: string; outline?: string }, request: ShortsRequest, signal?: AbortSignal, projectId?: string): Promise<ShortIdea[]> {
+export async function planShorts(studio: Studio, source: { title: string; description: string; outline?: string; research?: string }, request: ShortsRequest, signal?: AbortSignal, projectId?: string): Promise<ShortIdea[]> {
   const { count, lengthSec } = checkShortsRequest(request);
   if (studio.config.runner === "mock") return sampleShortIdeas(source.title, count);
-  const material = [`Title: ${source.title}`, `Description:\n${source.description}`, source.outline ? `The long video's outline:\n${source.outline}` : ""].filter(Boolean).join("\n\n");
+  const material = [`Title: ${source.title}`, `Description:\n${source.description}`, source.outline ? `The long video's outline:\n${source.outline}` : "", source.research ? `What research found for the long video. An angle may rest on a fact from here:\n${source.research}` : ""].filter(Boolean).join("\n\n");
   return parseShortIdeas(await askClaude(studio, `${prompt(count, lengthSec)}${material}\n---\n`, signal, "Claude could not plan the Shorts", 180_000, { stage: "helpers", projectId }), count);
 }
 
@@ -104,14 +107,16 @@ export function shortDescription(idea: ShortIdea, lengthSec: number, of: Pick<Pr
 
 /**
  * Plan Shorts from a video and make each one as a video of its own: 9:16, the length asked
- * for, in the same project, with the same voice, look and files. Nothing is started here.
+ * for, inside that video, with the same voice, look, research and files. Nothing is started here.
  */
 export async function createShorts(studio: Studio, projectId: string, request: ShortsRequest, signal?: AbortSignal): Promise<Project[]> {
   const { count, lengthSec } = checkShortsRequest(request);
   const of = getProject(studio, projectId);
   if (of.kind !== "video") throw new Error("Shorts are planned from a video.");
+  if (of.shortOf) throw new Error("This video is itself a Short. Plan more Shorts from its long video.");
   const outline = latestDocument(studio, of.id, "outline");
-  const ideas = await planShorts(studio, { title: of.title, description: of.description, outline: outline ? readDocument(studio, outline) : undefined }, { count, lengthSec }, signal, of.id);
+  const brief = getResearch(studio, of.id)?.brief.slice(0, RESEARCH_IN_PLAN);
+  const ideas = await planShorts(studio, { title: of.title, description: of.description, outline: outline ? readDocument(studio, outline) : undefined, research: brief || undefined }, { count, lengthSec }, signal, of.id);
   const { voice, theme, tone, audience, captions, sfx, images, sceneTypes } = of.settings;
   const made: Project[] = [];
   for (const idea of ideas) {
@@ -130,13 +135,10 @@ export async function createShorts(studio: Studio, projectId: string, request: S
       { shortOf: of.id, shortIdea: idea.angle },
     );
     await syncSharedAssets(studio, short.id);
-    for (const asset of listAssets(studio, of.id)) await copyAsset(studio, asset.id, short.id);
+    await syncFromLongVideo(studio, short.id);
     made.push(getProject(studio, short.id));
   }
   return made;
 }
 
-/** The Shorts planned from a video, oldest first. */
-export function shortsOf(studio: Studio, projectId: string): Project[] {
-  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of = ? AND archived_at IS NULL ORDER BY created_at, rowid", [projectId]).map((r) => getProject(studio, r.id));
-}
+export { shortsOf };

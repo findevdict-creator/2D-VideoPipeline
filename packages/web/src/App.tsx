@@ -188,7 +188,7 @@ function Archived({ videos, onChanged }: { videos: ProjectSummary[]; onChanged: 
 }
 
 function GroupCard({ group }: { group: GroupSummary }) {
-  const long = group.videos - group.shorts;
+  const long = group.videos;
   return (
     <Link to={`/g/${encodeURIComponent(group.slug)}`} className="card project-card">
       <h3>{group.name}</h3>
@@ -280,7 +280,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
               <h1>{group.name}</h1>
               <p className="muted">
                 {group.description ? `${group.description} · ` : ""}
-                {group.videos - group.shorts === 1 ? "1 video" : `${group.videos - group.shorts} videos`}
+                {group.videos === 1 ? "1 video" : `${group.videos} videos`}
                 {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`}
               </p>
             </div>

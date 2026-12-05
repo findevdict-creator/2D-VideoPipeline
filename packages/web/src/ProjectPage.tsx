@@ -97,7 +97,13 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
   return (
     <main className={`page ${openScene ? "with-drawer" : ""}`}>
       <nav className="crumbs">
-        <Link to="/">Projects</Link> <span>›</span> {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span> <span>{snap.project.title}</span>
+        <Link to="/">Projects</Link> <span>›</span> {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span>{" "}
+        {snap.shortOf && (
+          <>
+            <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link> <span>›</span>{" "}
+          </>
+        )}
+        <span>{snap.project.title}</span>
       </nav>
       <div className="project-head row">
         <div className="grow">
@@ -108,25 +114,34 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
             {duration(snap.project.targetDurationSec)} · {snap.project.aspect} · {snap.scenes.length ? `${snap.scenes.length} scenes` : "no scenes yet"}
             {snap.shortOf && (
               <>
-                {" · planned from "}
-                <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}`}>{snap.shortOf.title}</Link>
+                {" · a Short of "}
+                <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link>
               </>
             )}
           </p>
         </div>
-        <MoveVideo snap={snap} onMoved={load} />
+        {!snap.shortOf && <MoveVideo snap={snap} onMoved={load} />}
         <RemoveVideo snap={snap} onChanged={load} />
       </div>
       {snap.project.archivedAt && (
         <section className="notice notice-warn usage">
-          <div>
-            <strong>This video is archived.</strong> It is kept whole and left out of your lists. Restore it to work on it again.
-          </div>
-          <button className="btn" onClick={() => void api.archiveVideo(slug, false).then(load)}>
-            Restore
-          </button>
+          {snap.shortOf?.archived ? (
+            <div>
+              <strong>This Short is archived with its long video.</strong> Restore <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}`}>{snap.shortOf.title}</Link> and this Short comes back with it.
+            </div>
+          ) : (
+            <>
+              <div>
+                <strong>This video is archived.</strong> It is kept whole and left out of your lists. Restore it to work on it again.
+              </div>
+              <button className="btn" onClick={() => void api.archiveVideo(slug, false).then(load)}>
+                Restore
+              </button>
+            </>
+          )}
         </section>
       )}
+      {snap.project.shortFirst === "held" && <ShortFirstHold snap={snap} onChanged={load} />}
       {snap.usage && <UsageBanner usage={snap.usage} />}
       {snap.started ? (
         <StageBar
@@ -268,24 +283,51 @@ function MoveVideo({ snap, onMoved }: { snap: Snapshot; onMoved: () => void }) {
   );
 }
 
+/** A long video made Short first, held at its approved outline while only its Shorts are made. */
+function ShortFirstHold({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
+  const [busy, act] = useAction();
+  const { go } = useRoute();
+  const n = snap.shorts.length;
+  return (
+    <section className="notice notice-warn usage">
+      <div>
+        <strong>On hold, Short first.</strong> The outline is approved and {n === 0 ? "its Shorts are not planned yet" : n === 1 ? "only its Short is being made" : `only its ${n} Shorts are being made`}. When you want the full video, it carries on from this
+        outline, with the same research and assets.
+      </div>
+      <div className="row">
+        <button className="btn" onClick={() => go(`/p/${encodeURIComponent(snap.project.slug)}/plan`)}>
+          {n ? "Open the Shorts" : "Plan the Shorts"}
+        </button>
+        <button className="btn btn-primary" disabled={busy} onClick={() => act(async () => (await api.shortFirst(snap.project.slug, { on: false }), onChanged()), "The full video is under way.")}>
+          Make the full video
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** Put the video away, or remove it for good. Archiving can be undone; deleting cannot. */
 function RemoveVideo({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
   const { go } = useRoute();
   const [busy, act] = useAction();
   const { project } = snap;
-  const back = snap.group ? `/g/${encodeURIComponent(snap.group.slug)}` : "/";
+  // A Short is left for the long video it lives in.
+  const back = snap.shortOf ? `/p/${encodeURIComponent(snap.shortOf.slug)}/plan` : snap.group ? `/g/${encodeURIComponent(snap.group.slug)}` : "/";
+  const shorts = snap.shorts.length ? ` Its ${snap.shorts.length === 1 ? "Short is" : `${snap.shorts.length} Shorts are`} part of it and ${snap.shorts.length === 1 ? "is" : "are"} deleted too: ${snap.shorts.map((v) => `“${v.title}”`).join(", ")}.` : "";
   const remove = () => {
-    if (!confirm(`Delete “${project.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone. To only put it away, use Archive.`)) return;
+    if (!confirm(`Delete “${project.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer.${shorts} This cannot be undone. To only put it away, use Archive.`)) return;
     void act(async () => (await api.deleteVideo(project.slug), go(back)), "Video deleted");
   };
   return (
     <div className="row video-remove">
       {project.archivedAt ? (
-        <button className="btn btn-quiet" disabled={busy} onClick={() => act(async () => (await api.archiveVideo(project.slug, false), onChanged()), "Restored")}>
-          Restore
-        </button>
+        !snap.shortOf?.archived && (
+          <button className="btn btn-quiet" disabled={busy} onClick={() => act(async () => (await api.archiveVideo(project.slug, false), onChanged()), "Restored")}>
+            Restore
+          </button>
+        )
       ) : (
-        <button className="btn btn-quiet" disabled={busy} title="Keep the video whole, and leave it out of your lists. You can restore it from the home page." onClick={() => act(async () => (await api.archiveVideo(project.slug, true), go(back)), "Archived. You can restore it from the home page.")}>
+        <button className="btn btn-quiet" disabled={busy} title={snap.shorts.length ? "Keep the video and its Shorts whole, and leave them out of your lists. You can restore them from the home page." : "Keep the video whole, and leave it out of your lists. You can restore it from the home page."} onClick={() => act(async () => (await api.archiveVideo(project.slug, true), go(back)), snap.shorts.length ? "Archived with its Shorts. You can restore it from the home page." : "Archived. You can restore it from the home page.")}>
           Archive
         </button>
       )}
@@ -348,6 +390,15 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   // Created with "Add files first": nothing has been asked of Claude yet.
   const waitingToStart = !snap.started;
   const sceneWork = stage.stage === "scenes" && snap.scenes.some((s) => ["planned", "spec_ready", "failed"].includes(s.status)) && !working;
+  const toast = useToast();
+  const approve = async () => {
+    const done = await api.approveStage(slug);
+    if (done.shortsError) toast(`The outline is approved and the video is on hold, but its Shorts were not planned: ${done.shortsError} Plan them under Plan → Shorts.`);
+    else if (done.shorts?.length) toast(`${done.shorts.length === 1 ? "1 Short was" : `${done.shorts.length} Shorts were`} planned from the outline and started. The full video is on hold.`, "good");
+    onChanged();
+  };
+  const held = snap.project.shortFirst === "held";
+  const shortFirstWaiting = snap.project.shortFirst === "waiting" && stage.stage === "outline";
 
   return (
     <section className="card stage">
@@ -378,8 +429,10 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             <p className="muted small">“Ask for changes” here rewrites the scene lists. To change the wording of the script itself, use Plan → Script.</p>
           )}
           {stage.stage === "scenes" && !ready && <p>Open a scene to watch it, then approve it or say what should change. Each scene is rebuilt on its own.</p>}
+          {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts only them. The full video then waits until you ask for it.</p>}
           {waitingToStart && <p>Nothing has been written yet. Add the files and links the video should be built on under Assets, then start the outline. Claude reads them before it plans.</p>}
-          {!working && !ready && !waitingToStart && (
+          {held && <p>On hold while the Shorts are made. “Make the full video” above starts this stage.</p>}
+          {!working && !ready && !waitingToStart && !held && (
             <ul className="waiting">
               {stage.waitingOn.map((w) => (
                 <li key={w}>{w}</li>
@@ -394,11 +447,11 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             stuck && failed && lastOfKind?.id === failed.id && <p className="notice notice-bad">The last run failed: {failed.error}</p>
           )}
         </div>
-        {!done && (
+        {!done && !held && (
           <div className="stage-actions">
             {ready && !working && (
-              <button className="btn btn-primary" disabled={busy} onClick={() => act(async () => (await api.approveStage(slug), onChanged()))}>
-                {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? "Approve every scene list and build" : "Approve and continue"}
+              <button className="btn btn-primary" disabled={busy} onClick={() => act(approve)}>
+                {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? "Approve every scene list and build" : shortFirstWaiting ? "Approve and make the Shorts" : "Approve and continue"}
               </button>
             )}
             {canAsk && !asking && (
@@ -557,7 +610,7 @@ type PlanPart = (typeof PLAN_PARTS)[number]["id"];
 function PlanTab({ snap }: { snap: Snapshot }) {
   const theme = snap.project.settings.theme;
   const [chosen, setChosen] = useState<PlanPart>();
-  const part: PlanPart = chosen ?? (snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
+  const part: PlanPart = chosen ?? (snap.project.shortFirst === "held" ? "shorts" : snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
   // A video that skips the script has no such part.
   const parts = PLAN_PARTS.filter((p) => p.id !== "script" || snap.scriptFirst || snap.documents.script || snap.project.stage === "script");
   const state = (doc: Snapshot["documents"]["outline"]) => (!doc ? undefined : doc.status === "approved" ? "✓" : "!");
@@ -660,7 +713,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Shorts planned from this video: how many, how long, and the ones already made. Each is a video of its own. */
+/** Shorts planned from this video: how many, how long, and the ones already made. Each lives here, inside its long video. */
 function Shorts({ snap }: { snap: Snapshot }) {
   const [busy, act] = useAction();
   // Starts from the Shorts settings of the video, which it may inherit from its project or the studio.
@@ -671,7 +724,8 @@ function Shorts({ snap }: { snap: Snapshot }) {
       <section className="card">
         <h3>Shorts</h3>
         <p>
-          This video is itself a Short, planned from <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}`}>{snap.shortOf.title}</Link>. Plan more Shorts from that video's Plan tab.
+          This video is itself a Short of <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link>. It takes that video's research and assets, including what is added there later. Plan more Shorts from that
+          video's Plan tab.
         </p>
         {snap.project.shortIdea && <p className="muted">Its angle: {snap.project.shortIdea}</p>}
       </section>
@@ -682,8 +736,8 @@ function Shorts({ snap }: { snap: Snapshot }) {
       <section className="card">
         <h3>Shorts from this video</h3>
         <p className="muted">
-          Claude plans each Short around a different angle of your description{snap.documents.outline ? " and the outline" : ""}: one fact, one mistake, one question. Each becomes a vertical video of its own{snap.group ? " in this project" : ""}, with this
-          video's voice and files, and goes through the same steps.
+          Claude plans each Short around a different angle of your description{snap.documents.outline ? " and the outline" : ""}: one fact, one mistake, one question. Each is a vertical video that lives here, inside this
+          video, and goes through the same steps. It has this video's voice, research and assets, and gets what you add here later as well.
         </p>
         <div className="row wrap">
           <ShortsFields count={want.count} lengthSec={want.lengthSec} limits={snap.shortLimits} onChange={setWant} />
@@ -697,6 +751,23 @@ function Shorts({ snap }: { snap: Snapshot }) {
             Write their outlines straight away <span className="muted small">· off: each Short waits until you start it, so you can add files or drop one first</span>
           </span>
         </label>
+        {snap.project.stage === "outline" && !snap.project.shortFirst && (
+          <p className="muted small">
+            Want to see how a Short does before making the full video?{" "}
+            <button className="link" disabled={busy} onClick={() => act(() => api.shortFirst(snap.project.slug, { on: true, shorts: shortsOk(want, snap.shortLimits) ? want : undefined }), "Short first: approving the outline will make only the Shorts.")}>
+              Make this video Short first
+            </button>
+            . Approving the outline then plans {want.count === 1 ? "the Short" : "the Shorts"} from it and holds the full video.
+          </p>
+        )}
+        {snap.project.shortFirst === "waiting" && (
+          <p className="muted small">
+            Short first: approving the outline plans {snap.project.settings.shorts.count === 1 ? "1 Short" : `${snap.project.settings.shorts.count} Shorts`} from it and holds the full video.{" "}
+            <button className="link" disabled={busy} onClick={() => act(() => api.shortFirst(snap.project.slug, { on: false }), "The full video will carry on once its outline is approved.")}>
+              Make the full video as usual
+            </button>
+          </p>
+        )}
         {!shortsOk(want, snap.shortLimits) && (
           <p className="warn small">
             From 1 to {snap.shortLimits.maxCount} Shorts, each from {snap.shortLimits.minSec} to {snap.shortLimits.maxSec} seconds long.

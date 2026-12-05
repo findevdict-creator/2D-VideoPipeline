@@ -71,9 +71,11 @@ export function deleteGroup(studio: Studio, idOrSlug: string): void {
   studio.emit("group.changed", { targetId: group.id });
 }
 
-/** The videos of a project, newest first. */
-export function groupVideos(studio: Studio, groupId: string): Project[] {
-  return studio.db.all<{ id: string }>("SELECT id FROM projects WHERE group_id = ? AND kind = 'video' AND archived_at IS NULL ORDER BY created_at DESC, rowid DESC", [groupId]).map((r) => getProject(studio, r.id));
+/** The videos of a project, newest first. Shorts are not listed: each is shown inside its long video. With `shorts`, they are included. */
+export function groupVideos(studio: Studio, groupId: string, opts: { shorts?: boolean } = {}): Project[] {
+  return studio.db
+    .all<{ id: string }>(`SELECT id FROM projects WHERE group_id = ? AND kind = 'video' AND archived_at IS NULL ${opts.shorts ? "" : "AND short_of IS NULL"} ORDER BY created_at DESC, rowid DESC`, [groupId])
+    .map((r) => getProject(studio, r.id));
 }
 
 function findLibrary(studio: Studio, groupId: string): Project | undefined {
@@ -90,14 +92,20 @@ export function groupLibrary(studio: Studio, groupId: string): Project {
   );
 }
 
-/** Put a video in a project, or take it out with null. The project's shared assets are copied into it. */
+/** Put a video in a project, or take it out with null. The project's shared assets are copied into it. Its Shorts move with it. */
 export async function moveVideo(studio: Studio, projectId: string, groupId: string | null): Promise<Asset[]> {
   const project = getProject(studio, projectId);
   if (project.kind !== "video") throw new Error("Only a video can be moved between projects.");
+  if (project.shortOf) throw new Error("A Short is in the project of its long video. Move that video and the Short moves with it.");
   const group = groupId ? getGroup(studio, groupId) : undefined;
-  studio.db.run("UPDATE projects SET group_id = ?, updated_at = ? WHERE id = ?", [group?.id ?? null, nowIso(), project.id]);
-  studio.emit("project.updated", { projectId: project.id });
-  return group ? syncSharedAssets(studio, project.id) : [];
+  const moved = [project.id, ...studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of = ?", [project.id]).map((r) => r.id)];
+  const made: Asset[] = [];
+  for (const id of moved) {
+    studio.db.run("UPDATE projects SET group_id = ?, updated_at = ? WHERE id = ?", [group?.id ?? null, nowIso(), id]);
+    studio.emit("project.updated", { projectId: id });
+    if (group) made.push(...(await syncSharedAssets(studio, id)));
+  }
+  return made;
 }
 
 // ---------- Copying assets between videos ----------
@@ -152,7 +160,59 @@ export async function shareWithGroup(studio: Studio, libraryId: string): Promise
   const library = getProject(studio, libraryId);
   if (library.kind !== "library" || !library.groupId) return [];
   const made: Asset[] = [];
-  for (const video of groupVideos(studio, library.groupId)) made.push(...(await syncSharedAssets(studio, video.id)));
+  for (const video of groupVideos(studio, library.groupId, { shorts: true })) made.push(...(await syncSharedAssets(studio, video.id)));
+  return made;
+}
+
+// ---------- A Short takes what its long video has ----------
+
+/**
+ * Give a Short the assets of its long video that it has not been given before: what the
+ * person added there, what research brought in, and the kept research brief. One the person
+ * removed from the Short stays removed. Images Claude generated for the long video's own
+ * scenes are left where they are. Returns the copies made now.
+ */
+export async function syncFromLongVideo(studio: Studio, shortId: string): Promise<Asset[]> {
+  const short = getProject(studio, shortId);
+  if (!short.shortOf || short.kind !== "video") return [];
+  const parent = studio.db.get<{ id: string }>("SELECT id FROM projects WHERE id = ?", [short.shortOf]);
+  if (!parent) return [];
+  const given = new Set(studio.db.all<{ source_asset_id: string }>("SELECT source_asset_id FROM asset_copies WHERE project_id = ?", [short.id]).map((r) => r.source_asset_id));
+  // What the long video holds as a copy of something else: the Short may have been given, or have dropped, the original.
+  const copyOf = new Map(studio.db.all<{ source_asset_id: string; asset_id: string | null }>("SELECT source_asset_id, asset_id FROM asset_copies WHERE project_id = ?", [parent.id]).map((r) => [r.asset_id, r.source_asset_id]));
+  const made: Asset[] = [];
+  for (const asset of listAssets(studio, parent.id)) {
+    if (given.has(asset.id)) continue;
+    if ((asset.meta.generated as { by?: string } | undefined)?.by === "claude") continue;
+    const original = copyOf.get(asset.id);
+    if (original && given.has(original)) {
+      studio.db.run("INSERT OR IGNORE INTO asset_copies (source_asset_id, project_id, asset_id) VALUES (?, ?, NULL)", [asset.id, short.id]);
+      continue;
+    }
+    const before = listAssets(studio, short.id).length;
+    let copy: Asset;
+    try {
+      copy = await copyAsset(studio, asset.id, short.id);
+    } catch {
+      // A file that is gone from the long video's folder cannot be handed on, and must not stop the rest.
+      continue;
+    }
+    if (listAssets(studio, short.id).length > before) made.push(copy);
+  }
+  return made;
+}
+
+/** After a long video's assets changed: bring its Shorts up to date. Returns the copies made. */
+export async function shareWithShorts(studio: Studio, projectId: string): Promise<Asset[]> {
+  const made: Asset[] = [];
+  for (const row of studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of = ? AND kind = 'video' AND archived_at IS NULL", [projectId])) made.push(...(await syncFromLongVideo(studio, row.id)));
+  return made;
+}
+
+/** Bring every Short up to date with its long video. Run when the studio starts, which is what catches up Shorts made before they took assets this way. */
+export async function syncAllShorts(studio: Studio): Promise<Asset[]> {
+  const made: Asset[] = [];
+  for (const row of studio.db.all<{ id: string }>("SELECT id FROM projects WHERE short_of IS NOT NULL AND kind = 'video' AND archived_at IS NULL")) made.push(...(await syncFromLongVideo(studio, row.id)));
   return made;
 }
 
