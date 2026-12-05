@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { startServer } from "../packages/server/src/server.js";
 import { changeSettings } from "../packages/core/src/studio/settings.js";
-import { DESIGN_GUIDE, RETENTION_GUIDE, THUMBNAIL_GUIDE } from "../packages/core/src/paths.js";
+import { DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE } from "../packages/core/src/paths.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { checkImagePrompt, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
+import { checkImageBrief, composeImagePrompt, IMAGE_PROMPT_RULES, IMAGE_PROMPT_RULES_SHORT, saveThumbnail, thumbnailSize, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src/studio/voices.js";
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
@@ -378,48 +378,70 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   assert.equal(first.version, 1);
   // By default a video gets its image prompt only: nothing is drawn and no code is kept, even when code is sent.
   assert.deepEqual([first.image, first.source], [null, null]);
-  assert.match(first.imagePrompt!, /^Create a YouTube thumbnail image, 16:9/);
+  // The prompt is put together by the studio: the canvas, the brief, the freedom the model has, and the rules.
+  assert.match(first.imagePrompt!, /^Create a YouTube thumbnail image, 16:9 widescreen, 2K\.\n\nTHE VIDEO\nThe video is about /);
+  assert.match(first.imagePrompt!, /\nYOUR JOB\nDesign the thumbnail yourself\. You choose the subject, the words \(or no words\), the colours and the layout\./);
+  for (const [i, rule] of IMAGE_PROMPT_RULES.entries()) assert.ok(first.imagePrompt!.includes(`${i + 1}. ${rule}`), rule);
+  assert.ok(!first.imagePrompt!.includes("The video's title is"), "no upload title is written yet");
   assert.ok(!fs.existsSync(projectPaths(studio, project).at("thumbnail", "thumbnail.tsx")));
 
   // Asking for changes makes the next version.
   o.designThumbnail(project.id, "Sound waves");
   await o.idle();
   const second = getThumbnail(studio, project.id)!;
-  assert.deepEqual([second.version, second.text], [2, "SOUND WAVES"]);
-  assert.match(second.imagePrompt!, /"SOUND WAVES"/);
+  assert.equal(second.version, 2);
 
-  // The image prompt is compulsory, and it is held to what an image model needs.
+  // The brief is compulsory, says what the video is about, and leaves the design to the image model.
+  const fresh = createProject(studio, { description: DESCRIPTION, targetDurationSec: 60 });
   const designer = { studio, projectId: project.id, run, log: () => {} };
-  const bare = (await callTool(designer, "thumbnail_save", { text: "165 YEARS" })).output as any;
+  const bare = (await callTool({ ...designer, projectId: fresh.id, run: { ...run, projectId: fresh.id } }, "thumbnail_save", {})).output as any;
   assert.equal(bare.saved, false);
-  assert.match(bare.problems.join(" "), /Every thumbnail design comes with its image prompt/);
-  const PROMPT = `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about why a far planet takes so long to circle the sun. ${"One huge blue planet sits on the right on a bright orange background. ".repeat(4)} The words "165 YEARS" are on the left in heavy white capitals with a thick dark outline. This is the only text in the image. The bottom-right corner is plain background.`;
-  assert.match(((await callTool(designer, "thumbnail_save", { text: "165 YEARS", imagePrompt: "A planet." })).output as any).problems.join(" "), /too short.*Say "16:9".*does not contain the thumbnail's words, "165 YEARS"/s);
-  assert.match(checkImagePrompt(PROMPT.replace("This is the only text in the image. The bottom-right corner is plain background.", "No logos, no watermark."), "165 YEARS").join(" "), /lists what to leave out/);
-  const withPrompt = (await callTool(designer, "thumbnail_save", { text: "165 YEARS", imagePrompt: PROMPT })).output as any;
-  assert.deepEqual([withPrompt.saved, withPrompt.drawn], [true, false]);
-  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
-  assert.deepEqual(checkImagePrompt(PROMPT, "165 YEARS"), []);
-  // The prompt works by itself: it says what the video is about and points at nothing the image model cannot see.
-  assert.match(checkImagePrompt(PROMPT.replace("It is for a video about why a far planet takes so long to circle the sun. ", ""), "165 YEARS").join(" "), /does not say what the video is about/);
-  assert.match(checkImagePrompt(PROMPT.replace("One huge blue planet", "The planet from the attached picture"), "165 YEARS").join(" "), /points at "attached", which the image model cannot see/);
-  assert.match(first.imagePrompt!, /It is for a video about /);
-  // A save with the same words may leave the prompt out and keeps it; new words need a new prompt.
-  assert.equal(((await callTool(designer, "thumbnail_save", { text: "165 YEARS", angle: "the number" })).output as any).saved, true);
-  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
-  assert.equal(((await callTool(designer, "thumbnail_save", { text: "SOUND WAVES" })).output as any).saved, false);
-  // The run is told what the setting asks for: the prompt always, the drawing only when it is switched on.
-  for (const rule of ['"imagePrompt"', "Nano Banana", "A video gets one thumbnail", "first ten seconds", 'Give no "code"', "It is for a video about", "new, empty chat", "Write the words first", "feels as if it is moving", "cover the words in your mind", "Describe what is there instead of listing what to leave out"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
-  for (const rule of ['"imagePrompt"', "The image prompt is compulsory", "160 by 90", "React component"]) assert.ok(systemPrompt("thumbnail", { drawThumbnail: true }).includes(rule), rule);
+  assert.match(bare.problems.join(" "), /Every thumbnail design comes with its brief/);
+  const BRIEF = "The video is about why the farthest planet takes 165 years to circle the sun once. It answers a question most people never ask: why a year is not the same length everywhere, and what sets it. It opens on the planet crawling along a huge orbit while Earth laps it again and again. It is for curious people with no physics background. The thumbnail should leave wonder, and a feeling that something about time is not what they thought.";
+  assert.deepEqual(checkImageBrief(BRIEF), []);
+  assert.match(checkImageBrief("A planet.").join(" "), /too short.*does not say what the video is about/s);
+  assert.match(checkImageBrief(BRIEF.replace("It opens on the planet", "It opens on the attached picture of the planet")).join(" "), /points at "attached", which the image model cannot see/);
+  assert.match(checkImageBrief(`${BRIEF} Put the words "165 YEARS" on it.`).join(" "), /dictates the words/);
+  assert.match(checkImageBrief(`${BRIEF} Use a yellow (#FFD400) background.`).join(" "), /fixes a colour by its hex value/);
+  assert.match(checkImageBrief(`${BRIEF} The words go top-left.`).join(" "), /dictates the layout/);
+  const withBrief = (await callTool(designer, "thumbnail_save", { imageBrief: BRIEF, angle: "the number" })).output as any;
+  assert.deepEqual([withBrief.saved, withBrief.drawn], [true, false]);
+  assert.deepEqual([getThumbnail(studio, project.id)!.imageBrief, getThumbnail(studio, project.id)!.text], [BRIEF, ""]);
+  assert.equal(getThumbnail(studio, project.id)!.imagePrompt, composeImagePrompt(BRIEF, null));
+  // A Short gets a vertical cover, with rules of its own, and is never asked for in 16:9.
+  const shortPrompt = composeImagePrompt(BRIEF, "Why a year lasts 165 years", { aspect: "9:16", short: true });
+  assert.match(shortPrompt, /^Create a cover image for a YouTube Short, 9:16 vertical \(portrait, taller than wide\), 2K\./);
+  assert.ok(!/16:9|widescreen|bottom-right corner/.test(shortPrompt), "nothing of a 16:9 thumbnail is left in a Short's prompt");
+  for (const [i, rule] of IMAGE_PROMPT_RULES_SHORT.entries()) assert.ok(shortPrompt.includes(`${i + 1}. ${rule}`), rule);
+  assert.match(shortPrompt, /The Short's title is "Why a year lasts 165 years"/);
+  assert.match(composeImagePrompt(BRIEF, null, { aspect: "1:1", short: false }), /^Create a video thumbnail image, 1:1 square/);
+  assert.deepEqual([thumbnailSize({ aspect: "9:16" }), thumbnailSize({ aspect: "16:9" })], [{ width: 1080, height: 1920 }, { width: 1280, height: 720 }]);
+  const vertical = createProject(studio, { description: DESCRIPTION, targetDurationSec: 30, aspect: "9:16" });
+  await saveThumbnail(studio, vertical.id, { imageBrief: BRIEF });
+  assert.match(getThumbnail(studio, vertical.id)!.imagePrompt!, /^Create a cover image for a YouTube Short, 9:16 vertical/);
+  // Every maker of a Short is given the Shorts guide, and the long-video rules it replaces are gone from the narration rules.
+  for (const kind of ["outline", "script", "chapter", "scene", "thumbnail"] as const) assert.ok(systemPrompt(kind, { short: true }).includes(SHORTS_GUIDE), kind);
+  assert.ok(!systemPrompt("outline").includes(SHORTS_GUIDE));
+  assert.match(systemPrompt("script", { short: true }), /spoken in the first second/);
+  assert.ok(!systemPrompt("script", { short: true }).includes("every 30 to 45 seconds (75 to 110 words)"));
+  assert.match(systemPrompt("thumbnail", { short: true }), /never mentions 16:9/);
+  const shortsGuide = fs.readFileSync(SHORTS_GUIDE, "utf8");
+  for (const part of ["## One idea", "## The first second", "## The ending and the loop", "## Length", "## The frame", "## The title", "## The cover", "## Before you hand a Short over", "## Sources"]) assert.ok(shortsGuide.includes(part), part);
+  // A later save may leave the brief out and keeps it.
+  assert.equal(((await callTool(designer, "thumbnail_save", { angle: "the orbit" })).output as any).saved, true);
+  assert.equal(getThumbnail(studio, project.id)!.imageBrief, BRIEF);
+  // The run is told what the setting asks for: the brief always, the drawing only when it is switched on.
+  for (const rule of ['"imageBrief"', "The video is about", "new, empty chat", 'Give no "code" and no "text"', "It decides those", "You do not design the picture"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
+  for (const rule of ['"imageBrief"', "The brief is compulsory", "160 by 90", "React component"]) assert.ok(systemPrompt("thumbnail", { drawThumbnail: true }).includes(rule), rule);
   assert.ok(!systemPrompt("thumbnail").includes("React component"));
   const guideText = fs.readFileSync(THUMBNAIL_GUIDE, "utf8");
-  for (const part of ["## The image prompt", "### What the evidence says, and the rule that follows", "### What a YouTube packaging expert adds", "Cover the words", "### How to write it", "## Sources", "https://about.netflix.com/en/news/the-power-of-a-picture", "https://pmc.ncbi.nlm.nih.gov/articles/PMC11704130/"]) assert.ok(guideText.includes(part), part);
+  for (const part of ["## The image prompt", "### What the evidence says, and the rule that follows", "### What a YouTube packaging expert adds", "Cover the words", "### How to write the brief", "IMAGE_PROMPT_RULES", "## Sources", "https://about.netflix.com/en/news/the-power-of-a-picture", "https://pmc.ncbi.nlm.nih.gov/articles/PMC11704130/"]) assert.ok(guideText.includes(part), part);
 
   // Switched on for the video, the thumbnail is drawn as well, and then code is required and checked.
   changeSettings(studio, { level: "video", id: project.id }, { set: { "thumbnail.draw": true } });
   assert.equal(getProject(studio, project.id).settings.thumbnail.draw, true);
-  assert.match(((await callTool(designer, "thumbnail_save", { text: "165 YEARS", imagePrompt: PROMPT })).output as any).problems.join(" "), /also drawn\. Give "code"/);
-  const drawnSave = (await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS", imagePrompt: PROMPT })).output as any;
+  assert.match(((await callTool(designer, "thumbnail_save", { imageBrief: BRIEF })).output as any).problems.join(" "), /also drawn\. Give "code"/);
+  const drawnSave = (await callTool(designer, "thumbnail_save", { code: THUMB, text: "165 YEARS", imageBrief: BRIEF })).output as any;
   assert.deepEqual([drawnSave.saved, drawnSave.drawn], [true, true]);
   assert.ok(fs.existsSync(projectPaths(studio, project).abs(getThumbnail(studio, project.id)!.source!)));
 
@@ -431,7 +453,6 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   assert.match(moving.join(" "), /one still picture, so useCurrentFrame has no place in it/);
   assert.match((await checkThumbnail(studio, project, THUMB.replace('from "@pipeline/lib"', 'from "lodash"'))).join(" "), /lodash/);
   assert.match((await checkThumbnail(studio, project, THUMB.replace("t.palette.background", "t.palette.backdrop"))).join(" "), /backdrop/);
-  const promptFor = (w: string) => `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about why a far planet takes so long to circle the sun. ${"One huge question mark sits on the right on a bright orange background. ".repeat(4)} The words "${w}" are on the left in heavy white capitals. This is the only text in the image.`;
   const wordy = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "why does this happen to everyone always" })).output as any;
   assert.equal(wordy.saved, false);
   assert.match(wordy.problems.join(" "), /has 7 words\. Three is the most/);
@@ -444,10 +465,10 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   await writeYouTubeDetails(studio, project.id);
   const title = getYouTubeDetails(studio, project.id)!.title;
   const repeated = title.split(" ").find((w) => w.length > 4)!;
-  const echo = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: repeated, imagePrompt: promptFor(repeated) })).output as any;
+  const echo = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: repeated })).output as any;
   assert.equal(echo.saved, false);
   assert.match(echo.problems.join(" "), /printed right under it/);
-  const angled = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "WHY?", imagePrompt: promptFor("WHY?"), angle: "the paradox", others: ["The real headphone, cut open, with the number 180."] })).output as any;
+  const angled = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "WHY?", angle: "the paradox", others: ["The real headphone, cut open, with the number 180."] })).output as any;
   assert.equal(angled.saved, true);
   assert.deepEqual([getThumbnail(studio, project.id)!.angle, getThumbnail(studio, project.id)!.others], ["the paradox", ["The real headphone, cut open, with the number 180."]]);
   assert.equal(getThumbnail(studio, project.id)!.version, 6, "a refused design replaces nothing");
@@ -467,8 +488,8 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     await o.idle();
     const outline = listRuns(studio, project.id).find((r) => r.targetKind === "outline")!;
     const run = { ...outline, targetKind: "thumbnail" as const };
-    const promptFor = (w: string) => `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about why a far planet takes so long to circle the sun. ${"One huge question mark sits on the right on a bright orange background. ".repeat(4)} The words "${w}" are on the left in heavy white capitals. This is the only text in the image.`;
-    const result = await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB, text: "WHY?", imagePrompt: promptFor("WHY?"), idea: "A question with no answer in sight." });
+      const BRIEF = "The video is about why noise-cancelling headphones can make a sound disappear by adding more sound. It answers how two waves can add up to silence, and it opens on a wave meeting its mirror image. It is for curious people with no physics background, and the thumbnail should leave them puzzled.";
+    const result = await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB, text: "WHY?", imageBrief: BRIEF, idea: "A question with no answer in sight." });
     const saved = result.output as any;
     assert.equal(saved.saved, true, JSON.stringify(saved));
     assert.deepEqual(saved.size, THUMBNAIL_SIZE);
@@ -490,7 +511,7 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     assert.equal(picture.headers.get("content-type"), "image/png");
 
     // A second save replaces the first and removes its pictures.
-    const again = (await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB.replace("WHY?", "HOW?"), text: "HOW?", imagePrompt: promptFor("HOW?") })).output as any;
+    const again = (await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB.replace("WHY?", "HOW?"), text: "HOW?" })).output as any;
     assert.equal(again.version, 2);
     assert.deepEqual(fs.readdirSync(p.at("thumbnail")).sort(), ["thumbnail-v2-phone.png", "thumbnail-v2-small.png", "thumbnail-v2.png", "thumbnail.json", "thumbnail.tsx"]);
     assert.equal(snap.thumbnail.draws, true);
@@ -500,7 +521,7 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     const promptOnly = (await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { text: "HOW?" })).output as any;
     assert.deepEqual([promptOnly.saved, promptOnly.drawn], [true, false]);
     assert.deepEqual(fs.readdirSync(p.at("thumbnail")).sort(), ["thumbnail.json"]);
-    assert.equal(getThumbnail(studio, project.id)!.imagePrompt, promptFor("HOW?"));
+    assert.equal(getThumbnail(studio, project.id)!.imageBrief, BRIEF);
   } finally {
     await server.close();
     o.stop();

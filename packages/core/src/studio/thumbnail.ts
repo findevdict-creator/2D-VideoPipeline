@@ -11,6 +11,22 @@ import { getProject, projectPaths, type Project } from "./store/projects.js";
 
 /** The size video sites ask for, and the size it is mostly seen at. */
 export const THUMBNAIL_SIZE = { width: 1280, height: 720 } as const;
+/** A Short's cover is vertical, like the Short. */
+export const SHORT_COVER_SIZE = { width: 1080, height: 1920 } as const;
+
+/** The size a video's thumbnail is drawn at: the shape of the video it is for. */
+export function thumbnailSize(project: Pick<Project, "aspect">): { width: number; height: number } {
+  return project.aspect === "9:16" ? SHORT_COVER_SIZE : project.aspect === "1:1" ? { width: 1080, height: 1080 } : THUMBNAIL_SIZE;
+}
+
+/** What the image model is told about the picture's shape, and which rules it gets. */
+export interface ImagePromptFormat {
+  aspect: Project["aspect"];
+  /** A YouTube Short: a cover, not a thumbnail beside a title. */
+  short: boolean;
+}
+
+export const imagePromptFormat = (project: Pick<Project, "aspect" | "shortOf">): ImagePromptFormat => ({ aspect: project.aspect, short: project.aspect === "9:16" || Boolean(project.shortOf) });
 export const THUMBNAIL_SMALL = { width: 320, height: 180 } as const;
 /** The size a phone shows it at in a list. */
 export const THUMBNAIL_PHONE = { width: 160, height: 90 } as const;
@@ -26,7 +42,9 @@ export interface Thumbnail {
   idea: string;
   /** The angle it takes on the video's promise, in a word or two: the paradox, the result, the object. */
   angle?: string;
-  /** A ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. */
+  /** What the designer wrote for the image model: what the video is about, its hook and the feeling to leave. The design itself is left to the model. */
+  imageBrief?: string;
+  /** The ready-to-paste prompt for an image model such as Nano Banana: the brief, the upload title when there is one, and the studio's design rules. Put together when the design is read. */
   imagePrompt?: string;
   /** Concepts the designer considered and did not draw, a sentence each: candidates for a second thumbnail to test. */
   others?: string[];
@@ -52,7 +70,9 @@ export function getThumbnail(studio: Studio, projectId: string): Thumbnail | und
     const meta = JSON.parse(fs.readFileSync(t.meta, "utf8")) as Thumbnail;
     const p = projectPaths(studio, project);
     const there = (rel: string | null) => (rel && fs.existsSync(p.abs(rel)) ? rel : null);
-    return { ...meta, image: there(meta.image), small: there(meta.small) };
+    // The prompt is put together now, so it carries the upload title as it stands today. A design from before briefs keeps the prompt it was saved with.
+    const imagePrompt = meta.imageBrief ? composeImagePrompt(meta.imageBrief, uploadTitle(studio, project), imagePromptFormat(project)) : meta.imagePrompt;
+    return { ...meta, image: there(meta.image), small: there(meta.small), imagePrompt };
   } catch {
     return undefined;
   }
@@ -92,7 +112,7 @@ registerRoot(makeSceneRoot(Thumbnail));
   const key = createHash("sha1").update(JSON.stringify([code, libHash(), sharedHash(code, p.sharedComponents)])).digest("hex").slice(0, 16);
   const serveUrl = await bundleOnce(key, path.join(t.work, "bundle"), entry, p.sharedComponents);
   // A thumbnail is clean whatever the video's look: wobbling lines read as blur at stamp size.
-  const base = standaloneData(project, "thumbnail", project.title, THUMBNAIL_SIZE);
+  const base = standaloneData(project, "thumbnail", project.title, thumbnailSize(project));
   const data = { ...base, style: { ...base.style, look: "clean" as const }, assetBase: await studio.assetBase(project.slug) };
   const inputProps = { data };
   const browserExecutable = browser(studio);
@@ -118,7 +138,7 @@ export interface SavedThumbnail {
  * Save a thumbnail design and draw it. Each save replaces the design; the picture gets a
  * new file name, so a browser never shows the old one.
  */
-export async function saveThumbnail(studio: Studio, projectId: string, input: { /** The code to draw it from. Left out, the design is its words, its idea and its image prompt. */ code?: string; text?: string; idea?: string; angle?: string; others?: string[]; imagePrompt?: string }): Promise<SavedThumbnail> {
+export async function saveThumbnail(studio: Studio, projectId: string, input: { /** The code to draw it from. Left out, the design is its words, its idea and its image prompt. */ code?: string; text?: string; idea?: string; angle?: string; others?: string[]; imageBrief?: string }): Promise<SavedThumbnail> {
   const project = getProject(studio, projectId);
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
@@ -148,8 +168,8 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
     text: input.text?.trim() ?? "",
     idea: input.idea?.trim() ?? "",
     angle: input.angle?.trim() || undefined,
-    // A save without a prompt keeps the last one only while the words on the thumbnail are the same.
-    imagePrompt: input.imagePrompt?.trim() || (earlier && earlier.text === (input.text?.trim() ?? "") ? earlier.imagePrompt : undefined),
+    // A save without a brief keeps the one the design had: the brief is about the video, which has not changed.
+    imageBrief: input.imageBrief?.trim() || earlier?.imageBrief,
     others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3),
     image: drawn ? p.rel(image) : null,
     small: drawn ? p.rel(small) : null,
@@ -195,23 +215,100 @@ export function checkThumbnailText(text: string, title: string | null, rules: { 
 }
 
 /**
- * What an image prompt must carry to make the thumbnail that was drawn: enough to describe
- * it, the 16:9 shape, and the thumbnail's words, each in the prompt as written.
+ * The design rules every image prompt ends with, in the image model's own terms. They are the
+ * thumbnail guide's rules, from the evidence and the packaging expert it cites. The model is
+ * given the video and these rules and decides the rest: the subject, the words, the colours
+ * and the layout.
  */
-export function checkImagePrompt(prompt: string, text: string): string[] {
+export const IMAGE_PROMPT_RULES = [
+  "One idea only, understood in under two seconds, and still clear when the image is shown 160 pixels wide on a phone.",
+  "One subject, large, filling about half the frame, caught in the middle of an action so the still picture feels as if it is moving. Never a group. A face only if the video is about a person, and then with a real, readable emotion, not an exaggerated shocked face.",
+  "Words: none, or at most three. If you use words, they add intrigue or stakes and do not give the answer away. Set them huge, in heavy bold sans-serif capitals with a thick dark outline, in the top-left or on the left, spelled correctly. No other text anywhere in the image.",
+  "Background: dark, or one solid colour. Plain and empty, with no scene, texture or pattern.",
+  "At most three colours, far apart, with hard contrast. One striking accent colour, such as red, used once, on the thing the eye should land on.",
+  "If one detail matters most, one thick arrow in the accent colour points exactly at it.",
+  "Cover the words in your mind: the picture alone must still say what the video is about. Then remove everything that is not needed.",
+  "Show something concrete and leave one thing open: the moment just before the answer, not the answer.",
+  "Be honest. Show only what the video is really about, and ask rather than claim.",
+  "Bold simple shapes, clean edges, a bright rim light that separates the subject from the background, no fine detail.",
+  "Keep the bottom-right corner plain background, because YouTube prints the video's length there.",
+] as const;
+
+/**
+ * The rules for a Short's cover. A cover is vertical, is never seen in the Shorts feed itself,
+ * and is shown small in a grid of other covers with the phone's buttons and labels over its
+ * edges, so the middle of the frame is all that can be counted on.
+ */
+export const IMAGE_PROMPT_RULES_SHORT = [
+  "One idea only, understood in under two seconds, and still clear when the image is shown small in a grid of other vertical covers on a phone.",
+  "One subject, large, in the middle of the frame, caught in the middle of an action so the still picture feels as if it is moving. Never a group. A face only if the video is about a person, and then with a real, readable emotion, not an exaggerated shocked face.",
+  "Words: none, or at most three. If you use words, they add intrigue or stakes and do not give the answer away. Set them huge, in heavy bold sans-serif capitals with a thick dark outline, centred above the subject in the upper middle of the frame, on one or two lines, spelled correctly. No other text anywhere in the image.",
+  "Keep everything that matters, the subject, the words and any arrow, inside the middle of the frame: leave the top fifth, the bottom fifth and a strip down the right edge as plain background, because the app puts its buttons and labels there and a grid may crop them.",
+  "Background: dark, or one solid colour. Plain and empty, with no scene, texture or pattern.",
+  "At most three colours, far apart, with hard contrast. One striking accent colour, such as red, used once, on the thing the eye should land on.",
+  "If one detail matters most, one thick arrow in the accent colour points exactly at it.",
+  "Cover the words in your mind: the picture alone must still say what the video is about. Then remove everything that is not needed.",
+  "Show something concrete and leave one thing open: the moment just before the answer, not the answer.",
+  "Be honest. Show only what the video is really about, and ask rather than claim.",
+  "Bold simple shapes, clean edges, a bright rim light that separates the subject from the background, no fine detail.",
+] as const;
+
+/** The upload title as it stands, read from the project's own file. Null when it is not written. */
+function uploadTitle(studio: Studio, project: Pick<Project, "slug">): string | null {
+  try {
+    const title = JSON.parse(fs.readFileSync(projectPaths(studio, project).at("youtube.json"), "utf8")).title;
+    return typeof title === "string" && title.trim() ? title.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The whole prompt the person pastes into an image model: the canvas, the brief on the
+ * video, the freedom the model has, and the rules it must keep. It works by itself, in an
+ * empty chat with nothing added.
+ */
+export function composeImagePrompt(brief: string, title: string | null, format: ImagePromptFormat = { aspect: "16:9", short: false }): string {
+  const canvas =
+    format.aspect === "9:16"
+      ? `Create a ${format.short ? "cover image for a YouTube Short" : "vertical video thumbnail image"}, 9:16 vertical (portrait, taller than wide), 2K.`
+      : format.aspect === "1:1"
+        ? "Create a video thumbnail image, 1:1 square, 2K."
+        : "Create a YouTube thumbnail image, 16:9 widescreen, 2K.";
+  const lines = [canvas, "", "THE VIDEO", brief.trim()];
+  if (title) lines.push(format.short ? `The Short's title is "${title}". YouTube shows it with the cover, so do not repeat any of its words in the image.` : `The video's title is "${title}". YouTube prints it right under the thumbnail, so do not repeat any of its words in the image.`);
+  const vertical = format.aspect === "9:16";
+  // The corner where YouTube prints a video's length exists only on a 16:9 thumbnail.
+  const rules = vertical ? IMAGE_PROMPT_RULES_SHORT : format.aspect === "1:1" ? IMAGE_PROMPT_RULES.filter((r) => !r.includes("bottom-right corner")) : IMAGE_PROMPT_RULES;
+  lines.push(
+    "",
+    "YOUR JOB",
+    `Design the ${format.short ? "cover" : "thumbnail"} yourself. You choose the subject, the words (or no words), the colours and the layout. Pick the single idea most likely to make this viewer stop scrolling and ${format.short ? "tap" : "click"}, and that the video honestly delivers. Then make the image, ${vertical ? "upright in 9:16, " : ""}following every rule below.`,
+    "",
+    "RULES",
+    ...rules.map((r, i) => `${i + 1}. ${r}`),
+  );
+  return lines.join("\n");
+}
+
+/**
+ * What a brief must be for an image model to design the thumbnail from it: it says what the
+ * video is about, stands by itself, and leaves the design to the model.
+ */
+export function checkImageBrief(brief: string): string[] {
   const problems: string[] = [];
-  const p = prompt.trim();
+  const p = brief.trim();
   const count = p.split(/\s+/).filter(Boolean).length;
-  if (!p) return ["Every thumbnail design comes with its image prompt. Give \"imagePrompt\": the prompt the person pastes into an image model such as Nano Banana, written as the thumbnail guide's section \"The image prompt\" says."];
-  if (count < 40) problems.push("The image prompt is too short to make this thumbnail. Describe the subject, the background, the words, the light and what to leave out, as the thumbnail guide says.");
-  if (count > 300) problems.push(`The image prompt has ${count} words. Keep it under 240: an image model loses the point of a long prompt.`);
-  if (!/\bfor a video (about|on|that|explaining|which)\b/i.test(p)) problems.push('The image prompt does not say what the video is about. After the first sentence, add one or two that begin "It is for a video about": the subject, the question the video answers and the feeling the thumbnail should leave. The image model knows nothing else about the video.');
+  if (!p) return ['Every thumbnail design comes with its brief for the image model. Give "imageBrief": what the video is about, its hook, who it is for and the feeling the thumbnail should leave, written as the thumbnail guide\'s section "The image prompt" says.'];
+  if (count < 30) problems.push("The brief is too short for an image model that knows nothing about the video. Say what the video is about, the question it answers, what its first seconds show, who it is for and the feeling the thumbnail should leave.");
+  if (count > 170) problems.push(`The brief has ${count} words. Keep it under 150: it describes the video, and the rules are added for you.`);
+  if (!/\bvideo (is )?(about|on|that|explaining|which|asks|answers|shows)\b/i.test(p)) problems.push('The brief does not say what the video is about. Begin with "The video is about".');
   const outside = /\b(attached|reference image|uploaded|as before|see above|the previous|shared component|thumbnail\.tsx|useTheme)\b/i.exec(p);
-  if (outside) problems.push(`The image prompt points at "${outside[0]}", which the image model cannot see. The person pastes the prompt into an empty chat and adds nothing: describe it in words instead.`);
-  if (!/16\s*[:x×]\s*9/.test(p)) problems.push('The image prompt does not name the shape. Say "16:9".');
-  const words = text.trim();
-  if (/\b(no|without)\s+(logos?|watermarks?|clutter|extra|other objects|people)\b/i.test(p) && !/only text|plain|empty/i.test(p)) problems.push('The image prompt lists what to leave out. An image model follows a description better: say what is there instead, such as "a plain empty background" and "this is the only text in the image".');
-  if (words && !p.toLowerCase().includes(words.toLowerCase())) problems.push(`The image prompt does not contain the thumbnail's words, "${words}", exactly as drawn. Put them in double quotes.`);
+  if (outside) problems.push(`The brief points at "${outside[0]}", which the image model cannot see. The person pastes the prompt into an empty chat and adds nothing: describe it in words instead.`);
+  // The model decides the design. A brief that fixes the words, the colours or the layout takes that away.
+  if (/#[0-9a-f]{6}\b/i.test(p)) problems.push("The brief fixes a colour by its hex value. Leave the colours to the image model: the rules it is given already ask for a solid background and one accent colour.");
+  if (/\b(the|these|exact) (word|words|text)\s+"[^"]+"/i.test(p) || /"[^"a-z]{3,}"/.test(p)) problems.push("The brief dictates the words on the thumbnail. Leave them to the image model: describe the hook and the feeling, and let it find the words.");
+  if (/\b(top|bottom)-(left|right)\b|\b\d{2} ?(percent|%) of the frame\b|\btilted \d+ degrees\b/i.test(p)) problems.push("The brief dictates the layout. Leave where things sit and how large they are to the image model; the rules it is given cover that.");
   return problems;
 }
 

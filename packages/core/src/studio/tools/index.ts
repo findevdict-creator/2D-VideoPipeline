@@ -20,7 +20,7 @@ import { listAssets, listProjectReferences, listSceneReferences, type Asset } fr
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { checkImagePrompt, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
+import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, thumbnailSize } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
@@ -702,15 +702,15 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "thumbnail_save",
     description:
-      "Save the video's thumbnail design. It always carries \"imagePrompt\", the prompt the person pastes into an image model. When project_get says thumbnail.draw, it also carries \"code\": a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720, and the tool returns the picture at full size and at the sizes it is seen at in a list of videos. Each save replaces the design.",
+      "Save the video's thumbnail design. It always carries \"imageBrief\": what the video is about, for the image model that designs the thumbnail. The studio adds its design rules to it and gives the person the whole prompt to paste. When project_get says thumbnail.draw, it also carries \"code\": a .tsx file that default-exports a React component, drawn once as a still in a frame of 1280 by 720, and the tool returns the picture at full size and at the sizes it is seen at in a list of videos. Each save replaces the design.",
     writers: ["thumbnail"],
     input: z.object({
       code: z.string().min(20).optional().describe("Only when project_get says thumbnail.draw: the thumbnail as a React component"),
-      text: z.string().max(60).optional().describe("The words on the thumbnail, exactly as drawn: three at most, none of them a word in the upload title. Empty when it has none"),
+      text: z.string().max(60).optional().describe("Only for a drawn thumbnail: the words on it, exactly as drawn, three at most, none of them a word in the upload title. Leave it out when the thumbnail is not drawn, because the image model chooses the words"),
       idea: z.string().max(400).optional().describe("The promise the thumbnail makes and why someone would click, in one or two sentences"),
       angle: z.string().max(40).optional().describe("The angle this thumbnail takes on the video's promise, in one or two words: the paradox, the result, the object, the number"),
       others: z.array(z.string().max(300)).max(3).optional().describe("The concepts you considered and did not draw, a sentence each"),
-      imagePrompt: z.string().max(3000).optional().describe("Required: a ready-to-paste prompt for an image model such as Nano Banana that makes this same thumbnail as a rendered picture. One block of plain text: the 16:9 shape, the one subject, the background, the exact words in double quotes, the light, and what to leave out"),
+      imageBrief: z.string().max(1500).optional().describe("Required: the brief for an image model such as Nano Banana, 60 to 150 words. What the video is about, the question it answers, what its first seconds show, who it is for and the feeling the thumbnail should leave. It does not fix the words, the colours or the layout: the image model decides those, under design rules the studio adds"),
     }),
     handler: async (ctx, input) => {
       scopeOf(ctx, ["thumbnail"]);
@@ -720,21 +720,20 @@ const tools: ToolDef<any>[] = [
       if (draw && !input.code) return { saved: false, problems: ["This video's thumbnail is also drawn. Give \"code\" as well as the image prompt."] };
       const problems = draw ? await checkThumbnail(studio, project, input.code!) : [];
       problems.push(...checkThumbnailText(input.text ?? "", packaging(studio, ctx.projectId).title, project.settings.checks));
-      // The prompt is compulsory. A redraw with the same words may leave it out and keeps the one it had.
+      // The brief is compulsory. A save without one keeps the brief the design already had.
       const before = getThumbnail(studio, ctx.projectId);
-      const kept = !input.imagePrompt?.trim() && before?.imagePrompt && before.text === (input.text?.trim() ?? "") ? before.imagePrompt : undefined;
-      problems.push(...checkImagePrompt(input.imagePrompt?.trim() || kept || "", input.text ?? ""));
+      problems.push(...checkImageBrief(input.imageBrief?.trim() || before?.imageBrief || ""));
       if (problems.length) return { saved: false, problems };
       const saved = await saveThumbnail(studio, ctx.projectId, { ...input, code: draw ? input.code : undefined });
-      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE, drawn: draw };
+      const result = { saved: true, version: saved.thumbnail.version, size: thumbnailSize(project), drawn: draw };
       if (saved.drawProblem) return { ...result, drawProblem: `The thumbnail could not be drawn: ${saved.drawProblem}. If that is a fault in the code, fix it and save again.` };
       if (!saved.image || !saved.small) return result;
       return {
         ...result,
         images: [
-          { file: saved.image, caption: "The thumbnail at full size, 1280 by 720." },
-          { file: saved.small, caption: "The same thumbnail at 320 by 180, the size most people see it at. Judge this one with the stamp test in the thumbnail guide." },
-          ...(saved.phone ? [{ file: saved.phone, caption: "The same thumbnail at 160 by 90, the size a phone shows it at. If you cannot say what it is about in one second, simplify it." }] : []),
+          { file: saved.image, caption: `The thumbnail at full size, ${thumbnailSize(project).width} by ${thumbnailSize(project).height}.` },
+          { file: saved.small, caption: `The same thumbnail at ${thumbnailSize(project).width / 4} by ${thumbnailSize(project).height / 4}, the size most people see it at. Judge this one with the stamp test in the thumbnail guide.` },
+          ...(saved.phone ? [{ file: saved.phone, caption: `The same thumbnail at ${thumbnailSize(project).width / 8} by ${thumbnailSize(project).height / 8}, the size a phone shows it at. If you cannot say what it is about in one second, simplify it.` }] : []),
         ],
       };
     },
