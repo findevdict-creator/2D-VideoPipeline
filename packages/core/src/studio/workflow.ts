@@ -25,6 +25,7 @@ import { syncFromLongVideo } from "./store/groups.js";
 import { prepareDocument } from "./documents.js";
 import { describeMaterial, videoMaterial } from "./material.js";
 import { researchHome, researchPending, skipPendingResearch } from "./research.js";
+import { keepOutline, redoAfterOutline, reopenOutline } from "./reopen.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
 import type { SceneSpec } from "./model/scene.js";
@@ -396,12 +397,18 @@ export class Orchestrator {
         break;
       case "bible":
         if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The bible has not been written yet.");
+        else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The bible has not been written again from the new outline yet.");
         break;
       case "foundation":
-        for (const s of listShared(studio, projectId)) if (!s.currentVersion) waitingOn.push(`${s.name} has not been built yet.`);
+        for (const s of listShared(studio, projectId)) {
+          if (!s.currentVersion) waitingOn.push(`${s.name} has not been built yet.`);
+          // Put back on the build list when a reopened outline was approved.
+          else if (s.status === "planned") waitingOn.push(`${s.name} has not been built again from the new outline yet.`);
+        }
         break;
       case "script":
         if (!latestDocument(studio, projectId, "script")) waitingOn.push("The script has not been written yet.");
+        else if (latestDocument(studio, projectId, "script")!.status === "superseded") waitingOn.push("The script has not been written again from the new outline yet.");
         break;
       case "chapters":
         for (const c of listChapters(studio, projectId)) {
@@ -511,6 +518,28 @@ export class Orchestrator {
     }
   }
 
+  // ---------- Reopening the outline ----------
+
+  /**
+   * Go back to the outline of a video whose scenes are not built yet. Nothing is removed:
+   * the outline is a draft again, to change, write again or approve as it is. Only people call this.
+   */
+  reopenOutline(projectId: string): Project {
+    return reopenOutline(this.studio, projectId);
+  }
+
+  /** Take the reopening back while the outline is untouched: the video is where it stood. */
+  keepOutline(projectId: string): Project {
+    return keepOutline(this.studio, projectId);
+  }
+
+  /** While the outline is reopened, nothing is written or built from the old one. */
+  private holdWhileReopened(projectId: string) {
+    if (getProject(this.studio, projectId).reopened) {
+      throw new Error("The outline of this video is reopened. Approve it, or keep it as it was, first: the script, the scene lists and the scenes follow the outline you approve.");
+    }
+  }
+
   /**
    * Leave the script stage without a script, for a video that should be quick after all.
    * Each chapter's narration is then written with its scene list. A script that was being
@@ -534,6 +563,7 @@ export class Orchestrator {
     const { studio } = this;
     const project = getProject(studio, projectId);
     if (!notes.trim()) throw new Error("Say what should change in the script.");
+    this.holdWhileReopened(projectId);
     if (project.stage === "script") return this.startStage(projectId, notes)[0]!;
     if (!approvedScript(studio, projectId)) throw new Error("This video has no approved script to change. Its narration was written with each chapter's scene list: ask for the change on the chapter or the scene.");
     if (project.stage === "done") throw new Error("The video is finished.");
@@ -550,6 +580,7 @@ export class Orchestrator {
   approveScript(projectId: string, notes = ""): { version: number; recut: Chapter[] } {
     const { studio } = this;
     if (getProject(studio, projectId).stage === "script") throw new Error("Approve the script with the stage: it is what the video is waiting for.");
+    this.holdWhileReopened(projectId);
     const pending = pendingScript(studio, projectId);
     if (!pending) throw new Error("There is no revised script waiting for your approval.");
     const active = listRuns(studio, projectId, { active: true });
@@ -582,6 +613,7 @@ export class Orchestrator {
   private scriptChapter(chapterId: string, notes?: string): AgentRun {
     const { studio } = this;
     const chapter = getChapter(studio, chapterId);
+    this.holdWhileReopened(chapter.projectId);
     const building = listRuns(studio, chapter.projectId, { active: true }).filter((r) => r.targetKind === "scene" && getScene(studio, r.targetId!).chapterId === chapterId);
     if (building.length) throw new Error("Scenes of this chapter are being built right now. Wait for them to finish, or cancel them, before changing its scene list.");
     const before = chapter.status;
@@ -674,6 +706,7 @@ export class Orchestrator {
   buildChapter(chapterId: string) {
     const chapter = getChapter(this.studio, chapterId);
     if (chapter.status !== "in_production" && chapter.status !== "done") throw new Error("Approve this chapter's scene list first.");
+    this.holdWhileReopened(chapter.projectId);
     this.detach(chapter.projectId, this.produce(chapter.projectId, chapterId));
   }
 
@@ -693,6 +726,8 @@ export class Orchestrator {
     switch (status.stage) {
       case "outline":
         approveDocument(studio, latestDocument(studio, projectId, "outline")!.id, notes);
+        // A reopened outline: what was written after the old one is written again from this one, stage by stage.
+        redoAfterOutline(studio, projectId);
         next("bible");
         // Short first: the long video stops here, with its outline approved, and only its Shorts go on.
         if (getProject(studio, projectId).shortFirst === "waiting") return holdForShorts(studio, projectId);
@@ -754,6 +789,7 @@ export class Orchestrator {
    */
   async produce(projectId: string, chapterId?: string) {
     const { studio } = this;
+    this.holdWhileReopened(projectId);
     const ready = () => {
       const unapproved = new Set(listChapters(studio, projectId).filter((c) => c.status === "scripting" || c.status === "script_review").map((c) => c.id));
       return listScenes(studio, projectId, chapterId).filter((s) => !unapproved.has(s.chapterId));
@@ -770,6 +806,7 @@ export class Orchestrator {
   buildScene(sceneId: string, notes?: string): AgentRun {
     const { studio } = this;
     const scene = getScene(studio, sceneId);
+    this.holdWhileReopened(scene.projectId);
     const run = this.startRun({ projectId: scene.projectId, kind: "scene", targetId: sceneId, notes }, (finished) => this.afterSceneRun(finished));
     setSceneStatus(studio, sceneId, "in_production");
     return run;
@@ -796,6 +833,7 @@ export class Orchestrator {
   /** Ask for changes to a scene: a new version is started and the agent that built it continues with your notes. */
   reviseScene(sceneId: string, notes: string): AgentRun {
     if (!notes.trim()) throw new Error("Say what should change.");
+    this.holdWhileReopened(getScene(this.studio, sceneId).projectId);
     reviseScene(this.studio, sceneId, notes.trim());
     return this.buildScene(sceneId, notes.trim());
   }

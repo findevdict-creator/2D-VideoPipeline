@@ -48,11 +48,15 @@ export function addChapter(
 /**
  * Replace the chapter plan. Chapters that already have scenes are kept and matched by title,
  * so re-planning the outline never throws away finished work.
+ *
+ * With `dropUnmatched`, for an outline that was reopened before any scene was built: a chapter
+ * the new plan leaves out goes, with its scene list, which is only a plan and is written again anyway.
  */
 export function proposeChapters(
   studio: Studio,
   projectId: string,
   chapters: { title: string; goal?: string; targetDurationSec?: number }[],
+  opts: { dropUnmatched?: boolean } = {},
 ): Chapter[] {
   studio.db.tx(() => {
     const existing = listChapters(studio, projectId);
@@ -84,7 +88,7 @@ export function proposeChapters(
     for (const old of existing) {
       if (keep.has(old.id)) continue;
       const hasScenes = studio.db.get("SELECT 1 FROM scenes WHERE chapter_id = ? LIMIT 1", [old.id]);
-      if (hasScenes) studio.db.run("UPDATE chapters SET position = ? WHERE id = ?", [++tail, old.id]);
+      if (hasScenes && !opts.dropUnmatched) studio.db.run("UPDATE chapters SET position = ? WHERE id = ?", [++tail, old.id]);
       else studio.db.run("DELETE FROM chapters WHERE id = ?", [old.id]);
     }
   });

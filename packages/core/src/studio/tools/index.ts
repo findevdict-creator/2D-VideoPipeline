@@ -524,7 +524,8 @@ const tools: ToolDef<any>[] = [
       if (Math.abs(total - project.targetDurationSec) > project.targetDurationSec * 0.2) {
         throw new ToolRefusal(`The chapters add up to ${total}s but the video should be about ${project.targetDurationSec}s. Adjust the chapter lengths to within 20%.`);
       }
-      const saved = proposeChapters(ctx.studio, ctx.projectId, chapters);
+      // A reopened outline plans the chapters afresh: no scene is built, so a chapter it leaves out is not kept for its scene list.
+      const saved = proposeChapters(ctx.studio, ctx.projectId, chapters, { dropUnmatched: project.reopened !== null });
       return { chapters: saved.map((c) => ({ id: c.id, position: c.position, title: c.title })) };
     },
   }),

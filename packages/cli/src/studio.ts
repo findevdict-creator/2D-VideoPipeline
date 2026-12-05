@@ -6,6 +6,7 @@ import { importProduction } from "@studio/core/studio/importProduction";
 import { Studio } from "@studio/core/studio/studio";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { createProject, getProject, listProjects, projectPaths, updateProject } from "@studio/core/studio/store/projects";
+import { reopenInfo } from "@studio/core/studio/reopen";
 import { listRuns, readRunLog } from "@studio/core/studio/store/runs";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, setVoice, VOICES } from "@studio/core/studio/voices";
@@ -47,6 +48,8 @@ Usage:
   npm run studio -- revise-script <project> --notes  change a script that is already approved: a new version is written and waits for you
   npm run studio -- approve-script <project>         approve the revised script: the chapters whose words changed get their scene lists cut again
   npm run studio -- start <project> --skip-research  start the outline without the research proposals and brief not yet decided on
+  npm run studio -- reopen-outline <project>         go back to the outline while no scene is built; approving it has what follows written again
+  npm run studio -- keep-outline <project>           take a reopening back while the outline is untouched
   npm run studio -- skip-script <project>            leave the script stage without a script: each chapter's narration is written with its scene list
   npm run studio -- approve-chapter <project> <number>   approve one chapter's scene list and build its scenes
   npm run studio -- approve-scene <project> <scene|all>
@@ -253,6 +256,24 @@ async function run(
       console.log(`Approved version ${version} of the script. ${recut.length ? `Cutting the scene list of chapter ${recut.map((c) => c.position).join(", ")} again.` : "No chapter's words changed, so no scene list is cut again."}`);
     }
     await follow(studio, o, project.id);
+    printStatus(studio, o, project.id);
+    o.stop();
+    return;
+  }
+  if (command === "reopen-outline" || command === "keep-outline") {
+    const project = getProject(studio, required(rest[0], "project"));
+    const o = new Orchestrator(studio);
+    if (command === "keep-outline") {
+      console.log(`The outline is kept as it was. The project is back at: ${o.keepOutline(project.id).stage}`);
+    } else {
+      const { redo, shorts } = reopenInfo(studio, project.id);
+      // Asked for by name, so the command is the confirmation; what follows from it is said before anything is approved.
+      o.reopenOutline(project.id);
+      console.log("The outline is reopened as a draft. Nothing was removed.");
+      console.log(redo.length ? `When you approve it, these are written again from it: ${redo.join(", ")}. Earlier versions of the bible, the script and the shared components are kept; scene lists are replaced.` : "Nothing was written after it yet, so approving it simply carries on.");
+      if (shorts) console.log(`Its ${shorts === 1 ? "Short stays as it is" : `${shorts} Shorts stay as they are`}.`);
+      console.log(`Change it with "start ${project.slug} --notes ...", approve it with "approve ${project.slug}", or take this back with "keep-outline ${project.slug}" while it is untouched.`);
+    }
     printStatus(studio, o, project.id);
     o.stop();
     return;

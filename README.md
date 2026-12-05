@@ -126,6 +126,25 @@ npm run studio -- approve-script <project>
 
 A quick video does not need the step. Switch **Write the full script first** off under Settings (`script.fullFirst`), for one video, a project or the whole studio, and each chapter's narration is written with its scene list as before. A video with a single chapter skips the step by itself, and "Skip the script for this video" on the Script part leaves it once it has been reached (`npm run studio -- skip-script <project>`). Videos that were already past this point when the step was added carry on as they were.
 
+### Going back to the outline
+
+Stages move forward, with one exception. While no scene of a video is built, its outline can be reopened: **Plan → Outline → Reopen the outline**. The studio asks first, and names what would be written again.
+
+Reopening removes nothing. The video goes back to its outline stage with the approved outline as a draft. From there:
+
+- **Keep it as it was** puts the video back where it stood, with everything as it was. It is offered until you ask Claude for a change.
+- **Ask for changes** has Claude revise the outline with your notes, and **Start** writes it again from the description, research and files.
+- **Approve** makes it the outline. The bible, the shared components, the script and the scene lists are then written again from it, one stage after another, each waiting for your approval as before. Earlier versions of the bible, the script and the shared components are kept. Scene lists have no versions and are replaced.
+
+Your research, assets, description, settings and thumbnail are never touched. Shorts inside the video stay as they are: each has an outline of its own, which can be reopened the same way. A video on hold Short first can be reopened too, and goes on hold again when its outline is approved, without planning its Shorts a second time.
+
+Once a scene is built the outline stays. Change the script, a chapter's scene list or the scene instead.
+
+```bash
+npm run studio -- reopen-outline <project>
+npm run studio -- keep-outline <project>      # take it back, while the outline is untouched
+```
+
 So that you are not left waiting for all of a long video, stages 5 and 6 overlap:
 
 - **Scene lists are written one chapter after another**, so each chapter can read what the earlier ones already said.
@@ -622,6 +641,8 @@ npm run studio -- export <project> --format shorts    # landscape, shorts or squ
 npm run studio -- exports <project>
 npm run studio -- thumbnail <project>                 # Claude designs a thumbnail; --notes to ask for changes
 npm run studio -- youtube <project>                   # title, description and tags for the upload
+npm run studio -- reopen-outline <project>            # go back to the outline while no scene is built
+npm run studio -- keep-outline <project>              # take a reopening back while the outline is untouched
 npm run studio -- skip-script <project>               # leave the script stage without a script
 npm run studio -- coherence <project>                 # read the whole narration for how the chapters hang together
 npm run studio -- retention <project>                 # read the script for what would make a viewer leave

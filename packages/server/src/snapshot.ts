@@ -5,6 +5,7 @@ import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
 import { findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
+import { reopenInfo } from "@studio/core/studio/reopen";
 import { getResearch, researchHome, researchInfo, researchPending } from "@studio/core/studio/research";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, VOICES } from "@studio/core/studio/voices";
@@ -300,6 +301,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     /** False while nothing has been written or asked for yet. */
     started: videoSummary(studio, project).started,
     stage: orchestrator.stageStatus(project.id),
+    /** Whether the outline can be reopened, or is, and what approving a new one would have written again. */
+    reopen: reopenInfo(studio, project.id),
     /** Set while work is on hold for Claude's usage limit. */
     usage: orchestrator.usagePause(),
     /** "mock" when the studio runs with the stand-in runner. */
