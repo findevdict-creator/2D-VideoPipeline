@@ -5,7 +5,7 @@ import path from "node:path";
 import type { CaptionPage } from "../packages/lib/src/types.js";
 import { startServer } from "../packages/server/src/server.js";
 import { assemble } from "../packages/core/src/studio/assemble.js";
-import { saveThumbnail } from "../packages/core/src/studio/thumbnail.js";
+import { composeImagePrompt, saveThumbnail } from "../packages/core/src/studio/thumbnail.js";
 import { saveYouTubeDetails } from "../packages/core/src/studio/youtube.js";
 import { EXPORT_FORMATS, exportFormat, exportSize, exportVideo, listExports, reframeLayout, refitPages, timestamp } from "../packages/core/src/studio/export.js";
 import { ffmpeg, probe } from "../packages/core/src/studio/media/ffmpeg.js";
@@ -359,12 +359,12 @@ test("with real rendering: going back to a version reuses its clip, and the same
   const designed = await saveThumbnail(studio, project.id, {
     code: `import React from "react";\nimport { useTheme } from "@pipeline/lib";\nexport default function Thumbnail() {\n  const t = useTheme();\n  return <div style={{ position: "absolute", inset: 0, background: "#FF0000", width: t.width, height: t.height }} />;\n}\n`,
     text: "",
-    imagePrompt: "Create a YouTube thumbnail image, 16:9 widescreen.",
+    imageBrief: "The video is about why GPS needs a fourth satellite.",
   });
   assert.equal(designed.drawProblem, undefined);
   const bareWide = await exportVideo(studio, project.id, { format: "landscape", captions: false, concurrency: 2 });
   // The prompt for an image model goes into the package beside the thumbnail.
-  assert.equal(fs.readFileSync(path.join(path.dirname(p.abs(bareWide.export.files.video)), "thumbnail-prompt.txt"), "utf8"), "Create a YouTube thumbnail image, 16:9 widescreen.\n");
+  assert.equal(fs.readFileSync(path.join(path.dirname(p.abs(bareWide.export.files.video)), "thumbnail-prompt.txt"), "utf8"), composeImagePrompt("The video is about why GPS needs a fourth satellite.", "Why GPS needs four satellites") + "\n");
   const sheet = fs.readFileSync(p.abs(bareWide.export.files.youtube!), "utf8");
   assert.match(sheet, /^TITLE\nWhy GPS needs four satellites\n\nDESCRIPTION\nThree give a place\. The fourth gives the time\.\n\nChapters\n0:00 /);
   assert.match(sheet, /#gps\n\nTAGS \(paste into the Tags box\)\ngps, satellites\n$/);

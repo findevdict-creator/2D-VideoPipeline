@@ -163,11 +163,10 @@ words fits: "and", "but" or "therefore".
 ## A Short is a different thing
 
 A Short is swiped to, not chosen. There is no title or thumbnail to make the promise, so
-the first second has to.
+the first second has to. A Short has a guide of its own, `shorts.md`, beside this one: its
+hook, its pace, its length, its vertical frame, its title and its cover. For a Short that
+guide wins wherever it differs from this one.
 
-- The first second shows the result or says the surprising thing. No lead-in at all.
-- One idea, one payoff, and the payoff arrives before the viewer expects it to.
-- It must make sense to someone who has never seen the long video.
 - The first sentence of the chapter most worth exporting as a Short should work as the
   first sentence of a Short.
 

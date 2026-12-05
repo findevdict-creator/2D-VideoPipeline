@@ -194,7 +194,7 @@ export class MockStudioRunner implements StudioRunner {
       case "thumbnail": {
         await call("document_read", { kind: "outline" });
         const word = (notes ?? project.title).split(/\s+/).filter(Boolean).slice(0, 2).join(" ").toUpperCase();
-        const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours.", imagePrompt: `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about ${project.title.replace(/[`$\\{}<>]/g, "")}, and it should leave the viewer curious. One large flat circle in a bright accent colour sits on the right and fills half the frame, on a dark background that is lighter behind the circle and darker at the corners, plain and empty. On the left are the words "${word}" in huge heavy white sans-serif capitals with a thick dark outline. This is the only text in the image. High contrast, bold simple shapes, readable at 160 pixels wide. The bottom-right corner is plain background. A sample prompt from the stand-in runner.` });
+        const saved = await call("thumbnail_save", { code: thumbnailCode(word), text: word, idea: "A sample thumbnail from the stand-in runner: the first words of the title, large, on the video's colours.", imageBrief: `The video is about ${project.title.replace(/[`$\\{}<>]/g, "")}. It is for a curious viewer who has never looked into the subject, and it answers the one question they would ask first. The thumbnail should leave them wondering how it works and sure that the video will tell them. A sample brief from the stand-in runner.` });
         text = `Designed thumbnail version ${saved.version}.`;
         break;
       }

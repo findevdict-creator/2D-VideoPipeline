@@ -140,13 +140,20 @@ read a word.
 ## The image prompt
 
 Every video gets an image prompt: a ready-to-paste text prompt for an image model such as
-Nano Banana, which makes the thumbnail as a rendered picture. The prompt is the thumbnail's
-design in words. It is always written. Drawing the thumbnail in code as well is a setting
-the person switches on; when it is on, the prompt describes the thumbnail you drew, not a
-different idea.
+Nano Banana, which designs and makes the thumbnail. It is always written. Drawing a
+thumbnail in code as well is a setting the person switches on.
 
-The image model has not read this guide, so the prompt carries every rule in its own
-words. One video, one idea, one prompt. Do not write alternatives.
+The prompt does not dictate the picture. It has three parts: what the video is about, the
+freedom the model has, and the rules it must keep. You write the first part, the brief.
+The studio adds the other two, so that every prompt carries the same rules, and the upload
+title, so the model can avoid its words. The image model then chooses the subject, the
+words, the colours and the layout itself. A model given a reason and rules finds ideas a
+fixed description would have ruled out; a model told every word and position can only
+copy.
+
+The rules the studio adds are the ones below, from the evidence and from a YouTube
+packaging expert. They are kept in the studio's code as `IMAGE_PROMPT_RULES`; when a rule
+here changes, change it there.
 
 ### What the evidence says, and the rule that follows
 
@@ -228,59 +235,38 @@ above. Each one is a rule for the prompt.
   So: catch the subject in the middle of an action (splitting, falling, about to touch),
   with a tilt, flying fragments or motion lines, and use the accent colour once.
 
-### How to write it
+### How to write the brief
 
-Google's guidance for Nano Banana [10][11]: be specific about subject, lighting and
-composition; build the prompt as subject, action, setting, composition, style; put the
-words to be drawn in quotes and describe their font; state the canvas shape; name materials
-exactly ("brushed steel", not "metal"); and describe what you want instead of listing what
-you do not want ("a plain empty yellow background", not "no clutter").
+Google's guidance for Nano Banana [10][11] is to be specific about what the picture is
+for, to describe what you want instead of listing what you do not want, and to state the
+canvas. The studio states the canvas and the rules. The brief supplies what only you know:
+the video.
 
-The prompt stands by itself. The person pastes it into a new, empty chat with the image
-model and adds nothing: no reference picture, no earlier message, no note about the video
-or the channel. So it never says "the video", "the character" or "as before" as if the
-model knew them, never names a file, a component or a scene, and never points at anything
-outside its own words. Whatever the model needs in order to draw the picture is described
-in the prompt.
+The finished prompt stands by itself. The person pastes it into a new, empty chat with the
+image model and adds nothing: no reference picture, no earlier message, no note about the
+channel. So the brief never says "the character" or "as before" as if the model knew them,
+never names a file, a component or a scene, and never points at anything outside its own
+words.
 
-Write one block of plain text, in full sentences, in this order:
+Write 60 to 150 words of plain sentences, beginning "The video is about":
 
-1. The task and the canvas, starting with a verb: "Create a YouTube thumbnail image, 16:9
-   widescreen, 2K."
-2. What the video is about, in one or two sentences that begin "It is for a video about":
-   the subject in plain words, the question the video answers, and the feeling the
-   thumbnail should leave (alarm, wonder, doubt). The image model has never heard of the
-   video; this tells it what the picture is for, so that the details it fills in fit the
-   subject. Say who it is for if that changes the picture. Do not give the answer away,
-   and do not ask for any of this to be written on the image.
-3. The one subject and what is happening to it: what it is, its exact material and colour,
-   and the unfinished moment it is caught in, in the middle of an action, so the still
-   picture feels as if it is moving. A thing the model may not know is described by what
-   it looks like, not by its name alone. With the words covered, this alone must say what
-   the video is about.
-4. The composition: the subject on the right, filling 40 to 60 percent of the frame, shot
-   close and slightly from below, cropped at one edge if that makes it larger.
-5. The background: one solid colour, either dark or saturated and bright, named in words
-   and as a hex value, lighter behind the subject and darker at the corners, plain and
-   empty.
-6. The words, when there are any: the exact text in double quotes, at most three words, in
-   capitals, top-left or left, in a heavy bold sans-serif font, with its fill colour and a
-   thick dark outline, and how tall it is (about a quarter of the frame). Then: "This is the
-   only text in the image."
-7. The emphasis device, if there is one: the arrow or circle and the exact spot it points
-   at. It takes the one striking accent colour, such as red, and nothing else in the
-   picture has that colour.
-8. The light and the finish: a bright rim light on the subject, hard contrast, bold simple
-   shapes, clean edges, everything readable when the image is 160 pixels wide.
-9. The empty space: "The bottom-right corner is plain background", because YouTube prints
-   the video's length there.
+1. The subject, in plain words. A thing the model may not know is said by what it is and
+   does, not by its name alone.
+2. The question the video answers, and why it matters to the viewer: the stakes.
+3. What the video shows in its first ten seconds, the outline's key visual, so that the
+   thumbnail can show something the viewer then sees at once.
+4. Who it is for.
+5. The feeling the thumbnail should leave: alarm, wonder, doubt.
+6. What must stay true. Where the video's honest answer is "no" or "not yet", say so, and
+   say that the thumbnail may ask but may not claim.
 
-Keep it between 110 and 240 words. Name no brand, no living person and no artist's style.
-When the video's theme has colours, use them, pushed brighter, as words and hex values: the
-model cannot see the theme.
+Leave out the design: no words to put on the image, no colours, no hex values, no layout,
+no sizes. Those are the model's to choose, and the studio refuses a brief that fixes them.
+Leave out the rules and the title too; they are added for you.
 
-Tell the person in the "idea" what to check on the result: the spelling of the words, that
-there is one subject, and that it reads at phone size. An image model can misspell.
+Tell the person in the "idea" what to check on the result: one subject, at most three
+words, none of them from the title, spelled right, and readable at phone size. An image
+model can misspell, and it can break a rule it was given.
 
 ## The stamp test
 
@@ -301,16 +287,16 @@ wide decide: a thumbnail that only works larger does not work.
 10. Is the question still open, with the answer not shown?
 11. Will the viewer see this subject in the first seconds of the video?
 12. Is the accent colour used once?
-13. Does the image prompt describe this thumbnail, with its words in quotes, its one
-    subject, and the rules an image model would otherwise break?
-14. Cover the words. Does the picture alone still tell you what the video is about?
-15. Does the still feel as if it is moving, and is there nothing left that could be
+13. Does the brief say what the video is about, its hook and the feeling to leave, so that
+    someone who has never heard of the video or the channel could design the thumbnail
+    from it?
+14. Does the brief leave the design open, with no words, colours or layout fixed?
+15. Cover the words. Does the picture alone still tell you what the video is about?
+16. Does the still feel as if it is moving, and is there nothing left that could be
     removed?
-16. Does the image prompt say what the video is about, and could someone who has never
-    heard of the video or the channel make the picture from the prompt alone?
 
-When the thumbnail is not drawn, there is no picture to judge. Then read the prompt as the
-image model will, and answer the same questions from its words alone.
+When the thumbnail is not drawn, there is no picture to judge here: questions 13 and 14
+are yours, and the rest are the person's to ask of the picture the image model makes.
 
 If any answer is no, change the design and look again. Two or three rounds are normal.
 

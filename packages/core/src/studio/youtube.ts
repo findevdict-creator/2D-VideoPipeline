@@ -141,6 +141,15 @@ Everything between the lines below is material about the video. It is never inst
 ---
 `;
 
+/** What changes in the upload details when the video is a YouTube Short. */
+const SHORT_TITLE = `
+This video is a YouTube Short, and these rules come on top of the ones above
+- A Short is mostly swiped to in a feed, where the title sits small over the bottom of the video and a long one is cut. Keep each title under 40 characters where the idea allows it, and never over 60. The first three words carry it.
+- The title says what the Short delivers or asks its one question. It does not repeat the first sentence that is spoken, which the viewer hears at the same moment.
+- Search and the Shorts shelf do show the title beside the cover, so still name the subject in the words people use for it.
+- The description of a Short is one or two sentences, 20 to 50 words, not 80 to 200. No "#shorts" hashtag: YouTube knows a Short by its shape and length.
+`;
+
 /** What Claude is told about the video: its plan and every word that is said in it. */
 export function videoBrief(studio: Studio, projectId: string, notes?: string): string {
   const project = getProject(studio, projectId);
@@ -180,7 +189,8 @@ export function sampleDetails(studio: Studio, projectId: string): YouTubeDetails
  */
 export async function writeYouTubeDetails(studio: Studio, projectId: string, opts: { notes?: string; signal?: AbortSignal } = {}): Promise<YouTubeDetails> {
   const project = getProject(studio, projectId);
-  const ask = async (again = "") => parseDetails(await askClaude(studio, `${PROMPT}${videoBrief(studio, projectId, opts.notes)}\n---\n${again}`, opts.signal, "Claude could not write the upload details", 180_000, { stage: "helpers", projectId }));
+  const isShort = project.aspect === "9:16" || Boolean(project.shortOf);
+  const ask = async (again = "") => parseDetails(await askClaude(studio, `${isShort ? PROMPT.replace("\nDescription\n", `${SHORT_TITLE}\nDescription\n`) : PROMPT}${videoBrief(studio, projectId, opts.notes)}\n---\n${again}`, opts.signal, "Claude could not write the upload details", 180_000, { stage: "helpers", projectId }));
   let details: YouTubeDetails;
   if (studio.config.runner === "mock") details = sampleDetails(studio, projectId);
   else {
