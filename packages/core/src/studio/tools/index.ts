@@ -44,6 +44,7 @@ import { cueFrames, ensureVoice } from "../voice.js";
 import { checkCrop, checkSourceRefs, documentInfo, figureFromPage, listSources, pagePicture, readSource, searchSources } from "../documents.js";
 import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../images.js";
 import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } from "../photos.js";
+import { videoMaterial } from "../material.js";
 import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
 import { defineTool, ToolRefusal, type ToolContext, type ToolDef } from "./types.js";
 
@@ -157,6 +158,7 @@ const tools: ToolDef<any>[] = [
       const project = getProject(studio, ctx.projectId);
       const assets = new Map(listAssets(studio, project.id).map((a) => [a.id, a]));
       const types = allowedSceneTypes(studio, project);
+      const material = videoMaterial(studio, project.id);
       return {
         title: project.title,
         description: project.description,
@@ -177,6 +179,18 @@ const tools: ToolDef<any>[] = [
           ? { research: { proposed: getResearch(studio, project.id)!.items.map((i) => ({ kind: i.kind, title: i.title, url: i.url, status: i.status })), note: "What research proposed to the person so far. Only what they imported is in the video, under its assets and sources." } }
           : {}),
         packaging: packaging(studio, project.id),
+        ...(material.images + material.clips + material.sounds + material.models3d
+          ? {
+              assets: {
+                images: material.images,
+                ...(material.lookOnly ? { imagesForLookingAtOnly: material.lookOnly } : {}),
+                videoClips: material.clips,
+                sounds: material.sounds,
+                models3d: material.models3d,
+                howToUse: "Files the person added to this video, some of them picked from research. asset_list gives each with its id and the person's note; look at an image with asset_view and at a clip with reference_keyframes. They are there to be used: plan and build around the ones that fit.",
+              },
+            }
+          : {}),
         ...(listSources(studio, project.id).length
           ? {
               sources: {

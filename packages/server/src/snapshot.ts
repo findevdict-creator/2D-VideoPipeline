@@ -5,7 +5,7 @@ import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
 import { findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
-import { getResearch, researchInfo } from "@studio/core/studio/research";
+import { getResearch, researchInfo, researchPending } from "@studio/core/studio/research";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, VOICES } from "@studio/core/studio/voices";
 import { CLIP_MAX_SEC, CLIP_MIN_SEC, cloneEngines, cloneId, listClones } from "@studio/core/studio/clones";
@@ -451,6 +451,8 @@ function researchView(studio: Studio, project: Project) {
     searching: run?.status === "queued" || run?.status === "running",
     runId: run?.id ?? null,
     failed: run?.status === "failed" ? (run.error ?? "The run failed.") : null,
+    /** What the outline waits for: proposals not yet imported or dismissed, and a brief not yet kept or left out. */
+    pending: researchPending(studio, project.id),
     found: research
       ? {
           version: research.version,
@@ -459,6 +461,8 @@ function researchView(studio: Studio, project: Project) {
           brief: research.brief,
           /** True while the brief is under the video's assets as a document. */
           briefKept: Boolean(research.briefAssetId && assets.has(research.briefAssetId)),
+          /** True once the person started the outline without the brief. */
+          briefSkipped: research.briefSkipped === true,
           // Something imported and later removed from the assets can be imported again.
           items: research.items.map((i) => (i.status === "imported" && !(i.assetId && assets.has(i.assetId)) ? { ...i, status: "proposed" as const, assetId: undefined } : i)),
         }

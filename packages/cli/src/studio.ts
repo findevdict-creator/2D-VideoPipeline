@@ -46,6 +46,7 @@ Usage:
   npm run studio -- approve <project>                approve the current stage and start the next one
   npm run studio -- revise-script <project> --notes  change a script that is already approved: a new version is written and waits for you
   npm run studio -- approve-script <project>         approve the revised script: the chapters whose words changed get their scene lists cut again
+  npm run studio -- start <project> --skip-research  start the outline without the research proposals and brief not yet decided on
   npm run studio -- skip-script <project>            leave the script stage without a script: each chapter's narration is written with its scene list
   npm run studio -- approve-chapter <project> <number>   approve one chapter's scene list and build its scenes
   npm run studio -- approve-scene <project> <scene|all>
@@ -122,6 +123,7 @@ async function main() {
       model: { type: "string" },
       final: { type: "boolean", default: false },
       yes: { type: "boolean", default: false },
+      "skip-research": { type: "boolean", default: false },
       chapter: { type: "string" },
       label: { type: "string" },
       minutes: { type: "string" },
@@ -167,7 +169,7 @@ async function run(
   studio: Studio,
   command: string,
   rest: string[],
-  flags: { final: boolean; yes?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string },
+  flags: { final: boolean; yes?: boolean; "skip-research"?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string },
 ) {
   const log = (message: string) => console.log(message);
   const quality = flags.final ? "final" : "preview";
@@ -267,7 +269,7 @@ async function run(
   if (command === "start" || command === "approve" || command === "approve-chapter" || command === "approve-scene" || command === "revise" || command === "refresh") {
     const project = getProject(studio, required(rest[0], "project"));
     const o = new Orchestrator(studio);
-    if (command === "start") o.startStage(project.id, flags.notes);
+    if (command === "start") o.startStage(project.id, flags.notes, { skipResearch: Boolean(flags["skip-research"]) });
     if (command === "approve") console.log(`Approved. The project is now at: ${o.approveStage(project.id, flags.notes).stage}`);
     if (command === "approve-chapter") {
       const chapter = chapterByNumber(studio, project.id, required(rest[1], "chapter number"));
