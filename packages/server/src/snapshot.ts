@@ -5,6 +5,7 @@ import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
 import { findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
+import { getResearch, researchInfo } from "@studio/core/studio/research";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, VOICES } from "@studio/core/studio/voices";
 import { CLIP_MAX_SEC, CLIP_MIN_SEC, cloneEngines, cloneId, listClones } from "@studio/core/studio/clones";
@@ -21,7 +22,7 @@ import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/stud
 import { is3d } from "@studio/core/studio/model/scene";
 import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
-import { getProject, listProjects, projectPaths, type Project } from "@studio/core/studio/store/projects";
+import { getProject, listProjects, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
 import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
@@ -186,12 +187,19 @@ function videoSummary(studio: Studio, p: Project) {
     shortOf: p.shortOf,
     shortIdea: p.shortIdea,
     archivedAt: p.archivedAt,
+    /** What the backlog keeps: the person's notes, the date they want it out, and its place in the list. */
+    notes: p.notes,
+    targetDate: p.targetDate,
+    planOrder: p.planOrder,
+    createdAt: p.createdAt,
+    /** Where the video stands, as the backlog says it: an idea, ready to start, in production, or finished. */
+    plan: (p.stage === "done" ? "finished" : videoStarted(studio, p) ? "production" : p.planStatus) as "idea" | "ready" | "production" | "finished",
     scenes: scenes.length,
     approved: scenes.filter((s) => s.status === "approved").length,
     /** Scenes rendered and waiting for the person. */
     toReview: scenes.filter((s) => s.status === "needs_review").length,
     /** False while nothing has been written or asked for yet: the video waits for its files and a first start. */
-    started: p.stage !== "outline" || listDocuments(studio, p.id).length > 0 || listRuns(studio, p.id, { limit: 1 }).length > 0,
+    started: videoStarted(studio, p),
   };
 }
 
@@ -289,6 +297,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     stage: orchestrator.stageStatus(project.id),
     /** Set while work is on hold for Claude's usage limit. */
     usage: orchestrator.usagePause(),
+    /** What research proposed for this video, and whether Claude is searching now. */
+    research: researchView(studio, project),
     /** The designed thumbnail, when there is one, and whether one is being designed now. */
     thumbnail: thumbnailView(studio, project),
     /** The title, description and tags for uploading, once written. */
@@ -365,6 +375,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
         generated: generatedInfo(a) ?? null,
         /** For a photograph from Unsplash: who took it, with the links its terms ask for. */
         unsplash: photoInfo(a) ?? null,
+        /** For something research found: where it came from, and for a picture whether it is for looking at only. */
+        research: researchInfo(a) ?? null,
       };
     }),
     runs: listRuns(studio, project.id, { limit: 60 }),
@@ -426,6 +438,29 @@ function languagesView(studio: Studio, project: Project, scenes: Scene[]) {
         };
       }),
     })),
+  };
+}
+
+function researchView(studio: Studio, project: Project) {
+  const research = getResearch(studio, project.id);
+  const run = listRuns(studio, project.id, { limit: 60 }).find((r) => r.targetKind === "research");
+  const assets = new Set(listAssets(studio, project.id).map((a) => a.id));
+  return {
+    searching: run?.status === "queued" || run?.status === "running",
+    runId: run?.id ?? null,
+    failed: run?.status === "failed" ? (run.error ?? "The run failed.") : null,
+    found: research
+      ? {
+          version: research.version,
+          at: research.at,
+          focus: research.focus,
+          brief: research.brief,
+          /** True while the brief is under the video's assets as a document. */
+          briefKept: Boolean(research.briefAssetId && assets.has(research.briefAssetId)),
+          // Something imported and later removed from the assets can be imported again.
+          items: research.items.map((i) => (i.status === "imported" && !(i.assetId && assets.has(i.assetId)) ? { ...i, status: "proposed" as const, assetId: undefined } : i)),
+        }
+      : null,
   };
 }
 

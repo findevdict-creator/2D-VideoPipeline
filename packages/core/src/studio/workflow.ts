@@ -226,6 +226,7 @@ export class Orchestrator {
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task,
       cwd,
       writesFiles: run.targetKind === "scene",
+      webAccess: run.targetKind === "research",
       model: use.model,
       effort: use.effort,
       onLog: log,
@@ -423,7 +424,8 @@ export class Orchestrator {
     }
     // Scenes of an approved chapter are built while later chapters are still being written, so scene runs never hold a stage back.
     // A thumbnail is designed beside the video and holds nothing back either.
-    const stageWork = active.filter((r) => r.targetKind !== "thumbnail");
+    // Research is done before the outline, or beside the video later, and holds nothing back.
+    const stageWork = active.filter((r) => r.targetKind !== "thumbnail" && r.targetKind !== "research");
     const planning = stageWork.filter((r) => r.targetKind !== "scene");
     if (planning.length && project.stage !== "scenes") waitingOn.unshift(`${planning.length} run(s) still working.`);
     // While scene lists are being written, the scenes of chapters already approved are built alongside; those runs belong to the next stage.
@@ -441,6 +443,8 @@ export class Orchestrator {
     };
     switch (project.stage) {
       case "outline":
+        // A backlog entry may be a title and nothing more. The outline is planned from the description.
+        if (project.description.trim().length < 10) throw new Error("Describe the video in at least a sentence before its outline is started. Its Brief tab is where the description is written.");
         review("outline");
         return [this.startRun({ projectId, kind: "outline", notes })];
       case "bible":
@@ -812,6 +816,17 @@ export class Orchestrator {
    * Bring every out-of-date scene up to date in one go. Each is rendered again with the
    * shared components as they are now, and goes back up for your review. No agent runs.
    */
+  /**
+   * Have Claude search the web for what the video could rest on. It proposes; the person
+   * picks what is fetched. `focus` says what to look for in particular.
+   */
+  research(projectId: string, focus?: string): AgentRun {
+    const project = getProject(this.studio, projectId);
+    if (project.kind !== "video") throw new Error("Research is done for a video.");
+    if (project.description.trim().length < 10 && !focus?.trim()) throw new Error("Describe the video in a sentence first, or say what to look for.");
+    return this.startRun({ projectId: project.id, kind: "research", notes: focus?.trim() || undefined, task: "build" });
+  }
+
   /**
    * Have Claude design the video's thumbnail, or change the one it made. It can be asked for
    * at any point after the outline; the later it is, the more of the video it can draw on.
