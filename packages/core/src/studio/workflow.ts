@@ -221,7 +221,7 @@ export class Orchestrator {
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind, { fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw }),
+      systemPrompt: systemPrompt(run.targetKind, { fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf) }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task,
       cwd,

@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { startServer } from "../packages/server/src/server.js";
 import { changeSettings } from "../packages/core/src/studio/settings.js";
-import { DESIGN_GUIDE, RETENTION_GUIDE, THUMBNAIL_GUIDE } from "../packages/core/src/paths.js";
+import { DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE } from "../packages/core/src/paths.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { checkImageBrief, composeImagePrompt, IMAGE_PROMPT_RULES, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
+import { checkImageBrief, composeImagePrompt, IMAGE_PROMPT_RULES, IMAGE_PROMPT_RULES_SHORT, saveThumbnail, thumbnailSize, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src/studio/voices.js";
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
@@ -408,6 +408,25 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   assert.deepEqual([withBrief.saved, withBrief.drawn], [true, false]);
   assert.deepEqual([getThumbnail(studio, project.id)!.imageBrief, getThumbnail(studio, project.id)!.text], [BRIEF, ""]);
   assert.equal(getThumbnail(studio, project.id)!.imagePrompt, composeImagePrompt(BRIEF, null));
+  // A Short gets a vertical cover, with rules of its own, and is never asked for in 16:9.
+  const shortPrompt = composeImagePrompt(BRIEF, "Why a year lasts 165 years", { aspect: "9:16", short: true });
+  assert.match(shortPrompt, /^Create a cover image for a YouTube Short, 9:16 vertical \(portrait, taller than wide\), 2K\./);
+  assert.ok(!/16:9|widescreen|bottom-right corner/.test(shortPrompt), "nothing of a 16:9 thumbnail is left in a Short's prompt");
+  for (const [i, rule] of IMAGE_PROMPT_RULES_SHORT.entries()) assert.ok(shortPrompt.includes(`${i + 1}. ${rule}`), rule);
+  assert.match(shortPrompt, /The Short's title is "Why a year lasts 165 years"/);
+  assert.match(composeImagePrompt(BRIEF, null, { aspect: "1:1", short: false }), /^Create a video thumbnail image, 1:1 square/);
+  assert.deepEqual([thumbnailSize({ aspect: "9:16" }), thumbnailSize({ aspect: "16:9" })], [{ width: 1080, height: 1920 }, { width: 1280, height: 720 }]);
+  const vertical = createProject(studio, { description: DESCRIPTION, targetDurationSec: 30, aspect: "9:16" });
+  await saveThumbnail(studio, vertical.id, { imageBrief: BRIEF });
+  assert.match(getThumbnail(studio, vertical.id)!.imagePrompt!, /^Create a cover image for a YouTube Short, 9:16 vertical/);
+  // Every maker of a Short is given the Shorts guide, and the long-video rules it replaces are gone from the narration rules.
+  for (const kind of ["outline", "script", "chapter", "scene", "thumbnail"] as const) assert.ok(systemPrompt(kind, { short: true }).includes(SHORTS_GUIDE), kind);
+  assert.ok(!systemPrompt("outline").includes(SHORTS_GUIDE));
+  assert.match(systemPrompt("script", { short: true }), /spoken in the first second/);
+  assert.ok(!systemPrompt("script", { short: true }).includes("every 30 to 45 seconds (75 to 110 words)"));
+  assert.match(systemPrompt("thumbnail", { short: true }), /never mentions 16:9/);
+  const shortsGuide = fs.readFileSync(SHORTS_GUIDE, "utf8");
+  for (const part of ["## One idea", "## The first second", "## The ending and the loop", "## Length", "## The frame", "## The title", "## The cover", "## Before you hand a Short over", "## Sources"]) assert.ok(shortsGuide.includes(part), part);
   // A later save may leave the brief out and keeps it.
   assert.equal(((await callTool(designer, "thumbnail_save", { angle: "the orbit" })).output as any).saved, true);
   assert.equal(getThumbnail(studio, project.id)!.imageBrief, BRIEF);

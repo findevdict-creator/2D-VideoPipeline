@@ -61,6 +61,8 @@ A file can also be taken from anywhere else: **Assets → Add from another video
 
 Tick **Also make Shorts from this description** when you create a video, and choose how many (1 to 10) and how long each is (15 to 180 seconds). Claude plans each Short around a different angle of the description, such as one fact, one mistake or one question, so no two tell the same thing. Each becomes a 9:16 video of its own next to the long one, with the same voice and files, and goes through the same stages; a Short usually has one chapter, so it skips the script. Shorts can also be planned later, from **Plan → Shorts** on the video's page, where the outline is used as well. They start with the video, or wait with it when you chose "Add files first".
 
+A Short is written to rules of its own, in [`packages/lib/guides/shorts.md`](packages/lib/guides/shorts.md): one idea, the hook spoken in the first second, a change of picture every two to four seconds, an ending on the payoff, everything that matters in the middle of the vertical frame, a title under 40 characters where it can be, and a vertical cover. A vertical video, or one planned as a Short, is given that guide at every stage in place of the long-video rules where they differ. Its thumbnail prompt asks an image model for a 9:16 cover, never a 16:9 thumbnail, and a drawn cover is 1080 by 1920. The `shorts-check` skill in `.claude/skills` holds the same rules for Claude Code.
+
 ### Finding your way in a video
 
 The tabs follow the order of the work: **Plan**, **Assets**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.

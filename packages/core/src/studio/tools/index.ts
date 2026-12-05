@@ -20,7 +20,7 @@ import { listAssets, listProjectReferences, listSceneReferences, type Asset } fr
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths } from "../store/projects.js";
-import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, THUMBNAIL_SIZE } from "../thumbnail.js";
+import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, thumbnailSize } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import type { RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
@@ -725,15 +725,15 @@ const tools: ToolDef<any>[] = [
       problems.push(...checkImageBrief(input.imageBrief?.trim() || before?.imageBrief || ""));
       if (problems.length) return { saved: false, problems };
       const saved = await saveThumbnail(studio, ctx.projectId, { ...input, code: draw ? input.code : undefined });
-      const result = { saved: true, version: saved.thumbnail.version, size: THUMBNAIL_SIZE, drawn: draw };
+      const result = { saved: true, version: saved.thumbnail.version, size: thumbnailSize(project), drawn: draw };
       if (saved.drawProblem) return { ...result, drawProblem: `The thumbnail could not be drawn: ${saved.drawProblem}. If that is a fault in the code, fix it and save again.` };
       if (!saved.image || !saved.small) return result;
       return {
         ...result,
         images: [
-          { file: saved.image, caption: "The thumbnail at full size, 1280 by 720." },
-          { file: saved.small, caption: "The same thumbnail at 320 by 180, the size most people see it at. Judge this one with the stamp test in the thumbnail guide." },
-          ...(saved.phone ? [{ file: saved.phone, caption: "The same thumbnail at 160 by 90, the size a phone shows it at. If you cannot say what it is about in one second, simplify it." }] : []),
+          { file: saved.image, caption: `The thumbnail at full size, ${thumbnailSize(project).width} by ${thumbnailSize(project).height}.` },
+          { file: saved.small, caption: `The same thumbnail at ${thumbnailSize(project).width / 4} by ${thumbnailSize(project).height / 4}, the size most people see it at. Judge this one with the stamp test in the thumbnail guide.` },
+          ...(saved.phone ? [{ file: saved.phone, caption: `The same thumbnail at ${thumbnailSize(project).width / 8} by ${thumbnailSize(project).height / 8}, the size a phone shows it at. If you cannot say what it is about in one second, simplify it.` }] : []),
         ],
       };
     },

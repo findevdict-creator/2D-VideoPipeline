@@ -11,6 +11,22 @@ import { getProject, projectPaths, type Project } from "./store/projects.js";
 
 /** The size video sites ask for, and the size it is mostly seen at. */
 export const THUMBNAIL_SIZE = { width: 1280, height: 720 } as const;
+/** A Short's cover is vertical, like the Short. */
+export const SHORT_COVER_SIZE = { width: 1080, height: 1920 } as const;
+
+/** The size a video's thumbnail is drawn at: the shape of the video it is for. */
+export function thumbnailSize(project: Pick<Project, "aspect">): { width: number; height: number } {
+  return project.aspect === "9:16" ? SHORT_COVER_SIZE : project.aspect === "1:1" ? { width: 1080, height: 1080 } : THUMBNAIL_SIZE;
+}
+
+/** What the image model is told about the picture's shape, and which rules it gets. */
+export interface ImagePromptFormat {
+  aspect: Project["aspect"];
+  /** A YouTube Short: a cover, not a thumbnail beside a title. */
+  short: boolean;
+}
+
+export const imagePromptFormat = (project: Pick<Project, "aspect" | "shortOf">): ImagePromptFormat => ({ aspect: project.aspect, short: project.aspect === "9:16" || Boolean(project.shortOf) });
 export const THUMBNAIL_SMALL = { width: 320, height: 180 } as const;
 /** The size a phone shows it at in a list. */
 export const THUMBNAIL_PHONE = { width: 160, height: 90 } as const;
@@ -55,7 +71,7 @@ export function getThumbnail(studio: Studio, projectId: string): Thumbnail | und
     const p = projectPaths(studio, project);
     const there = (rel: string | null) => (rel && fs.existsSync(p.abs(rel)) ? rel : null);
     // The prompt is put together now, so it carries the upload title as it stands today. A design from before briefs keeps the prompt it was saved with.
-    const imagePrompt = meta.imageBrief ? composeImagePrompt(meta.imageBrief, uploadTitle(studio, project)) : meta.imagePrompt;
+    const imagePrompt = meta.imageBrief ? composeImagePrompt(meta.imageBrief, uploadTitle(studio, project), imagePromptFormat(project)) : meta.imagePrompt;
     return { ...meta, image: there(meta.image), small: there(meta.small), imagePrompt };
   } catch {
     return undefined;
@@ -96,7 +112,7 @@ registerRoot(makeSceneRoot(Thumbnail));
   const key = createHash("sha1").update(JSON.stringify([code, libHash(), sharedHash(code, p.sharedComponents)])).digest("hex").slice(0, 16);
   const serveUrl = await bundleOnce(key, path.join(t.work, "bundle"), entry, p.sharedComponents);
   // A thumbnail is clean whatever the video's look: wobbling lines read as blur at stamp size.
-  const base = standaloneData(project, "thumbnail", project.title, THUMBNAIL_SIZE);
+  const base = standaloneData(project, "thumbnail", project.title, thumbnailSize(project));
   const data = { ...base, style: { ...base.style, look: "clean" as const }, assetBase: await studio.assetBase(project.slug) };
   const inputProps = { data };
   const browserExecutable = browser(studio);
@@ -218,6 +234,25 @@ export const IMAGE_PROMPT_RULES = [
   "Keep the bottom-right corner plain background, because YouTube prints the video's length there.",
 ] as const;
 
+/**
+ * The rules for a Short's cover. A cover is vertical, is never seen in the Shorts feed itself,
+ * and is shown small in a grid of other covers with the phone's buttons and labels over its
+ * edges, so the middle of the frame is all that can be counted on.
+ */
+export const IMAGE_PROMPT_RULES_SHORT = [
+  "One idea only, understood in under two seconds, and still clear when the image is shown small in a grid of other vertical covers on a phone.",
+  "One subject, large, in the middle of the frame, caught in the middle of an action so the still picture feels as if it is moving. Never a group. A face only if the video is about a person, and then with a real, readable emotion, not an exaggerated shocked face.",
+  "Words: none, or at most three. If you use words, they add intrigue or stakes and do not give the answer away. Set them huge, in heavy bold sans-serif capitals with a thick dark outline, centred above the subject in the upper middle of the frame, on one or two lines, spelled correctly. No other text anywhere in the image.",
+  "Keep everything that matters, the subject, the words and any arrow, inside the middle of the frame: leave the top fifth, the bottom fifth and a strip down the right edge as plain background, because the app puts its buttons and labels there and a grid may crop them.",
+  "Background: dark, or one solid colour. Plain and empty, with no scene, texture or pattern.",
+  "At most three colours, far apart, with hard contrast. One striking accent colour, such as red, used once, on the thing the eye should land on.",
+  "If one detail matters most, one thick arrow in the accent colour points exactly at it.",
+  "Cover the words in your mind: the picture alone must still say what the video is about. Then remove everything that is not needed.",
+  "Show something concrete and leave one thing open: the moment just before the answer, not the answer.",
+  "Be honest. Show only what the video is really about, and ask rather than claim.",
+  "Bold simple shapes, clean edges, a bright rim light that separates the subject from the background, no fine detail.",
+] as const;
+
 /** The upload title as it stands, read from the project's own file. Null when it is not written. */
 function uploadTitle(studio: Studio, project: Pick<Project, "slug">): string | null {
   try {
@@ -233,21 +268,25 @@ function uploadTitle(studio: Studio, project: Pick<Project, "slug">): string | n
  * video, the freedom the model has, and the rules it must keep. It works by itself, in an
  * empty chat with nothing added.
  */
-export function composeImagePrompt(brief: string, title: string | null): string {
-  const lines = [
-    "Create a YouTube thumbnail image, 16:9 widescreen, 2K.",
-    "",
-    "THE VIDEO",
-    brief.trim(),
-  ];
-  if (title) lines.push(`The video's title is "${title}". YouTube prints it right under the thumbnail, so do not repeat any of its words in the image.`);
+export function composeImagePrompt(brief: string, title: string | null, format: ImagePromptFormat = { aspect: "16:9", short: false }): string {
+  const canvas =
+    format.aspect === "9:16"
+      ? `Create a ${format.short ? "cover image for a YouTube Short" : "vertical video thumbnail image"}, 9:16 vertical (portrait, taller than wide), 2K.`
+      : format.aspect === "1:1"
+        ? "Create a video thumbnail image, 1:1 square, 2K."
+        : "Create a YouTube thumbnail image, 16:9 widescreen, 2K.";
+  const lines = [canvas, "", "THE VIDEO", brief.trim()];
+  if (title) lines.push(format.short ? `The Short's title is "${title}". YouTube shows it with the cover, so do not repeat any of its words in the image.` : `The video's title is "${title}". YouTube prints it right under the thumbnail, so do not repeat any of its words in the image.`);
+  const vertical = format.aspect === "9:16";
+  // The corner where YouTube prints a video's length exists only on a 16:9 thumbnail.
+  const rules = vertical ? IMAGE_PROMPT_RULES_SHORT : format.aspect === "1:1" ? IMAGE_PROMPT_RULES.filter((r) => !r.includes("bottom-right corner")) : IMAGE_PROMPT_RULES;
   lines.push(
     "",
     "YOUR JOB",
-    "Design the thumbnail yourself. You choose the subject, the words (or no words), the colours and the layout. Pick the single idea most likely to make this viewer stop scrolling and click, and that the video honestly delivers. Then make the image, following every rule below.",
+    `Design the ${format.short ? "cover" : "thumbnail"} yourself. You choose the subject, the words (or no words), the colours and the layout. Pick the single idea most likely to make this viewer stop scrolling and ${format.short ? "tap" : "click"}, and that the video honestly delivers. Then make the image, ${vertical ? "upright in 9:16, " : ""}following every rule below.`,
     "",
     "RULES",
-    ...IMAGE_PROMPT_RULES.map((r, i) => `${i + 1}. ${r}`),
+    ...rules.map((r, i) => `${i + 1}. ${r}`),
   );
   return lines.join("\n");
 }
