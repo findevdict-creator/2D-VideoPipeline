@@ -393,23 +393,27 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   const bare = (await callTool(designer, "thumbnail_save", { text: "165 YEARS" })).output as any;
   assert.equal(bare.saved, false);
   assert.match(bare.problems.join(" "), /Every thumbnail design comes with its image prompt/);
-  const PROMPT = `Create a YouTube thumbnail image, 16:9 widescreen, 2K. ${"One huge blue planet sits on the right on a bright orange background. ".repeat(4)} The words "165 YEARS" are on the left in heavy white capitals with a thick dark outline. This is the only text in the image. The bottom-right corner is plain background.`;
+  const PROMPT = `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about why a far planet takes so long to circle the sun. ${"One huge blue planet sits on the right on a bright orange background. ".repeat(4)} The words "165 YEARS" are on the left in heavy white capitals with a thick dark outline. This is the only text in the image. The bottom-right corner is plain background.`;
   assert.match(((await callTool(designer, "thumbnail_save", { text: "165 YEARS", imagePrompt: "A planet." })).output as any).problems.join(" "), /too short.*Say "16:9".*does not contain the thumbnail's words, "165 YEARS"/s);
   assert.match(checkImagePrompt(PROMPT.replace("This is the only text in the image. The bottom-right corner is plain background.", "No logos, no watermark."), "165 YEARS").join(" "), /lists what to leave out/);
   const withPrompt = (await callTool(designer, "thumbnail_save", { text: "165 YEARS", imagePrompt: PROMPT })).output as any;
   assert.deepEqual([withPrompt.saved, withPrompt.drawn], [true, false]);
   assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
   assert.deepEqual(checkImagePrompt(PROMPT, "165 YEARS"), []);
+  // The prompt works by itself: it says what the video is about and points at nothing the image model cannot see.
+  assert.match(checkImagePrompt(PROMPT.replace("It is for a video about why a far planet takes so long to circle the sun. ", ""), "165 YEARS").join(" "), /does not say what the video is about/);
+  assert.match(checkImagePrompt(PROMPT.replace("One huge blue planet", "The planet from the attached picture"), "165 YEARS").join(" "), /points at "attached", which the image model cannot see/);
+  assert.match(first.imagePrompt!, /It is for a video about /);
   // A save with the same words may leave the prompt out and keeps it; new words need a new prompt.
   assert.equal(((await callTool(designer, "thumbnail_save", { text: "165 YEARS", angle: "the number" })).output as any).saved, true);
   assert.equal(getThumbnail(studio, project.id)!.imagePrompt, PROMPT.trim());
   assert.equal(((await callTool(designer, "thumbnail_save", { text: "SOUND WAVES" })).output as any).saved, false);
   // The run is told what the setting asks for: the prompt always, the drawing only when it is switched on.
-  for (const rule of ['"imagePrompt"', "Nano Banana", "A video gets one thumbnail", "first ten seconds", 'Give no "code"', "Describe what is there instead of listing what to leave out"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
+  for (const rule of ['"imagePrompt"', "Nano Banana", "A video gets one thumbnail", "first ten seconds", 'Give no "code"', "It is for a video about", "new, empty chat", "Write the words first", "feels as if it is moving", "cover the words in your mind", "Describe what is there instead of listing what to leave out"]) assert.ok(systemPrompt("thumbnail").includes(rule), rule);
   for (const rule of ['"imagePrompt"', "The image prompt is compulsory", "160 by 90", "React component"]) assert.ok(systemPrompt("thumbnail", { drawThumbnail: true }).includes(rule), rule);
   assert.ok(!systemPrompt("thumbnail").includes("React component"));
   const guideText = fs.readFileSync(THUMBNAIL_GUIDE, "utf8");
-  for (const part of ["## The image prompt", "### What the evidence says, and the rule that follows", "### How to write it", "## Sources", "https://about.netflix.com/en/news/the-power-of-a-picture", "https://pmc.ncbi.nlm.nih.gov/articles/PMC11704130/"]) assert.ok(guideText.includes(part), part);
+  for (const part of ["## The image prompt", "### What the evidence says, and the rule that follows", "### What a YouTube packaging expert adds", "Cover the words", "### How to write it", "## Sources", "https://about.netflix.com/en/news/the-power-of-a-picture", "https://pmc.ncbi.nlm.nih.gov/articles/PMC11704130/"]) assert.ok(guideText.includes(part), part);
 
   // Switched on for the video, the thumbnail is drawn as well, and then code is required and checked.
   changeSettings(studio, { level: "video", id: project.id }, { set: { "thumbnail.draw": true } });
@@ -427,7 +431,7 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   assert.match(moving.join(" "), /one still picture, so useCurrentFrame has no place in it/);
   assert.match((await checkThumbnail(studio, project, THUMB.replace('from "@pipeline/lib"', 'from "lodash"'))).join(" "), /lodash/);
   assert.match((await checkThumbnail(studio, project, THUMB.replace("t.palette.background", "t.palette.backdrop"))).join(" "), /backdrop/);
-  const promptFor = (w: string) => `Create a YouTube thumbnail image, 16:9 widescreen, 2K. ${"One huge question mark sits on the right on a bright orange background. ".repeat(4)} The words "${w}" are on the left in heavy white capitals. This is the only text in the image.`;
+  const promptFor = (w: string) => `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about why a far planet takes so long to circle the sun. ${"One huge question mark sits on the right on a bright orange background. ".repeat(4)} The words "${w}" are on the left in heavy white capitals. This is the only text in the image.`;
   const wordy = (await callTool(ctx, "thumbnail_save", { code: THUMB, text: "why does this happen to everyone always" })).output as any;
   assert.equal(wordy.saved, false);
   assert.match(wordy.problems.join(" "), /has 7 words\. Three is the most/);
@@ -463,7 +467,7 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     await o.idle();
     const outline = listRuns(studio, project.id).find((r) => r.targetKind === "outline")!;
     const run = { ...outline, targetKind: "thumbnail" as const };
-    const promptFor = (w: string) => `Create a YouTube thumbnail image, 16:9 widescreen, 2K. ${"One huge question mark sits on the right on a bright orange background. ".repeat(4)} The words "${w}" are on the left in heavy white capitals. This is the only text in the image.`;
+    const promptFor = (w: string) => `Create a YouTube thumbnail image, 16:9 widescreen, 2K. It is for a video about why a far planet takes so long to circle the sun. ${"One huge question mark sits on the right on a bright orange background. ".repeat(4)} The words "${w}" are on the left in heavy white capitals. This is the only text in the image.`;
     const result = await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB, text: "WHY?", imagePrompt: promptFor("WHY?"), idea: "A question with no answer in sight." });
     const saved = result.output as any;
     assert.equal(saved.saved, true, JSON.stringify(saved));

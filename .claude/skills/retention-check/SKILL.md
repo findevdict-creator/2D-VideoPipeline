@@ -39,6 +39,10 @@ Thumbnails (`packages/lib/guides/thumbnail-design.md`):
 - The prompt follows the evidence in the guide's section "The image prompt": one idea read
   in under two seconds, a face only when the video has one, words top-left, one saturated
   background, a concrete subject with one thing left open.
+- The prompt works by itself: it opens with what the video is about, and the person pastes
+  it into an empty chat and adds nothing. Its background is dark or one solid colour, its
+  words are written first, the still feels as if it is moving, the accent colour is used
+  once, and with the words covered the picture still says what the video is about.
 
 Length: a long-form video runs five to eight minutes. A script that runs longer is cut,
 starting with what is off the promise.

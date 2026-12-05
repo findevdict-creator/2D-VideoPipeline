@@ -201,6 +201,33 @@ defaults, not laws. The video's own test on YouTube has the last word.
   winner [8]. So: ask for 16:9 at 2K, and when the person wants a second one to test,
   change the idea, not the shade.
 
+### What a YouTube packaging expert adds
+
+These six principles come from a talk by a YouTube packaging expert, as the channel's owner
+noted them down. They are practice, not measurement, and they agree with the evidence
+above. Each one is a rule for the prompt.
+
+- **High focus.** A dark or a solid background removes visual noise and leaves the eye
+  nowhere to go but the subject and the words. So: the background is one solid colour or a
+  dark one, plain and empty, never a scene, a texture or a pattern. Choose between a dark
+  and a bright solid by what the other thumbnails on the subject do, and do the opposite.
+- **Guided intrigue.** The words spark curiosity without giving the answer away, and they
+  never reuse a word of the title, because that wastes the little space there is.
+- **Visual cues.** An arrow that directs the eye to the one spot that matters earns its
+  place. So: when the picture has a detail the viewer must not miss, ask for one arrow
+  pointing exactly at it.
+- **Design economy.** Remove elements until only the core is left. Then cover the words:
+  if the picture alone tells you nothing, the design is not finished. So: the subject and
+  what is happening to it must say what the video is about without the text, and the
+  prompt asks for nothing that could be removed.
+- **Copy quality.** The words do most of the work, by the expert's count about four fifths
+  of it. So: write the words first, before the picture, and spend the most time on them.
+  Brief, and with impact: the stakes or the doubt, never a description.
+- **Motion and colour.** A still picture should feel as if it is moving, and colour is
+  used on purpose: one striking colour, such as red for the arrow, so that it stands out.
+  So: catch the subject in the middle of an action (splitting, falling, about to touch),
+  with a tilt, flying fragments or motion lines, and use the accent colour once.
+
 ### How to write it
 
 Google's guidance for Nano Banana [10][11]: be specific about subject, lighting and
@@ -209,29 +236,48 @@ words to be drawn in quotes and describe their font; state the canvas shape; nam
 exactly ("brushed steel", not "metal"); and describe what you want instead of listing what
 you do not want ("a plain empty yellow background", not "no clutter").
 
+The prompt stands by itself. The person pastes it into a new, empty chat with the image
+model and adds nothing: no reference picture, no earlier message, no note about the video
+or the channel. So it never says "the video", "the character" or "as before" as if the
+model knew them, never names a file, a component or a scene, and never points at anything
+outside its own words. Whatever the model needs in order to draw the picture is described
+in the prompt.
+
 Write one block of plain text, in full sentences, in this order:
 
 1. The task and the canvas, starting with a verb: "Create a YouTube thumbnail image, 16:9
    widescreen, 2K."
-2. The one subject and what is happening to it: what it is, its exact material and colour,
-   and the unfinished moment it is caught in.
-3. The composition: the subject on the right, filling 40 to 60 percent of the frame, shot
+2. What the video is about, in one or two sentences that begin "It is for a video about":
+   the subject in plain words, the question the video answers, and the feeling the
+   thumbnail should leave (alarm, wonder, doubt). The image model has never heard of the
+   video; this tells it what the picture is for, so that the details it fills in fit the
+   subject. Say who it is for if that changes the picture. Do not give the answer away,
+   and do not ask for any of this to be written on the image.
+3. The one subject and what is happening to it: what it is, its exact material and colour,
+   and the unfinished moment it is caught in, in the middle of an action, so the still
+   picture feels as if it is moving. A thing the model may not know is described by what
+   it looks like, not by its name alone. With the words covered, this alone must say what
+   the video is about.
+4. The composition: the subject on the right, filling 40 to 60 percent of the frame, shot
    close and slightly from below, cropped at one edge if that makes it larger.
-4. The background: one saturated colour, named in words and as a hex value, lighter behind
-   the subject and darker at the corners, plain and empty.
-5. The words, when there are any: the exact text in double quotes, at most three words, in
+5. The background: one solid colour, either dark or saturated and bright, named in words
+   and as a hex value, lighter behind the subject and darker at the corners, plain and
+   empty.
+6. The words, when there are any: the exact text in double quotes, at most three words, in
    capitals, top-left or left, in a heavy bold sans-serif font, with its fill colour and a
    thick dark outline, and how tall it is (about a quarter of the frame). Then: "This is the
    only text in the image."
-6. The emphasis device, if there is one: the arrow or circle, its colour, and the exact
-   spot it points at.
-7. The light and the finish: a bright rim light on the subject, hard contrast, bold simple
+7. The emphasis device, if there is one: the arrow or circle and the exact spot it points
+   at. It takes the one striking accent colour, such as red, and nothing else in the
+   picture has that colour.
+8. The light and the finish: a bright rim light on the subject, hard contrast, bold simple
    shapes, clean edges, everything readable when the image is 160 pixels wide.
-8. The empty space: "The bottom-right corner is plain background", because YouTube prints
+9. The empty space: "The bottom-right corner is plain background", because YouTube prints
    the video's length there.
 
-Keep it between 80 and 200 words. Name no brand, no living person and no artist's style.
-When the video's theme has colours, use them, pushed brighter.
+Keep it between 110 and 240 words. Name no brand, no living person and no artist's style.
+When the video's theme has colours, use them, pushed brighter, as words and hex values: the
+model cannot see the theme.
 
 Tell the person in the "idea" what to check on the result: the spelling of the words, that
 there is one subject, and that it reads at phone size. An image model can misspell.
@@ -257,6 +303,11 @@ wide decide: a thumbnail that only works larger does not work.
 12. Is the accent colour used once?
 13. Does the image prompt describe this thumbnail, with its words in quotes, its one
     subject, and the rules an image model would otherwise break?
+14. Cover the words. Does the picture alone still tell you what the video is about?
+15. Does the still feel as if it is moving, and is there nothing left that could be
+    removed?
+16. Does the image prompt say what the video is about, and could someone who has never
+    heard of the video or the channel make the picture from the prompt alone?
 
 When the thumbnail is not drawn, there is no picture to judge. Then read the prompt as the
 image model will, and answer the same questions from its words alone.

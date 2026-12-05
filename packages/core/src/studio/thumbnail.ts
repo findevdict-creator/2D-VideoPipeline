@@ -204,7 +204,10 @@ export function checkImagePrompt(prompt: string, text: string): string[] {
   const count = p.split(/\s+/).filter(Boolean).length;
   if (!p) return ["Every thumbnail design comes with its image prompt. Give \"imagePrompt\": the prompt the person pastes into an image model such as Nano Banana, written as the thumbnail guide's section \"The image prompt\" says."];
   if (count < 40) problems.push("The image prompt is too short to make this thumbnail. Describe the subject, the background, the words, the light and what to leave out, as the thumbnail guide says.");
-  if (count > 260) problems.push(`The image prompt has ${count} words. Keep it under 200: an image model loses the point of a long prompt.`);
+  if (count > 300) problems.push(`The image prompt has ${count} words. Keep it under 240: an image model loses the point of a long prompt.`);
+  if (!/\bfor a video (about|on|that|explaining|which)\b/i.test(p)) problems.push('The image prompt does not say what the video is about. After the first sentence, add one or two that begin "It is for a video about": the subject, the question the video answers and the feeling the thumbnail should leave. The image model knows nothing else about the video.');
+  const outside = /\b(attached|reference image|uploaded|as before|see above|the previous|shared component|thumbnail\.tsx|useTheme)\b/i.exec(p);
+  if (outside) problems.push(`The image prompt points at "${outside[0]}", which the image model cannot see. The person pastes the prompt into an empty chat and adds nothing: describe it in words instead.`);
   if (!/16\s*[:x×]\s*9/.test(p)) problems.push('The image prompt does not name the shape. Say "16:9".');
   const words = text.trim();
   if (/\b(no|without)\s+(logos?|watermarks?|clutter|extra|other objects|people)\b/i.test(p) && !/only text|plain|empty/i.test(p)) problems.push('The image prompt lists what to leave out. An image model follows a description better: say what is there instead, such as "a plain empty background" and "this is the only text in the image".');
