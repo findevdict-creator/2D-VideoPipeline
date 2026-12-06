@@ -414,13 +414,21 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .finding-send { margin-top: 6px; }
 .btn-small { padding: 4px 10px; font-size: 13px; }
 
-/* Settings at four levels */
+/* Settings: global, then what a project, a video or a scene sets for itself */
 .topbar-link { color: var(--muted); text-decoration: none; font-size: 14px; padding: 4px 10px; border-radius: 6px; }
 .topbar-link:hover, .topbar-on { color: var(--text); background: var(--panel-2); }
 .notice-good { background: var(--good-bg); color: var(--good); }
 .settings { display: grid; gap: 10px; }
 .settings-lead { margin: 0 0 4px; }
-.settings .fold-card[open] { grid-column: auto; }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.settings-tab:hover { color: var(--text); }
+.settings-tab-on { color: var(--text); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.settings-panel { margin: 0; padding: 4px 16px 8px; }
+.settings-own { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; }
+.settings-section > h3 { margin: 18px 0 8px; font-size: 15px; }
+.settings-section:first-of-type > .setting:first-child { border-top: 0; }
+.settings-own + .settings-section > .setting:first-child { border-top: 1px solid var(--line); }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
 .setting-name label { font-weight: 600; }
 .setting-name p { margin: 2px 0 0; }

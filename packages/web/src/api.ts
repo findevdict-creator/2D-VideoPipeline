@@ -164,6 +164,8 @@ const settingsUrl = (level: SettingsLevel, id?: string) => (level === "studio" ?
 export const settingsApi = {
   get: (level: SettingsLevel, id?: string) => request<SettingsView>("GET", settingsUrl(level, id)),
   change: (level: SettingsLevel, id: string | undefined, change: { set?: Record<string, unknown>; clear?: string[] }) => request<ChangeResult>("PUT", settingsUrl(level, id), change),
+  /** Make values set at this level the global ones, and stop setting them here. */
+  promote: (level: SettingsLevel, id: string | undefined, keys: string[]) => request<ChangeResult>("POST", `${settingsUrl(level, id)}/promote`, { keys }),
   recheckBlender: () => request<SettingsView["blender"]>("POST", "/api/blender/recheck", {}),
   switchEngine: (sceneId: string) => request("POST", `/api/scenes/${sceneId}/switch-engine`, {}),
 };

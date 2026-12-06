@@ -6,7 +6,7 @@ import { startServer } from "../packages/server/src/server.js";
 import { loadConfig } from "../packages/core/src/config.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { blenderStatus } from "../packages/core/src/studio/renderers/blender.js";
-import { allowedSceneTypes, changeSettings, describeSettings, engineSwitch } from "../packages/core/src/studio/settings.js";
+import { SETTINGS, SETTING_TABS, allowedSceneTypes, changeSettings, describeSettings, engineSwitch, promoteSettings } from "../packages/core/src/studio/settings.js";
 import { addChapter } from "../packages/core/src/studio/store/chapters.js";
 import { createGroup } from "../packages/core/src/studio/store/groups.js";
 import { createProject, getProject, updateProject } from "../packages/core/src/studio/store/projects.js";
@@ -158,6 +158,79 @@ test("the 3D engine decides the type of 3D scene, and a change of engine asks fo
   studio.close();
 });
 
+test("set once globally, every video in every project follows, and a video's own change stays with that video", async () => {
+  const studio = await tempStudio(NO_BLENDER);
+  const first = createGroup(studio, { name: "Sound explained" });
+  const second = createGroup(studio, { name: "Maths explained" });
+  const a = createProject(studio, { description: DESCRIPTION, groupId: first.id });
+  const b = createProject(studio, { description: `${DESCRIPTION} Again.`, groupId: second.id });
+  const loose = createProject(studio, { description: `${DESCRIPTION} Once more.` });
+  const pace = (id: string) => getProject(studio, id).settings.voice.pace;
+
+  changeSettings(studio, { level: "studio" }, { set: { "voice.pace": "slow" } });
+  assert.deepEqual([a, b, loose].map((v) => pace(v.id)), ["slow", "slow", "slow"]);
+  const later = createProject(studio, { description: `${DESCRIPTION} Later.`, groupId: second.id });
+  assert.equal(pace(later.id), "slow", "a video made afterwards starts from the global settings");
+  assert.deepEqual(readLayer(studio, "video", later.id), {}, "and keeps no copy of them");
+
+  changeSettings(studio, { level: "video", id: a.id }, { set: { "voice.pace": "fast" } });
+  assert.deepEqual([a, b, loose, later].map((v) => pace(v.id)), ["fast", "slow", "slow", "slow"], "a video's change is that video's only");
+  changeSettings(studio, { level: "studio" }, { set: { "voice.pace": "normal" } });
+  assert.deepEqual([a, b, loose, later].map((v) => pace(v.id)), ["fast", "normal", "normal", "normal"], "and it keeps its own when the global one changes");
+  changeSettings(studio, { level: "video", id: a.id }, { clear: ["voice.pace"] });
+  assert.equal(pace(a.id), "normal");
+  studio.close();
+});
+
+test("values set in one video or project can be made the global ones", async () => {
+  const studio = await tempStudio(NO_BLENDER);
+  const first = createGroup(studio, { name: "Sound explained" });
+  const second = createGroup(studio, { name: "Maths explained" });
+  const a = createProject(studio, { description: DESCRIPTION, groupId: first.id });
+  const sibling = createProject(studio, { description: `${DESCRIPTION} Sibling.`, groupId: first.id });
+  const b = createProject(studio, { description: `${DESCRIPTION} Again.`, groupId: second.id });
+  const own = createProject(studio, { description: `${DESCRIPTION} Own.`, groupId: second.id });
+  const count = (id: string) => getProject(studio, id).settings.shorts.count;
+
+  // From a project: every other project gets it too, and the project keeps nothing of its own.
+  changeSettings(studio, { level: "project", id: first.id }, { set: { "shorts.count": 5, tone: "dry" } });
+  changeSettings(studio, { level: "video", id: own.id }, { set: { "shorts.count": 2 } });
+  assert.equal(count(b.id), 3);
+  const moved = promoteSettings(studio, { level: "project", id: first.id }, ["shorts.count", "tone", "audience"]);
+  assert.deepEqual(readLayer(studio, "project", first.id), {});
+  assert.deepEqual(readLayer(studio, "studio"), { shorts: { count: 5 }, tone: "dry" }, "what was not set in the project is left alone");
+  assert.equal(setting(moved.view, "shorts.count").origin, "studio");
+  assert.deepEqual([a, sibling, b, own].map((v) => count(v.id)), [5, 5, 5, 2], "a video that set its own keeps it");
+
+  // From a video whose project sets the same thing: the project stops setting it, so the video still gets the value.
+  changeSettings(studio, { level: "project", id: first.id }, { set: { "voice.pace": "slow" } });
+  changeSettings(studio, { level: "video", id: a.id }, { set: { "voice.pace": "fast" } });
+  promoteSettings(studio, { level: "video", id: a.id }, ["voice.pace"]);
+  assert.deepEqual(readLayer(studio, "video", a.id), {});
+  assert.deepEqual([a, sibling, b].map((v) => getProject(studio, v.id).settings.voice.pace), ["fast", "fast", "fast"]);
+
+  assert.throws(() => promoteSettings(studio, { level: "video", id: a.id }, ["voice.pace"]), /nothing to make global/);
+  assert.throws(() => promoteSettings(studio, { level: "studio" }, ["voice.pace"]), /global settings already/);
+  studio.close();
+});
+
+test("every setting is on exactly one tab, at every level", async () => {
+  const studio = await tempStudio(NO_BLENDER);
+  const sections = SETTING_TABS.flatMap((t) => t.sections);
+  assert.equal(new Set(sections).size, sections.length, "no section is on two tabs");
+  assert.deepEqual([...new Set(SETTINGS.map((s) => s.section))].filter((s) => !sections.includes(s)), [], "no section is left off the tabs");
+  const video = createProject(studio, { description: DESCRIPTION });
+  const scene = addScene(studio, addChapter(studio, video.id, { title: "Only chapter" }).id, { title: "Scene 1", type: "remotion-2d", narration: SAMPLE_SPEC.narration });
+  for (const scope of [{ level: "studio" }, { level: "video", id: video.id }, { level: "scene", id: scene.id }] as const) {
+    const view = describeSettings(studio, scope);
+    const shown = view.tabs.flatMap((t) => t.sections);
+    assert.deepEqual([...new Set(view.settings.map((s) => s.section))].filter((s) => !shown.includes(s)), []);
+    assert.ok(view.tabs.every((t) => t.sections.length > 0), "a tab with nothing to set at this level is not shown");
+  }
+  assert.ok(describeSettings(studio, { level: "scene", id: scene.id }).tabs.length < describeSettings(studio, { level: "studio" }).tabs.length);
+  studio.close();
+});
+
 test("the settings are read and changed over the API", async () => {
   const studio = await tempStudio(NO_BLENDER);
   const server = await startServer(studio, { port: 0, orchestrator: new NoRenderOrchestrator(studio, new MockStudioRunner()) });
@@ -180,6 +253,12 @@ test("the settings are read and changed over the API", async () => {
     const refused = await call("PUT", `/api/settings/video/${project.id}`, { set: { "shorts.count": 99 } });
     assert.equal(refused.status, 400);
     assert.equal((await call("GET", "/api/settings/planet/x")).status, 400);
+
+    await call("PUT", `/api/settings/video/${project.id}`, { set: { "shorts.count": 6 } });
+    const promoted = await call("POST", `/api/settings/video/${project.id}/promote`, { keys: ["shorts.count"] });
+    assert.equal(promoted.status, 200, JSON.stringify(promoted.data));
+    assert.equal((await call("GET", "/api/settings/studio")).data.settings.find((s: any) => s.key === "shorts.count").value, 6);
+    assert.equal((await call("POST", `/api/settings/video/${project.id}/promote`, { keys: ["shorts.count"] })).status, 400);
   } finally {
     await server.close();
     studio.close();

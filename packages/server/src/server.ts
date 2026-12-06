@@ -41,7 +41,7 @@ import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
 import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { checkShortsRequest, createShorts } from "@studio/core/studio/shorts";
-import { blenderView, changeSettings, describeSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
+import { blenderView, changeSettings, describeSettings, promoteSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import type { Asset } from "@studio/core/studio/store/assets";
 import { assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
@@ -121,7 +121,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }
   };
 
-  // ---------- Settings, at four levels: the studio, a project, a video, a scene ----------
+  // ---------- Settings: global (the studio), then a project, a video, a scene ----------
   const level = (name: string): Level => {
     if (!(LEVELS as readonly string[]).includes(name)) throw new Error(`Settings are kept for: ${LEVELS.join(", ")}.`);
     return name as Level;
@@ -134,6 +134,10 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("PUT", "/api/settings/studio", ({ body }) => refuse(() => changeSettings(studio, { level: "studio" }, changes(body))));
   route("GET", "/api/settings/:level/:id", ({ params }) => refuse(() => describeSettings(studio, { level: level(params.level!), id: params.id })));
   route("PUT", "/api/settings/:level/:id", ({ params, body }) => refuse(() => changeSettings(studio, { level: level(params.level!), id: params.id }, changes(body))));
+  // Values set for one project, video or scene become the global ones.
+  route("POST", "/api/settings/:level/:id/promote", ({ params, body }) =>
+    refuse(() => promoteSettings(studio, { level: level(params.level!), id: params.id }, Array.isArray(body?.keys) ? body.keys.filter((k: unknown): k is string => typeof k === "string") : [])),
+  );
   // Asked again after Blender was installed while the studio was open.
   route("POST", "/api/blender/recheck", () => {
     forgetBlenderStatus();

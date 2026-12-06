@@ -197,7 +197,7 @@ The model is yours and stays as you made it; Claude arranges and animates it, an
 
 ### Rendering 3D with Blender
 
-3D scenes are drawn with three.js unless you choose otherwise. Under **Settings**, **3D engine** offers three choices: **three.js** (the default, fast, runs anywhere), **Blender Eevee** (quick, needs a graphics card) and **Blender Cycles** (the most realistic and the slowest). Like every setting, it can be chosen for the whole studio, one project, one video or one scene.
+3D scenes are drawn with three.js unless you choose otherwise. Under **Settings**, **3D engine** offers three choices: **three.js** (the default, fast, runs anywhere), **Blender Eevee** (quick, needs a graphics card) and **Blender Cycles** (the most realistic and the slowest). Like every setting, it is chosen once in the global settings, and can be changed for one project, one video or one scene.
 
 With a Blender engine the whole 3D scene is rendered in Blender. Claude writes the scene as a Python script, `scene.py`, against the helper in [`python/blender/`](python/blender/README.md), and the studio runs it without opening a window. The studio still records the narration and decides the timing, and it draws its own labels, arrows, callouts and captions on top of Blender's frames, so a Blender scene sits next to the others in a video like any other. Your `.glb` models load directly, and so do `.blend` files: drop one under **Assets** and Blender scenes use it as it is.
 
@@ -688,20 +688,24 @@ Some settings belong to a project and are changed in the GUI or with the command
 
 The GUI's server listens on your own computer only (`127.0.0.1`) and refuses requests that come from other websites.
 
-### Settings at four levels
+### Settings: set once, changed per video
 
 Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, colours, font and look, writing guidance, music and sound effects, narration in other languages, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
 
-A setting can be set at four levels, and the most specific one wins:
+**Global settings**, top right, is where they are set once. Every video in every project uses them, and a video keeps no copy: change a global setting and every video follows, including the ones that already exist.
 
-1. **Studio**: the starting point for everything. **Studio settings**, top right.
-2. **Project**: for every video in a project. The project's **Settings** tab.
-3. **Video**: the video's **Settings** tab.
-4. **Scene**: under **Settings for this scene** when a scene is open. A scene can set its 3D engine and Blender choices, its voice, its captions, its entrance, and its voice and speed limit in other languages.
+A video's own **Settings** tab starts out showing the global values. Changing one there sets it for that video only, and that video keeps its value when the global one changes later. "Use global" takes the change back.
 
-Each level stores only what it sets itself. Everything else is inherited, and each setting says where its value comes from, with a button to go back to the inherited one. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again; nothing else is.
+The settings are shown as tabs: **Voice and sound**, **Look**, **Writing**, **Scenes**, **Languages**, **Output** and **Claude**. A number on a tab counts what is set at the place you are looking at. On a video's or a project's tab, **Use global for these** drops everything set there, and **Make these global** moves those values into the global settings so that every video uses them.
 
-Defaults for a whole computer can also be given in `pipeline.config.json` under `settings`, with the same names the levels use, for example `{ "settings": { "three": { "engine": "blender-cycles" } } }`. They sit below the studio level.
+Two more places can set a value, for the cases that need them, and the most specific one wins:
+
+- **Project**: the project's **Settings** tab, for when every video of one project should differ from the rest. It sits between the global settings and the video.
+- **Scene**: under **Settings for this scene** when a scene is open. A scene can set its 3D engine and Blender choices, its voice, its captions, its entrance, and its voice and speed limit in other languages.
+
+Each place stores only what it sets itself, and each setting says where its value comes from. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again; nothing else is.
+
+Defaults for a whole computer can also be given in `pipeline.config.json` under `settings`, with the same names the levels use, for example `{ "settings": { "three": { "engine": "blender-cycles" } } }`. They sit below the global settings.
 
 ### Model and effort for each stage
 

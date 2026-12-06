@@ -29,7 +29,7 @@ function Pages() {
         </Link>
         <span className="grow" />
         <Link to="/settings" className={`topbar-link ${path === "/settings" ? "topbar-on" : ""}`}>
-          Studio settings
+          Global settings
         </Link>
       </header>
       {video ? (
@@ -75,11 +75,10 @@ function StudioSettingsPage() {
   return (
     <main className="page">
       <nav className="crumbs">
-        <Link to="/">Projects</Link> <span>›</span> <span>Studio settings</span>
+        <Link to="/">Projects</Link> <span>›</span> <span>Global settings</span>
       </nav>
-      <h1 className="page-title">Studio settings</h1>
-      <p className="muted lead">The starting point for everything you make. A project, a video or a single scene can set any of these differently on its own Settings page; whatever it does not set follows what is here.</p>
-      <SettingsForm level="studio" open={["3D scenes"]} />
+      <h1 className="page-title">Global settings</h1>
+      <SettingsForm level="studio" />
     </main>
   );
 }
@@ -331,7 +330,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
       )}
       {current === "backlog" && <Backlog videos={videos as ProjectSummary[]} group={group.slug} onChanged={refresh} />}
       {current === "assets" && <SharedAssets slug={data.librarySlug} />}
-      {current === "settings" && <SettingsForm level="project" id={group.id} open={["3D scenes"]} />}
+      {current === "settings" && <SettingsForm level="project" id={group.id} />}
     </main>
   );
 }

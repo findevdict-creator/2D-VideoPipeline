@@ -205,7 +205,7 @@ const FileConfigSchema = z.object({
   render: z.record(z.string(), z.unknown()).optional(),
   animator: AnimatorConfigSchema.partial().optional(),
   /**
-   * Defaults for anything that can also be set in the studio at its four levels (studio,
+   * Defaults for anything that can also be set in the studio at its levels (global,
    * project, video, scene), in the same shape: for example {"three": {"engine": "blender-cycles"}}.
    * What the studio's own settings page changes wins over this file.
    */

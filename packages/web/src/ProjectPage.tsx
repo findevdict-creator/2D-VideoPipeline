@@ -33,7 +33,7 @@ const TABS = [
 /** The steps before the outline, in order, and what each is for. */
 const SETUP: { id: Tab; name: string; about: string }[] = [
   { id: "brief", name: "Brief", about: "Say what the video is: its title, what it is about, how long, and when you want it out." },
-  { id: "settings", name: "Settings", about: "Choose how it is made: the voice, the look, the scene types, and which model does each stage. What you leave alone follows the project's settings." },
+  { id: "settings", name: "Settings", about: "Choose how it is made: the voice, the look, the scene types, and which model does each stage. What you leave alone follows the global settings, and what you change applies to this video only." },
   { id: "research", name: "Research", about: "Optional. Claude searches the web and proposes sources and pictures. You pick what is added." },
   { id: "assets", name: "Assets", about: "Add your own documents, images, clips and links. Claude reads them before it plans." },
 ];
@@ -173,7 +173,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
       {current === "assets" && <AssetsTab snap={snap} slug={slug} />}
       {current === "checks" && <ChecksTab snap={snap} slug={slug} />}
       {current === "activity" && <ActivityTab snap={snap} />}
-      {current === "settings" && <SettingsForm level="video" id={snap.project.id} open={["3D scenes"]} onChanged={load} />}
+      {current === "settings" && <SettingsForm level="video" id={snap.project.id} onChanged={load} />}
       {current === "video" && <VideoTab snap={snap} slug={slug} onOpenScenes={() => go(`${base}/scenes`)} />}
 
       {openScene && <SceneDrawer sceneId={openScene} snapshot={snap} refreshKey={version} onClose={() => setOpenScene(undefined)} />}

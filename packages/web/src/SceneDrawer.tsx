@@ -309,7 +309,7 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
         <details>
           <summary>Settings for this scene{scene.engine ? ` · drawn with ${scene.engine}` : ""}</summary>
           <p className="muted small">A scene can have its own 3D engine, Blender quality, voice, captions and entrance. Whatever is not set here follows the video.</p>
-          <SettingsForm level="scene" id={scene.id} open={scene.engine ? ["3D scenes"] : []} onChanged={load} />
+          <SettingsForm level="scene" id={scene.id} tab={scene.engine ? "scenes" : "voice"} onChanged={load} />
         </details>
 
         {scene.code && (
