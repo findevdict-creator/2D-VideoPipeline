@@ -152,6 +152,9 @@ test("Shorts live inside their long video: they are not listed apart, and are ar
     assert.deepEqual([home.groups.find((g: any) => g.slug === group).videos, home.groups.find((g: any) => g.slug === group).shorts], [1, 3]);
     assert.deepEqual((await ok("GET", `/api/groups/${group}`)).videos.map((v: any) => v.slug), [made.slug]);
     assert.equal(listProjects(studio).length, 1);
+    // The Shorts come with it, so a list can show them beneath it and open each one.
+    assert.deepEqual(home.projects[0].shortList.map((v: any) => [v.slug, v.shortOf]), made.shorts.map((slug: string) => [slug, long.id]));
+    assert.deepEqual((await ok("GET", `/api/groups/${group}`)).videos[0].shortList.map((v: any) => v.slug), made.shorts);
     assert.equal((await ok("GET", `/api/projects/${made.slug}`)).shorts.length, 3);
 
     // A Short goes where its long video goes, and is not moved by itself.
