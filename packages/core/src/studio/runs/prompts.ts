@@ -207,7 +207,7 @@ export function taskPrompt(project: Project, run: AgentRun, target: { label?: st
   const revise = notes ? `\n\nThe person reviewed your last version and asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.` : "";
   switch (run.targetKind) {
     case "outline":
-      return `${video} Write its outline and chapter plan.${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${revise}`;
+      return `${video} Write its outline and chapter plan.${project.reopened && !notes ? " The person approved an earlier outline and has reopened it to have it written again. You can read that one with document_read, but do not save it again as it is: plan the video afresh, save the new outline and set the chapter plan again." : ""}${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${revise}`;
     case "bible":
       return `${video} Write its bible, set the theme and plan the shared components.${revise}`;
     case "foundation":
