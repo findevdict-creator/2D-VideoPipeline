@@ -5,6 +5,7 @@ import { startServer, type StudioServer } from "../packages/server/src/server.js
 import { projectSnapshot } from "../packages/server/src/snapshot.js";
 import { reopenInfo } from "../packages/core/src/studio/reopen.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
+import { taskPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { approvedScript } from "../packages/core/src/studio/script.js";
 import { importAsset, listAssets } from "../packages/core/src/studio/store/assets.js";
 import { listChapters } from "../packages/core/src/studio/store/chapters.js";
@@ -90,14 +91,30 @@ test("approving a reopened outline has the bible, shared components, script and 
   writeTestCard(picture, 300, 300);
   await importAsset(studio, project.id, picture, { label: "pool" });
 
+  // Written again without notes: a new run in a session of its own, told that the outline was reopened, saves a new version.
+  o.reopenOutline(project.id);
+  o.startStage(project.id);
+  await o.idle();
+  const rewrite = listRuns(studio, project.id).filter((r) => r.targetKind === "outline")[0]!;
+  assert.deepEqual([rewrite.task, rewrite.status, rewrite.payload.resumeFrom], ["build", "done", undefined]);
+  assert.match(taskPrompt(getProject(studio, project.id), rewrite), /reopened it to have it written again/);
+  assert.deepEqual(status(studio, project.id, "outline"), [2, "needs_review"]);
+  assert.throws(() => o.keepOutline(project.id), /has been worked on/);
+  assert.equal(o.approveStage(project.id).stage, "bible");
+  await o.idle();
+  for (const stage of ["foundation", "script", "chapters"]) {
+    assert.equal(o.approveStage(project.id).stage, stage);
+    await o.idle();
+  }
+
   // Asking for changes writes the outline again, in the session that wrote it, with the person's notes.
   o.reopenOutline(project.id);
   updateProject(studio, project.id, { targetDurationSec: 200 });
   o.startStage(project.id, "Two chapters are enough.");
   await o.idle();
-  const [revision, first] = listRuns(studio, project.id).filter((r) => r.targetKind === "outline");
-  assert.deepEqual([revision!.task, revision!.payload.resumeFrom], ["revise", first!.claudeSessionId]);
-  assert.deepEqual(status(studio, project.id, "outline"), [2, "needs_review"]);
+  const [revision, before] = listRuns(studio, project.id).filter((r) => r.targetKind === "outline");
+  assert.deepEqual([revision!.task, revision!.payload.resumeFrom], ["revise", before!.claudeSessionId]);
+  assert.deepEqual(status(studio, project.id, "outline"), [3, "needs_review"]);
   // The chapter the new outline leaves out is gone with its scene list; the others wait for the approval.
   assert.deepEqual(listChapters(studio, project.id).map((c) => c.position), [1, 2]);
   assert.equal(listScenes(studio, project.id).length, 6);
@@ -110,10 +127,10 @@ test("approving a reopened outline has the bible, shared components, script and 
   assert.equal(listScenes(studio, project.id).length, 0);
   assert.deepEqual(listChapters(studio, project.id).map((c) => c.status), ["planned", "planned"]);
   assert.equal(approvedScript(studio, project.id), undefined);
-  assert.deepEqual(listShared(studio, project.id).map((s) => [s.status, s.currentVersion, s.approvedVersion]), [["planned", 1, null]]);
+  assert.deepEqual(listShared(studio, project.id).map((s) => [s.status, s.currentVersion, s.approvedVersion]), [["planned", 2, null]]);
   await o.idle();
-  assert.deepEqual(status(studio, project.id, "bible"), [2, "needs_review"]);
-  assert.deepEqual(listDocuments(studio, project.id).filter((d) => d.kind === "bible").map((d) => d.status), ["superseded", "needs_review"]);
+  assert.deepEqual(status(studio, project.id, "bible"), [3, "needs_review"]);
+  assert.deepEqual(listDocuments(studio, project.id).filter((d) => d.kind === "bible").map((d) => d.status), ["superseded", "superseded", "needs_review"]);
 
   // Each later stage waits for its work to be done again, and does not pass on what the old outline left.
   assert.equal(o.approveStage(project.id).stage, "foundation");
@@ -124,7 +141,7 @@ test("approving a reopened outline has the bible, shared components, script and 
   o.startStage(project.id);
   await o.idle();
   const badge = listShared(studio, project.id)[0]!;
-  assert.deepEqual([badge.status, sharedVersions(studio, badge.id).map((v) => v.version)], ["needs_review", [1, 2]]);
+  assert.deepEqual([badge.status, sharedVersions(studio, badge.id).map((v) => v.version)], ["needs_review", [1, 2, 3]]);
 
   assert.equal(o.approveStage(project.id).stage, "script");
   for (const run of listRuns(studio, project.id, { active: true })) o.cancel(run.id);
@@ -132,7 +149,7 @@ test("approving a reopened outline has the bible, shared components, script and 
   assert.match(o.stageStatus(project.id).waitingOn.join(), /script has not been written again from the new outline yet/);
   o.startStage(project.id);
   await o.idle();
-  assert.deepEqual(status(studio, project.id, "script"), [2, "needs_review"]);
+  assert.deepEqual(status(studio, project.id, "script"), [3, "needs_review"]);
   assert.equal(o.approveStage(project.id).stage, "chapters");
   await o.idle();
   assert.equal(approvedScript(studio, project.id)!.sections.length, 2);

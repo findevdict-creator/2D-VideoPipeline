@@ -448,7 +448,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             <p className="notice">
               The outline is reopened. {reopen.redo.length ? `Approving it has ${listOf(reopen.redo)} written again from it.` : "Nothing was written after it yet, so approving it simply carries on."} Your research, assets and description are kept
               {reopen.shorts ? `, and ${reopen.shorts === 1 ? "its Short stays as it is" : `its ${reopen.shorts} Shorts stay as they are`}` : ""}.
-              {reopen.canKeep ? " Changed your mind? “Keep it as it was” puts the video back where it stood." : ""}
+              {reopen.canKeep ? " The outline below is still the earlier one: “Write it again” has Claude write a new one, and “Ask for changes” has it change this one with your notes. Changed your mind? “Keep it as it was” puts the video back where it stood." : ""}
             </p>
           )}
           {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts only them. The full video then waits until you ask for it.</p>}
@@ -474,6 +474,11 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             {ready && !working && (
               <button className="btn btn-primary" disabled={busy} onClick={() => act(approve)}>
                 {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? "Approve every scene list and build" : shortFirstWaiting ? "Approve and make the Shorts" : reopen.reopened && reopen.redo.length ? "Approve and write the rest again" : "Approve and continue"}
+              </button>
+            )}
+            {reopen.reopened && ready && !working && !cutShort && (
+              <button className="btn" disabled={busy} title="Claude writes a new outline and chapter plan from your description, research and files. The earlier outline is kept as a version." onClick={() => act(() => startStage(snap), "Claude is writing a new outline. You can watch under Activity.")}>
+                Write it again
               </button>
             )}
             {reopen.canKeep && !working && (
@@ -526,8 +531,8 @@ function ReopenOutline({ snap }: { snap: Snapshot }) {
       ? `When you approve the outline, these are written again from it: ${listOf(reopen.redo)}. Earlier versions of the bible, the script and the shared components are kept. Scene lists are replaced.`
       : "Nothing has been written after the outline yet, so nothing is redone.";
     const hold = project.shortFirst === "held" ? "\n\nThe video stays Short first: it goes on hold again once you approve the outline." : "";
-    if (!confirm(`Reopen the outline of “${project.title}”?\n\nNothing is removed now. The outline becomes a draft that you can change, or have written again. ${redo}\n\nYour research, assets and description are kept.${shorts}${hold}\n\nUntil you ask for a change, “Keep it as it was” takes this back.`)) return;
-    void act(() => api.reopenOutline(project.slug), "The outline is reopened. Ask for changes or approve it above.");
+    if (!confirm(`Reopen the outline of “${project.title}”?\n\nNothing is removed now. The outline becomes a draft, and nothing is written by itself: you then choose “Write it again” or “Ask for changes”. ${redo}\n\nYour research, assets and description are kept.${shorts}${hold}\n\nUntil you ask for a change, “Keep it as it was” takes this back.`)) return;
+    void act(() => api.reopenOutline(project.slug), "The outline is reopened. Above, have it written again or ask for changes.");
   };
   return (
     <section className="card">

@@ -133,7 +133,7 @@ Stages move forward, with one exception. While no scene of a video is built, its
 Reopening removes nothing. The video goes back to its outline stage with the approved outline as a draft. From there:
 
 - **Keep it as it was** puts the video back where it stood, with everything as it was. It is offered until you ask Claude for a change.
-- **Ask for changes** has Claude revise the outline with your notes, and **Start** writes it again from the description, research and files.
+- **Write it again** has Claude write a new outline from the description, research and files, and **Ask for changes** has it revise the outline with your notes. Nothing is rewritten until you choose one of the two.
 - **Approve** makes it the outline. The bible, the shared components, the script and the scene lists are then written again from it, one stage after another, each waiting for your approval as before. Earlier versions of the bible, the script and the shared components are kept. Scene lists have no versions and are replaced.
 
 Your research, assets, description, settings and thumbnail are never touched. Shorts inside the video stay as they are: each has an outline of its own, which can be reopened the same way. A video on hold Short first can be reopened too, and goes on hold again when its outline is approved, without planning its Shorts a second time.
