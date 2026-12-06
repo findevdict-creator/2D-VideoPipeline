@@ -36,6 +36,11 @@ export interface Project {
    * while only its Shorts are made. Empty otherwise.
    */
   shortFirst: "" | "waiting" | "held";
+  /**
+   * Set while the outline is reopened: the video is back at its outline, and everything
+   * written after it stays as it was until a new outline is approved. See reopen.ts.
+   */
+  reopened: Reopened | null;
   /** Set while the video is archived: kept whole, and left out of the lists. */
   archivedAt: string | null;
   /** What the person noted about the video in the backlog: its angle, its hook, who it is for. */
@@ -48,6 +53,17 @@ export interface Project {
   planOrder: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Where a video stood when its outline was reopened. */
+export interface Reopened {
+  /** The stage it was at, and goes back to when the outline is kept as it was. */
+  from: ProjectStage;
+  at: string;
+  /** It was on hold, Short first. */
+  held: boolean;
+  /** The outline that was approved then. */
+  outlineId: string;
 }
 
 export const PLAN_STATUSES = ["idea", "ready"] as const;

@@ -412,6 +412,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
     onChanged();
   };
   const held = snap.project.shortFirst === "held";
+  const { reopen } = snap;
   const shortFirstWaiting = snap.project.shortFirst === "waiting" && stage.stage === "outline";
 
   return (
@@ -443,6 +444,13 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             <p className="muted small">“Ask for changes” here rewrites the scene lists. To change the wording of the script itself, use Plan → Script.</p>
           )}
           {stage.stage === "scenes" && !ready && <p>Open a scene to watch it, then approve it or say what should change. Each scene is rebuilt on its own.</p>}
+          {reopen.reopened && (
+            <p className="notice">
+              The outline is reopened. {reopen.redo.length ? `Approving it has ${listOf(reopen.redo)} written again from it.` : "Nothing was written after it yet, so approving it simply carries on."} Your research, assets and description are kept
+              {reopen.shorts ? `, and ${reopen.shorts === 1 ? "its Short stays as it is" : `its ${reopen.shorts} Shorts stay as they are`}` : ""}.
+              {reopen.canKeep ? " Changed your mind? “Keep it as it was” puts the video back where it stood." : ""}
+            </p>
+          )}
           {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts only them. The full video then waits until you ask for it.</p>}
           {waitingToStart && <p>Nothing has been written yet. Add the files and links the video should be built on under Assets, then start the outline. Claude reads them before it plans.</p>}
           {held && <p>On hold while the Shorts are made. “Make the full video” above starts this stage.</p>}
@@ -465,7 +473,12 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           <div className="stage-actions">
             {ready && !working && (
               <button className="btn btn-primary" disabled={busy} onClick={() => act(approve)}>
-                {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? "Approve every scene list and build" : shortFirstWaiting ? "Approve and make the Shorts" : "Approve and continue"}
+                {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? "Approve every scene list and build" : shortFirstWaiting ? "Approve and make the Shorts" : reopen.reopened && reopen.redo.length ? "Approve and write the rest again" : "Approve and continue"}
+              </button>
+            )}
+            {reopen.canKeep && !working && (
+              <button className="btn" disabled={busy} onClick={() => act(async () => (await api.keepOutline(slug), onChanged()), "The outline is kept as it was, and the video is back where it stood.")}>
+                Keep it as it was
               </button>
             )}
             {canAsk && !asking && (
@@ -499,12 +512,48 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
 
 // ---------- Plan ----------
 
+/** "a, b and c". */
+const listOf = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/** Go back to the outline of a video whose scenes are not built yet. The confirmation names what is written again. */
+function ReopenOutline({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const { reopen, project } = snap;
+  if (reopen.reopened || (!reopen.allowed && !reopen.reason)) return null;
+  const shorts = reopen.shorts ? ` ${reopen.shorts === 1 ? "Its Short stays as it is" : `Its ${reopen.shorts} Shorts stay as they are`}: each has an outline of its own.` : "";
+  const ask = () => {
+    const redo = reopen.redo.length
+      ? `When you approve the outline, these are written again from it: ${listOf(reopen.redo)}. Earlier versions of the bible, the script and the shared components are kept. Scene lists are replaced.`
+      : "Nothing has been written after the outline yet, so nothing is redone.";
+    const hold = project.shortFirst === "held" ? "\n\nThe video stays Short first: it goes on hold again once you approve the outline." : "";
+    if (!confirm(`Reopen the outline of “${project.title}”?\n\nNothing is removed now. The outline becomes a draft that you can change, or have written again. ${redo}\n\nYour research, assets and description are kept.${shorts}${hold}\n\nUntil you ask for a change, “Keep it as it was” takes this back.`)) return;
+    void act(() => api.reopenOutline(project.slug), "The outline is reopened. Ask for changes or approve it above.");
+  };
+  return (
+    <section className="card">
+      <h3>Change the outline</h3>
+      {reopen.allowed ? (
+        <>
+          <p className="muted">
+            No scene is built yet, so the outline can still be reopened. {reopen.redo.length ? `Approving the new one has ${listOf(reopen.redo)} written again from it.` : "Nothing after it has been written yet."}
+          </p>
+          <button className="btn" disabled={busy} onClick={ask}>
+            Reopen the outline
+          </button>
+        </>
+      ) : (
+        <p className="muted">{reopen.reason}</p>
+      )}
+    </section>
+  );
+}
+
 function Doc({ title, doc, empty }: { title: string; doc: Snapshot["documents"]["outline"]; empty: string }) {
   return (
     <section className="card doc">
       <div className="row">
         <h3>{title}</h3>
-        {doc && <Chip tone={doc.status === "approved" ? "good" : "warn"}>{doc.status === "approved" ? "Approved" : "Needs your review"}</Chip>}
+        {doc && <Chip tone={doc.status === "approved" ? "good" : doc.status === "superseded" ? "quiet" : "warn"}>{doc.status === "approved" ? "Approved" : doc.status === "superseded" ? "From the earlier outline" : "Needs your review"}</Chip>}
         {doc && <span className="muted small nowrap">version {doc.version}</span>}
       </div>
       {doc ? <DocView id={`${title}-${doc.id}`} markdown={doc.markdown} /> : <p className="muted">{empty}</p>}
@@ -628,7 +677,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
   const part: PlanPart = chosen ?? (snap.project.shortFirst === "held" ? "shorts" : snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
   // A video that skips the script has no such part.
   const parts = PLAN_PARTS.filter((p) => p.id !== "script" || snap.scriptFirst || snap.documents.script || snap.project.stage === "script");
-  const state = (doc: Snapshot["documents"]["outline"]) => (!doc ? undefined : doc.status === "approved" ? "✓" : "!");
+  const state = (doc: Snapshot["documents"]["outline"]) => (!doc || doc.status === "superseded" ? undefined : doc.status === "approved" ? "✓" : "!");
   const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), script: state(snap.documents.script), shorts: snap.shorts.length ? String(snap.shorts.length) : undefined };
   return (
     <>
@@ -650,6 +699,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
               <h3>What you asked for</h3>
               <p className="brief">{snap.project.description}</p>
             </section>
+            <ReopenOutline snap={snap} />
             {snap.chapters.length > 0 && (
               <section className="card">
                 <div className="row">

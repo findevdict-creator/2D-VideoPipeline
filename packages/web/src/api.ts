@@ -97,6 +97,10 @@ export const api = {
   checkRetention: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/retention`, { notes }),
   reviseScript: (slug: string, notes: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/script/revise`, { notes }),
   approveScript: (slug: string) => request<{ version: number; recut: number[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/script/approve`, {}),
+  /** Send a video whose scenes are not built yet back to its outline. Nothing is removed until a new outline is approved. */
+  reopenOutline: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/outline/reopen`, {}),
+  /** Take the reopening back: the outline is approved as it was, and the video is where it stood. */
+  keepOutline: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/outline/keep`, {}),
   skipScript: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/script/skip`, {}),
   checkCoherence: (slug: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/coherence`, {}),
   checkAnswer: (slug: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/answer`, {}),
