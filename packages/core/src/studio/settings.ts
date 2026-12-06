@@ -168,6 +168,20 @@ export const SETTINGS: SettingDef[] = [
   bool("checks.thumbnailNoTitleWords", "Checks", "Thumbnail may not repeat the title", "Refuse a thumbnail that repeats a word of the upload title.", "video"),
 ];
 
+/**
+ * The settings pages show the sections as tabs, a few related sections to a tab, so that
+ * no page is a long list. Every section belongs to exactly one tab.
+ */
+export const SETTING_TABS: { id: string; name: string; sections: string[] }[] = [
+  { id: "voice", name: "Voice and sound", sections: ["Voice", "Sound"] },
+  { id: "look", name: "Look", sections: ["Look", "Captions"] },
+  { id: "writing", name: "Writing", sections: ["Writing", "Script", "Checks"] },
+  { id: "scenes", name: "Scenes", sections: ["Scenes", "3D scenes"] },
+  { id: "languages", name: "Languages", sections: ["Languages"] },
+  { id: "output", name: "Output", sections: ["Quality", "Thumbnail", "Shorts"] },
+  { id: "claude", name: "Claude", sections: ["Claude"] },
+];
+
 const DEF = new Map(SETTINGS.map((d) => [d.key, d]));
 const rank = (level: Level) => LEVELS.indexOf(level);
 
@@ -217,6 +231,8 @@ export interface SettingsView {
   id: string;
   name: string;
   settings: SettingValue[];
+  /** The tabs the settings are shown in, each with its sections in order. Only tabs that hold a setting at this level. */
+  tabs: { id: string; name: string; sections: string[] }[];
   /** The levels above this one, nearest first, for showing where values come from. */
   parents: { level: Level; id: string; name: string }[];
   blender: BlenderView;
@@ -254,7 +270,9 @@ export function describeSettings(studio: Studio, scope: SettingsScope): Settings
   if (r.scope.level === "scene" && r.target.projectId) parents.push({ level: "video", id: r.target.projectId, name: getProject(studio, r.target.projectId).title });
   if ((r.scope.level === "scene" || r.scope.level === "video") && r.target.groupId) parents.push({ level: "project", id: r.target.groupId, name: getGroup(studio, r.target.groupId).name });
   if (r.scope.level !== "studio") parents.push({ level: "studio", id: "", name: "Studio" });
-  return { level: r.scope.level, id: r.scope.id, name: r.name, settings, parents, blender: blenderView(studio), modelOverride: studio.config.modelOverride ?? null };
+  const used = new Set(settings.map((s) => s.section));
+  const tabs = SETTING_TABS.map((t) => ({ ...t, sections: t.sections.filter((section) => used.has(section)) })).filter((t) => t.sections.length);
+  return { level: r.scope.level, id: r.scope.id, name: r.name, settings, tabs, parents, blender: blenderView(studio), modelOverride: studio.config.modelOverride ?? null };
 }
 
 // ---------- 3D engine and scene types ----------
@@ -384,6 +402,46 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
   }
   studio.emit("settings.changed", { projectId: r.target.projectId ?? null, targetId: r.scope.id || null, data: { level: r.scope.level } });
   return { view: describeSettings(studio, r.scope), stale, rebuild };
+}
+
+/**
+ * Make values that are set at one project, video or scene the global ones: each is set for
+ * the studio and no longer set here, so this level follows the studio like everything else.
+ * A level in between that sets the same thing (the video's project, the scene's video)
+ * stops setting it too, or the value here would change. Other videos that set their own
+ * value keep it.
+ */
+export function promoteSettings(studio: Studio, scope: SettingsScope, keys: string[]): ChangeResult {
+  const r = resolveScope(studio, scope);
+  if (r.scope.level === "studio") throw new Error("These are the global settings already.");
+  const own = readLayer(studio, r.scope.level, r.scope.id);
+  const set: Record<string, unknown> = {};
+  for (const key of new Set(keys)) {
+    const def = DEF.get(key);
+    if (!def) throw new Error(`There is no setting called "${key}".`);
+    const value = getPath(own, key);
+    if (value !== undefined) set[key] = value;
+  }
+  const moved = Object.keys(set);
+  if (!moved.length) throw new Error(`None of these is set for ${r.name}, so there is nothing to make global.`);
+  const stale = new Set<string>();
+  const rebuild = new Set<string>();
+  const run = (at: SettingsScope, change: SettingsChange) => {
+    const result = changeSettings(studio, at, change);
+    result.stale.forEach((id) => stale.add(id));
+    result.rebuild.forEach((id) => rebuild.add(id));
+  };
+  // Set globally first: a value the settings refuse stops here, before anything is changed.
+  run({ level: "studio" }, { set });
+  const between: SettingsScope[] = [];
+  if (r.scope.level === "scene" && r.target.projectId) between.push({ level: "video", id: r.target.projectId });
+  if (r.scope.level !== "project" && r.target.groupId) between.push({ level: "project", id: r.target.groupId });
+  for (const at of [r.scope, ...between]) {
+    const layer = readLayer(studio, at.level, at.id);
+    const clear = moved.filter((key) => getPath(layer, key) !== undefined);
+    if (clear.length) run(at, { clear });
+  }
+  return { view: describeSettings(studio, r.scope), stale: [...stale], rebuild: [...rebuild] };
 }
 
 export { THREE_SCENE_TYPES, ENGINE_LABELS };

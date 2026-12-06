@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { listen, settingsApi, type SettingsLevel, type SettingsView, type SettingValue } from "./api";
-import { Chip, useAction, useToast } from "./ui";
+import { Chip, Link, useAction, useToast } from "./ui";
 
-const LEVEL_NAME: Record<string, string> = { studio: "the studio", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
-const HERE: Record<SettingsLevel, string> = { studio: "Set for the studio", project: "Set for this project", video: "Set for this video", scene: "Set for this scene" };
+const LEVEL_NAME: Record<string, string> = { studio: "the global settings", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
+const HERE: Record<SettingsLevel, string> = { studio: "Set globally", project: "Set for this project", video: "Set for this video", scene: "Set for this scene" };
+const THIS: Record<SettingsLevel, string> = { studio: "globally", project: "only for this project", video: "only for this video", scene: "only for this scene" };
+/** What a value goes back to when this level stops setting it, in a few words. */
+const backTo = (from: string) => (from === "project" ? "the project's" : from === "video" ? "the video's" : "global");
 
 const show = (s: SettingValue, value: unknown): string => {
   if (s.kind === "boolean") return value ? "On" : "Off";
@@ -12,13 +15,24 @@ const show = (s: SettingValue, value: unknown): string => {
   return `${String(value ?? "")}${s.unit && value !== "" ? ` ${s.unit}` : ""}`;
 };
 
+const TAB_KEY = "studio.settings.tab";
+const remembered = () => {
+  try {
+    return sessionStorage.getItem(TAB_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * Every setting that can be changed at one level. A value nobody set here is inherited and
- * says where from; changing it sets it at this level, and "Use inherited" takes that back.
+ * Every setting that can be changed at one level, a tab at a time. A value nobody set here
+ * is inherited and says where from; changing it sets it at this level only, and "Use
+ * global" takes that back. The tab stays the same from one settings page to the next.
  */
-export function SettingsForm({ level, id, open, onChanged }: { level: SettingsLevel; id?: string; open?: string[]; onChanged?: () => void }) {
+export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLevel; id?: string; tab?: string; onChanged?: () => void }) {
   const [view, setView] = useState<SettingsView>();
   const [failed, setFailed] = useState<string>();
+  const [chosen, setChosen] = useState<string | undefined>(() => tab ?? remembered());
   const [busy, act] = useAction();
   const toast = useToast();
   const load = useCallback(() => settingsApi.get(level, id).then(setView, (err) => setFailed(err instanceof Error ? err.message : String(err))), [level, id]);
@@ -28,38 +42,90 @@ export function SettingsForm({ level, id, open, onChanged }: { level: SettingsLe
     return listen((event) => event.kind === "settings.changed" && void load());
   }, [load]);
 
-  const change = (body: { set?: Record<string, unknown>; clear?: string[] }) =>
-    act(async () => {
-      const result = await settingsApi.change(level, id, body);
-      setView(result.view);
-      const notes = [
-        result.rebuild.length ? `${result.rebuild.length === 1 ? "1 3D scene has" : `${result.rebuild.length} 3D scenes have`} to be built again for the new engine` : "",
-        result.stale.length ? `${result.stale.length === 1 ? "1 scene is" : `${result.stale.length} scenes are`} now out of date` : "",
-      ].filter(Boolean);
-      toast(notes.length ? `Saved. ${notes.join(", and ")}. Bring them up to date on the video's Scenes tab.` : "Saved", "good");
-      onChanged?.();
-    });
+  const saved = (result: Awaited<ReturnType<typeof settingsApi.change>>, done = "Saved") => {
+    setView(result.view);
+    const notes = [
+      result.rebuild.length ? `${result.rebuild.length === 1 ? "1 3D scene has" : `${result.rebuild.length} 3D scenes have`} to be built again for the new engine` : "",
+      result.stale.length ? `${result.stale.length === 1 ? "1 scene is" : `${result.stale.length} scenes are`} now out of date` : "",
+    ].filter(Boolean);
+    toast(notes.length ? `${done}. ${notes.join(", and ")}. Bring them up to date on the video's Scenes tab.` : done, "good");
+    onChanged?.();
+  };
+  const change = (body: { set?: Record<string, unknown>; clear?: string[] }, done?: string) => act(async () => saved(await settingsApi.change(level, id, body), done));
 
   if (failed) return <p className="notice notice-bad">{failed}</p>;
   if (!view) return <p className="muted">Loading…</p>;
-  const sections = [...new Set(view.settings.map((s) => s.section))];
+  const current = view.tabs.find((t) => t.id === chosen) ?? view.tabs[0];
+  if (!current) return <p className="muted">Nothing can be set here.</p>;
+  const pick = (tabId: string) => {
+    setChosen(tabId);
+    try {
+      sessionStorage.setItem(TAB_KEY, tabId);
+    } catch {
+      // The tab is simply not remembered.
+    }
+  };
+  const inTab = (t: SettingsView["tabs"][number]) => view.settings.filter((s) => t.sections.includes(s.section));
+  const ownHere = inTab(current).filter((s) => s.own);
+  const count = ownHere.length === 1 ? "1 setting on this tab is" : `${ownHere.length} settings on this tab are`;
   const blenderChosen = String(view.settings.find((s) => s.key === "three.engine")?.value ?? "").startsWith("blender");
+  const fromProject = view.settings.some((s) => !s.own && s.origin === "project");
   return (
     <div className="settings">
       <p className="muted small settings-lead">
-        {level === "studio"
-          ? "These apply to every project and video unless one sets its own."
-          : `Anything not set here follows ${view.parents.map((p) => (p.level === "studio" ? "the studio" : `${p.level === "project" ? "the project" : "the video"} “${p.name}”`)).join(", then ")}.`}
+        {level === "studio" ? (
+          "Set these once. Every video in every project uses them, unless you change something in that video's own settings."
+        ) : level === "scene" ? (
+          "Anything not set here follows the video."
+        ) : (
+          <>
+            {level === "video" ? "This video uses the global settings. What you change here applies to this video only." : "Videos in this project use the global settings. Change something here only when every video of this project should differ from the rest."}
+            {fromProject && " Some values come from this video's project."} To change a setting for every video, open <Link to="/settings">Global settings</Link>.
+          </>
+        )}
       </p>
-      {sections.map((section) => {
-        const rows = view.settings.filter((s) => s.section === section);
-        const own = rows.filter((s) => s.own).length;
-        return (
-          <details key={section} className="card fold-card settings-section" open={open?.includes(section)}>
-            <summary>
-              <strong>{section}</strong>
-              {own > 0 && <Chip tone="busy">{own} set here</Chip>}
-            </summary>
+      <nav className="settings-tabs" role="tablist">
+        {view.tabs.map((t) => {
+          const own = inTab(t).filter((s) => s.own).length;
+          return (
+            <button key={t.id} role="tab" aria-selected={t.id === current.id} className={`settings-tab ${t.id === current.id ? "settings-tab-on" : ""}`} onClick={() => pick(t.id)} title={own ? `${own} set ${THIS[level]}` : undefined}>
+              {t.name}
+              {own > 0 && <span className="count">{own}</span>}
+            </button>
+          );
+        })}
+      </nav>
+      <div className="card settings-panel" role="tabpanel">
+        {ownHere.length > 0 && (
+          <div className="settings-own small">
+            <span className="grow">
+              {count} set {THIS[level]}.
+            </span>
+            <button
+              className="btn btn-small"
+              disabled={busy}
+              onClick={() => confirm(level === "studio" ? `Put ${ownHere.length === 1 ? "this setting" : `these ${ownHere.length} settings`} back to the defaults?` : `Stop setting ${ownHere.length === 1 ? "it" : `these ${ownHere.length}`} here and follow what is inherited?`) && change({ clear: ownHere.map((s) => s.key) }, level === "studio" ? "Reset" : "Now inherited")}
+            >
+              {level === "studio" ? "Reset this tab" : level === "scene" ? "Use the video's for these" : "Use global for these"}
+            </button>
+            {(level === "project" || level === "video") && (
+              <button
+                className="btn btn-small"
+                disabled={busy}
+                title="Set these values in the global settings, so every video in every project uses them"
+                onClick={() =>
+                  confirm(`Make ${ownHere.length === 1 ? "this value" : `these ${ownHere.length} values`} the global ${ownHere.length === 1 ? "setting" : "settings"}? Every video in every project then uses ${ownHere.length === 1 ? "it" : "them"}, except a video that has set its own.`) &&
+                  act(async () => saved(await settingsApi.promote(level, id, ownHere.map((s) => s.key)), "Now global"))
+                }
+              >
+                Make these global
+              </button>
+            )}
+          </div>
+        )}
+        {current.sections.map((section) => (
+          <section key={section} className="settings-section">
+            {(current.sections.length > 1 || section !== current.name) && <h3>{section}</h3>}
             {section === "Claude" && (
               <p className="notice small">
                 {view.modelOverride ? (
@@ -72,14 +138,16 @@ export function SettingsForm({ level, id, open, onChanged }: { level: SettingsLe
               </p>
             )}
             {section === "3D scenes" && <BlenderStatus view={view} chosen={blenderChosen} onChecked={load} />}
-            {rows.map((s) => {
-              // Blender's own settings only matter once Blender is the engine.
-              const idle = s.key.startsWith("three.blender.") && !blenderChosen;
-              return <Row key={s.key} s={s} level={level} busy={busy} idle={idle} onSet={(value) => change({ set: { [s.key]: value } })} onClear={() => change({ clear: [s.key] })} />;
-            })}
-          </details>
-        );
-      })}
+            {view.settings
+              .filter((s) => s.section === section)
+              .map((s) => {
+                // Blender's own settings only matter once Blender is the engine.
+                const idle = s.key.startsWith("three.blender.") && !blenderChosen;
+                return <Row key={s.key} s={s} level={level} busy={busy} idle={idle} onSet={(value) => change({ set: { [s.key]: value } })} onClear={() => change({ clear: [s.key] })} />;
+              })}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
@@ -119,7 +187,7 @@ function Row({ s, level, busy, idle, onSet, onClear }: { s: SettingValue; level:
               <Chip tone="busy">{HERE[level]}</Chip>
               {level !== "studio" || s.inheritedFrom !== "default" || JSON.stringify(s.inherited) !== JSON.stringify(s.value) ? (
                 <button className="btn btn-small btn-quiet" disabled={busy} onClick={onClear} title={`Go back to ${show(s, s.inherited)}, from ${LEVEL_NAME[s.inheritedFrom]}`}>
-                  {level === "studio" ? "Reset" : "Use inherited"} ({show(s, s.inherited)})
+                  {level === "studio" ? "Reset" : `Use ${backTo(s.inheritedFrom)}`} ({show(s, s.inherited)})
                 </button>
               ) : null}
             </>
