@@ -284,7 +284,7 @@ export const SHAPE: Record<string, string> = { "16:9": "Wide", "9:16": "Tall", "
 export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: ProjectSummary }) {
   const stage = video.stage === "done" ? "Finished" : !video.started ? "Not started" : (STAGES.find((s) => s.stage === video.stage)?.name ?? video.stage);
   return (
-    <Link to={`/p/${encodeURIComponent(video.slug)}`} className="card project-card">
+    <Link to={`/p/${encodeURIComponent(video.slug)}`} className={`card project-card ${parent ? "project-card-short" : ""}`}>
       <div className="row">
         <h3 className="grow">{video.title}</h3>
         {video.shortOf && <Chip tone="busy">Short</Chip>}
@@ -305,14 +305,14 @@ export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: P
   );
 }
 
-/** Videos as cards or as rows. A long video says how many Shorts live inside it; the Shorts themselves are listed on its Plan tab. `name` keeps the choice of view for this list. */
+/** Videos as cards or as rows. Each long video is followed by the Shorts that live inside it, so a Short is one click away from any list. `name` keeps the choice of view for this list. */
 export function VideoGrid({ videos, all, name = "videos", tools }: { videos: ProjectSummary[]; all?: ProjectSummary[]; name?: string; tools?: React.ReactNode }) {
   const [view, setView] = useView(name);
   const known = all ?? videos;
-  const shortsOf = (id: string) => videos.filter((v) => v.shortOf === id).reverse();
-  const tops = videos.filter((v) => !v.shortOf || !videos.some((p) => p.id === v.shortOf));
-  const ordered = tops.flatMap((v) => [v, ...shortsOf(v.id)]);
-  const parentOf = (v: ProjectSummary) => (v.shortOf ? known.find((p) => p.id === v.shortOf) : undefined);
+  // A list of Shorts alone, as on a video's Plan tab, has nothing nested in it.
+  const inside = (v: ProjectSummary) => (v.shortList ?? []).map((s) => ({ ...s, shortList: [] }) as ProjectSummary);
+  const ordered = videos.flatMap((v) => [v, ...inside(v)]);
+  const parentOf = (v: ProjectSummary) => (v.shortOf ? (videos.find((p) => p.id === v.shortOf) ?? known.find((p) => p.id === v.shortOf)) : undefined);
   const stage = (v: ProjectSummary) => (v.stage === "done" ? "Finished" : !v.started ? "Not started" : (STAGES.find((s) => s.stage === v.stage)?.name ?? v.stage));
   return (
     <>

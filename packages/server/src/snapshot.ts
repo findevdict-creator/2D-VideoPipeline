@@ -171,8 +171,12 @@ export function sceneComparison(studio: Studio, sceneId: string, a: number, b: n
   };
 }
 
-/** A video as a list shows it. */
+/** A video as a list shows it, with the Shorts that live inside it, so a list can show them beneath it. */
 function videoSummary(studio: Studio, p: Project) {
+  return { ...summaryOf(studio, p), shortList: p.shortOf ? [] : shortsOf(studio, p.id).map((s) => summaryOf(studio, s)) };
+}
+
+function summaryOf(studio: Studio, p: Project) {
   const scenes = listScenes(studio, p.id);
   return {
     id: p.id,
