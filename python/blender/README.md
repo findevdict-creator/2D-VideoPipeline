@@ -139,3 +139,10 @@ camera moves.
 
 Rendering is the slow part, most of all with Cycles. Keep a scene light: a handful of
 objects, simple materials, no particle systems or volumes unless the scene is about them.
+
+## Cartoon shots
+
+A story's shots are built on the same helper with a flat stage in place of the 3D one: the person's Grease Pencil
+drawings, a set, and a 2D camera. They are scenes of the type `cartoon`, and their guide is [CARTOON.md](CARTOON.md),
+with an example in [example_cartoon.py](example_cartoon.py). `make_sample_cast.py <folder>` draws two characters and a
+set to try them with.

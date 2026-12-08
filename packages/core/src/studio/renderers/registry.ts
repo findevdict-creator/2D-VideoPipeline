@@ -1,6 +1,7 @@
 import type { SceneType } from "../model/scene.js";
 import type { Studio } from "../studio.js";
 import { BlenderRenderer } from "./blender.js";
+import { CartoonRenderer } from "./cartoon.js";
 import { ManimRenderer } from "./manim.js";
 import { RemotionCodeRenderer, RemotionTemplateRenderer } from "./remotion.js";
 import type { Renderer } from "./types.js";
@@ -17,6 +18,7 @@ registerRenderer(new BlenderRenderer());
 registerRenderer(new RemotionTemplateRenderer("illustration"));
 registerRenderer(new RemotionTemplateRenderer("footage"));
 registerRenderer(new ManimRenderer());
+registerRenderer(new CartoonRenderer());
 
 /** Every scene type the studio has a renderer for. */
 export const knownSceneTypes = (): SceneType[] => [...renderers.keys()];

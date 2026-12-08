@@ -35,7 +35,7 @@ function due(date: string | null, plan: string): { text: string; late: boolean }
  * before any of it is written. `group` is the project the list belongs to; left out, it
  * lists the videos that are in no project.
  */
-export function Backlog({ videos, group, onChanged }: { videos: ProjectSummary[]; group?: string; onChanged: () => void }) {
+export function Backlog({ videos, group, mode, onChanged }: { videos: ProjectSummary[]; group?: string; mode?: "explainer" | "story"; onChanged: () => void }) {
   const { go } = useRoute();
   const [busy, act] = useAction();
   const [view, setView] = useView("backlog", "list");
@@ -99,7 +99,7 @@ export function Backlog({ videos, group, onChanged }: { videos: ProjectSummary[]
         Every video you mean to make, in the order you mean to make them. Note a video with a title and fill in the rest when you get to it. <strong>Set up</strong> opens its brief, settings, research and assets, and <strong>Start</strong> has
         Claude write its outline.
       </p>
-      <AddToBacklog group={group} onAdded={onChanged} />
+      <AddToBacklog group={group} mode={mode} onAdded={onChanged} />
       <div className="row wrap centred list-tools">
         <div className="subnav">
           {FILTERS.map((f) => (
@@ -235,7 +235,7 @@ function LengthAndShape({ length, aspect, shapeFixed, onChange }: { length: numb
 const lengthOk = (s: number) => Number.isInteger(s) && s >= 10 && s <= 3600;
 
 /** Note one video, or paste a list of titles and note them all. */
-function AddToBacklog({ group, onAdded }: { group?: string; onAdded: () => void }) {
+function AddToBacklog({ group, mode, onAdded }: { group?: string; mode?: "explainer" | "story"; onAdded: () => void }) {
   const [busy, act] = useAction();
   const [open, setOpen] = useState(false);
   const [many, setMany] = useState(false);
@@ -253,7 +253,7 @@ function AddToBacklog({ group, onAdded }: { group?: string; onAdded: () => void 
   const bad = parsed.findIndex((e) => e.title.length < 2 || e.title.length > 120);
   const add = (entries: BacklogEntry[]) =>
     act(async () => {
-      await api.addToBacklog(entries);
+      await api.addToBacklog(entries.map((e) => ({ ...e, mode })));
       setEntry(blank);
       setLines("");
       onAdded();
@@ -271,7 +271,7 @@ function AddToBacklog({ group, onAdded }: { group?: string; onAdded: () => void 
   return (
     <section className="card form backlog-add">
       <div className="row">
-        <h3 className="grow">{many ? "Add several videos" : "Add a video to the backlog"}</h3>
+        <h3 className="grow">{mode === "story" ? (many ? "Add several stories" : "Add a story to the backlog") : many ? "Add several videos" : "Add a video to the backlog"}</h3>
         <button className="link small" onClick={() => setMany(!many)}>
           {many ? "Add one, with its details" : "Paste a list of titles instead"}
         </button>

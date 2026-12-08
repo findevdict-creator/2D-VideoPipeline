@@ -512,3 +512,33 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .research-dismissed { margin-top: 12px; }
 .research-note p { margin: 4px 0; }
 .brief-head { margin-bottom: 12px; }
+
+/* ---------- Story mode ---------- */
+.mode-switch { display: inline-flex; gap: 2px; padding: 3px; margin-left: 18px; background: var(--panel-2); border-radius: 9px; }
+.mode-btn { font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.mode-btn:hover { color: var(--text); }
+.mode-on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.cast-list { display: grid; gap: 14px; }
+.cast-list > .card { margin: 0; }
+.cast-top { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.cast-picture { flex: 0 0 200px; }
+.cast-picture img, .cast-picture .thumb { width: 200px; height: 200px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.cast-facts { flex: 1 1 320px; display: grid; gap: 8px; min-width: 0; }
+.cast-facts h3 { margin: 0; }
+.cast-facts p { margin: 0; }
+.cast-can { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 14px; }
+.cast-can strong { display: inline-block; min-width: 92px; color: var(--muted); font-weight: 600; }
+.cast-sheet { display: grid; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cast-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.cast-tile { margin: 0; width: 104px; font-size: 12px; color: var(--muted); }
+.cast-tile img { width: 104px; height: 104px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; display: block; }
+.cast-tile figcaption { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-top: 3px; }
+.cast-editor { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.cast-editor fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 12px; display: grid; gap: 10px; min-width: 0; }
+.cast-editor legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
+.mouth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
+.frame-pick { display: inline-flex; align-items: center; gap: 6px; }
+.frame-pick img { width: 40px; height: 40px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 5px; }
+.lines { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.lines li { display: grid; gap: 1px; }
+.lines .narration { margin: 0; }

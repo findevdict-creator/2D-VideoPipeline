@@ -9,7 +9,8 @@ import type { Cue } from "./model/scene.js";
 import type { Studio } from "./studio.js";
 import { fromRow } from "./store/mapping.js";
 import { getProject, projectPaths, type Project } from "./store/projects.js";
-import { currentVersion, getScene, sceneNarration, updateVersion, type Scene } from "./store/scenes.js";
+import { currentVersion, getScene, sceneLines, sceneNarration, updateVersion, type Scene } from "./store/scenes.js";
+import { speakerVoice } from "./cartoon.js";
 import { sceneSettings } from "./store/settingsLayers.js";
 
 export interface VoiceTrack {
@@ -44,11 +45,12 @@ const sha = (value: unknown) => createHash("sha1").update(JSON.stringify(value))
  * is kept per set of these, so they say everything that changes how a line sounds. For a
  * cloned voice that includes the clip and the Kokoro voice it starts from.
  */
-export function voiceSettings(studio: Studio, project: Project, sceneId?: string) {
+export function voiceSettings(studio: Studio, project: Project, sceneId?: string, speakerVoice?: string) {
   const v = studio.config.voice;
   // A scene may set its own voice, pace and pauses; without any, it has its video's.
   const own = (sceneId ? sceneSettings(studio, sceneId) : project.settings).voice;
-  const narrator = resolveNarrator(studio, own.kokoroVoice || v.voice);
+  // A character of the cast speaks in its own voice, at the scene's pace.
+  const narrator = resolveNarrator(studio, speakerVoice || own.kokoroVoice || v.voice);
   return {
     engine: v.engine,
     voice: narrator.id,
@@ -81,7 +83,14 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
 
   type Settings = ReturnType<typeof voiceSettings>;
   const missing: { scene: Scene; spokenText: string; textHash: string; file: string; settings: Settings; settingsHash: string }[] = [];
+  const talking: Scene[] = [];
   for (const scene of scenes) {
+    // A scene with more than one line, or with a line said by a character who has a voice, is recorded line by line.
+    const lines = sceneLines(studio, scene);
+    if (lines.length > 1 || lines.some((l) => speakerVoice(studio, project.id, l.speaker))) {
+      talking.push(scene);
+      continue;
+    }
     const settings = voiceSettings(studio, project, scene.id);
     const settingsHash = sha(settings);
     const spokenText = applyPronunciations(sceneNarration(studio, scene), pronunciations);
@@ -143,6 +152,13 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
     }
   }
 
+  let recorded = missing.length;
+  for (const scene of talking) {
+    const made = await recordDialogue(studio, project, scene, pronunciations, log);
+    out.set(scene.id, made.track);
+    if (made.fresh) recorded++;
+  }
+
   for (const scene of scenes) {
     const track = out.get(scene.id)!;
     const version = currentVersion(studio, getScene(studio, scene.id));
@@ -151,9 +167,81 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
       updateVersion(studio, version.id, { voiceTrackId: track.id, durationFrames: frames });
     }
   }
-  if (missing.length) studio.emit("voice.changed", { projectId: project.id });
+  if (recorded) studio.emit("voice.changed", { projectId: project.id });
   return out;
 }
+
+/** The silence between two lines of a dialogue, in seconds: a breath, as between two people talking. */
+export const LINE_GAP_SEC = 0.28;
+
+/**
+ * Record a scene with dialogue: each line in its speaker's voice, joined into one clip.
+ * The track's words carry the number of the line they belong to, so a shot knows who is
+ * speaking when, and each character's mouth can follow its own words.
+ */
+async function recordDialogue(studio: Studio, project: Project, scene: Scene, pronunciations: Pronunciations, log: (m: string) => void): Promise<{ track: VoiceTrack; fresh: boolean }> {
+  const p = projectPaths(studio, project);
+  const lines = sceneLines(studio, scene);
+  const parts = lines.map((line, i) => {
+    const settings = voiceSettings(studio, project, scene.id, speakerVoice(studio, project.id, line.speaker));
+    return {
+      settings,
+      spoken: applyPronunciations(line.text, pronunciations),
+      padBeforeSec: i === 0 ? settings.padBeforeSec : LINE_GAP_SEC / 2,
+      padAfterSec: i === lines.length - 1 ? settings.padAfterSec : LINE_GAP_SEC / 2,
+    };
+  });
+  const spokenText = parts.map((part) => part.spoken).join(" ");
+  const textHash = sha(parts.map((part, i) => [lines[i]!.speaker.toLowerCase(), part.spoken]));
+  const settingsHash = sha({ lines: parts.map((part) => part.settings), gap: LINE_GAP_SEC });
+  const lookup = () => fromRow<VoiceTrack>(studio.db.get("SELECT * FROM voice_tracks WHERE scene_id = ? AND text_hash = ? AND settings_hash = ?", [scene.id, textHash, settingsHash]));
+  const found = lookup();
+  if (found && fs.existsSync(p.abs(found.audioPath))) return { track: found, fresh: false };
+
+  const file = path.join(p.voice(scene.id), `${textHash}-${settingsHash}.wav`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sampleRate = parts[0]!.settings.sampleRate;
+  const items: SpeechItem[] = parts.map((part, i) => {
+    const narrator = resolveNarrator(studio, part.settings.voice);
+    return {
+      id: `${scene.id}#${i}`,
+      text: part.spoken,
+      voice: narrator.kokoroVoice,
+      lang: part.settings.language,
+      speed: part.settings.speed,
+      padBeforeSec: part.padBeforeSec,
+      padAfterSec: part.padAfterSec,
+      outFile: file.replace(/\.wav$/, `.line${i}.wav`),
+      ...(narrator.clone ? { clone: { engine: narrator.clone.engine, referenceFile: narrator.clone.referenceFile } } : {}),
+    };
+  });
+  const speakers = [...new Set(lines.map((l) => l.speaker))];
+  log(`Recording ${lines.length} line(s) of "${scene.title}" for ${speakers.join(", ")}${parts[0]!.settings.engine === "mock" ? " (mock: silent)" : ""}...`);
+  const result = await createSpeechEngine(studio.config).speak({ sampleRate, items, concat: { files: items.map((i) => i.outFile), outFile: file } }, log);
+  const words: (TimedWord & { line: number })[] = [];
+  let offset = 0;
+  let speechStartSec = 0;
+  let speechEndSec = 0;
+  items.forEach((item, i) => {
+    const spoken = result.items.find((r) => r.id === item.id);
+    if (!spoken) throw new Error(`No audio came back for line ${i + 1} of scene ${scene.id}`);
+    for (const w of spoken.words) words.push({ text: w.text, startSec: round3(offset + w.startSec), endSec: round3(offset + w.endSec), line: i });
+    if (i === 0) speechStartSec = spoken.speechStartSec;
+    speechEndSec = offset + spoken.speechEndSec;
+    offset += spoken.durationSec;
+  });
+  for (const item of items) fs.rmSync(item.outFile, { force: true });
+  studio.db.run(
+    `INSERT INTO voice_tracks (id, scene_id, text_hash, settings_hash, spoken_text, audio_path, duration_sec, speech_start_sec, speech_end_sec, words_json, created_at)
+     VALUES (:id, :scene, :text, :settings, :spoken, :path, :dur, :start, :end, :words, :stamp)
+     ON CONFLICT (scene_id, text_hash, settings_hash) DO UPDATE SET audio_path = excluded.audio_path, duration_sec = excluded.duration_sec,
+       speech_start_sec = excluded.speech_start_sec, speech_end_sec = excluded.speech_end_sec, words_json = excluded.words_json`,
+    { id: newId("vt"), scene: scene.id, text: textHash, settings: settingsHash, spoken: spokenText, path: p.rel(file), dur: result.concat?.durationSec ?? round3(offset), start: speechStartSec, end: round3(speechEndSec), words: JSON.stringify(words), stamp: nowIso() },
+  );
+  return { track: lookup()!, fresh: true };
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export const framesOf = (seconds: number, fps: number) => Math.max(1, Math.round(seconds * fps));
 

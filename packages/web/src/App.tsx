@@ -5,7 +5,7 @@ import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
 import { SettingsForm } from "./Settings";
-import { ago, Link, Router, Toasts, useAction, useRoute } from "./ui";
+import { ago, Link, ModeSwitch, Router, Toasts, useAction, useMode, useRoute, type Mode } from "./ui";
 
 export function App() {
   return (
@@ -21,12 +21,20 @@ function Pages() {
   const { path } = useRoute();
   const video = /^\/p\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   const group = /^\/g\/([^/]+)(?:\/([a-z]+))?/.exec(path);
+  const { go } = useRoute();
+  const [mode, setMode] = useMode();
+  // Inside a video the switch leads back to the lists, which then show the other kind.
+  const choose = (next: Mode) => {
+    setMode(next);
+    if (video || path === "/settings") go("/");
+  };
   return (
     <>
       <header className="topbar">
         <Link to="/" className="brand">
           <span className="brand-mark">▶</span> Scene Studio
         </Link>
+        <ModeSwitch mode={mode} onChange={choose} />
         <span className="grow" />
         <Link to="/settings" className={`topbar-link ${path === "/settings" ? "topbar-on" : ""}`}>
           Global settings
@@ -93,11 +101,17 @@ function HomePage() {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
-  const loose = data?.projects.filter((p) => !p.groupId) ?? [];
+  const [mode] = useMode();
+  const story = mode === "story";
+  const loose = data?.projects.filter((p) => !p.groupId && p.mode === mode) ?? [];
   return (
     <main className="page">
-      <h1 className="page-title">Your projects</h1>
-      <p className="muted lead">A project holds the videos that belong together, such as a channel or a series, and the assets they share.</p>
+      <h1 className="page-title">{story ? "Your stories" : "Your projects"}</h1>
+      <p className="muted lead">
+        {story
+          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share."
+          : "A project holds the videos that belong together, such as a channel or a series, and the assets they share."}
+      </p>
       <div className="grid">
         {data?.groups.map((g) => (
           <GroupCard key={g.id} group={g} />
@@ -130,11 +144,11 @@ function HomePage() {
         )}
       </div>
 
-      {data && <NewVideoForm groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
+      {data && <NewVideoForm key={mode} mode={mode} groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
 
       {loose.some((v) => v.started) && (
         <>
-          <h2>Videos in no project</h2>
+          <h2>{story ? "Stories in no project" : "Videos in no project"}</h2>
           <p className="muted small">Open one and choose a project at the top of its page to move it there.</p>
           <VideoGrid videos={loose.filter((v) => v.started)} all={data?.projects} name="loose" />
         </>
@@ -142,13 +156,13 @@ function HomePage() {
       {data && (
         <details className="home-backlog" open={loose.some((v) => !v.started)}>
           <summary>
-            Backlog of videos in no project <span className="count count-quiet">{loose.filter((v) => !v.started).length}</span>
+            Backlog of {story ? "stories" : "videos"} in no project <span className="count count-quiet">{loose.filter((v) => !v.started).length}</span>
           </summary>
           <p className="muted small">Each project has a backlog of its own, on its Backlog tab. This one is for videos that belong to none.</p>
-          <Backlog videos={loose} onChanged={refresh} />
+          <Backlog videos={loose} mode={mode} onChanged={refresh} />
         </details>
       )}
-      {data && !data.projects.length && <p className="muted">No videos yet. They are kept in {data.workspace}.</p>}
+      {data && !data.projects.some((p) => p.mode === mode) && <p className="muted">{story ? "No stories yet" : "No videos yet"}. They are kept in {data.workspace}.</p>}
       {data && data.archived.length > 0 && <Archived videos={data.archived} onChanged={refresh} />}
     </main>
   );
@@ -218,6 +232,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [adding, setAdding] = useState(false);
+  const [mode] = useMode();
   if (missing) {
     return (
       <main className="page">
@@ -233,7 +248,10 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
       </main>
     );
   }
-  const { group, videos } = data;
+  const { group } = data;
+  // The lists show the kind of video the studio is switched to: explainers, or stories.
+  const videos = data.videos.filter((v) => v.mode === mode);
+  const story = mode === "story";
   // A project with nothing under way yet opens on what is planned for it.
   const inWork = videos.filter((v) => v.started);
   const waiting = videos.filter((v) => !v.started);
@@ -241,7 +259,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   const base = `/g/${encodeURIComponent(slug)}`;
   const asGroups = [{ ...group }];
   const remove = () => {
-    if (!confirm(`Remove the project “${group.name}”? Its ${videos.length === 1 ? "video is" : `${videos.length} videos are`} kept, in no project. Its shared assets are removed; copies already in videos stay.`)) return;
+    if (!confirm(`Remove the project “${group.name}”? Its ${data.videos.length === 1 ? "video is" : `${data.videos.length} videos are`} kept, in no project. Its shared assets are removed; copies already in videos stay.`)) return;
     void act(async () => (await api.deleteGroup(slug), go("/")));
   };
   return (
@@ -299,14 +317,14 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
       <nav className="tabs">
         {GROUP_TABS.map((t) => (
           <Link key={t.id} to={`${base}/${t.id}`} className={`tab ${t.id === current ? "tab-on" : ""}`}>
-            {t.name}
+            {story && t.id === "videos" ? "Stories" : story && t.id === "assets" ? "Shared cast and assets" : t.name}
             {t.id !== "settings" && <span className="count count-quiet">{t.id === "videos" ? inWork.length : t.id === "backlog" ? waiting.length : group.sharedAssets}</span>}
           </Link>
         ))}
       </nav>
       {current === "videos" && (
         <>
-          {(adding || !videos.length) && <NewVideoForm groups={asGroups} group={group.slug} runner={data.runner} />}
+          {(adding || !videos.length) && <NewVideoForm key={mode} mode={mode} groups={asGroups} group={group.slug} runner={data.runner} />}
           <VideoGrid
             videos={inWork as ProjectSummary[]}
             all={videos as ProjectSummary[]}
@@ -314,31 +332,31 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
               !adding && videos.length > 0 ? (
                 <>
                   <button className="btn btn-primary" onClick={() => setAdding(true)}>
-                    New video in this project
+                    {story ? "New story in this project" : "New video in this project"}
                   </button>
-                  <span className="muted small">A new video starts with the project's shared assets already in it.</span>
+                  <span className="muted small">{story ? "A new story starts with the project's shared cast already in it." : "A new video starts with the project's shared assets already in it."}</span>
                 </>
               ) : undefined
             }
           />
           {!inWork.length && waiting.length > 0 && (
             <p className="muted">
-              No video is under way yet. {waiting.length === 1 ? "One is" : `${waiting.length} are`} waiting in the <Link to={`${base}/backlog`}>Backlog</Link>.
+              {story ? "No story is under way yet." : "No video is under way yet."} {waiting.length === 1 ? "One is" : `${waiting.length} are`} waiting in the <Link to={`${base}/backlog`}>Backlog</Link>.
             </p>
           )}
         </>
       )}
-      {current === "backlog" && <Backlog videos={videos as ProjectSummary[]} group={group.slug} onChanged={refresh} />}
-      {current === "assets" && <SharedAssets slug={data.librarySlug} />}
+      {current === "backlog" && <Backlog videos={videos as ProjectSummary[]} group={group.slug} mode={mode} onChanged={refresh} />}
+      {current === "assets" && <SharedAssets slug={data.librarySlug} story={story} />}
       {current === "settings" && <SettingsForm level="project" id={group.id} />}
     </main>
   );
 }
 
 /** A project's shared assets, with everything a video's own Assets tab can do. */
-function SharedAssets({ slug }: { slug: string }) {
+function SharedAssets({ slug, story }: { slug: string; story?: boolean }) {
   const load = useCallback(() => api.project(slug), [slug]);
   const [snap] = useLive<Snapshot>(load);
   if (!snap) return <p className="muted">Loading…</p>;
-  return <AssetsTab snap={snap} slug={slug} shared />;
+  return <AssetsTab snap={snap} slug={slug} shared story={story} />;
 }

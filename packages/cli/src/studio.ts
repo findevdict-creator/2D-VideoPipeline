@@ -1,5 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
+import { BLENDER_DIR } from "@studio/core/paths";
+import { resolveBlenderPython } from "@studio/core/studio/renderers/blender";
 import { loadConfig, type RunnerKind } from "@studio/core/config";
 import { removeStrayBrowsers, sharedBrowser } from "@studio/core/render/browser";
 import { importProduction } from "@studio/core/studio/importProduction";
@@ -57,6 +61,8 @@ Usage:
   npm run studio -- move-scene <project> <scene> <earlier|later>   play a scene one place earlier or later; nothing is built again
   npm run studio -- delete-scene <project> <scene>   remove a scene and everything built for it (--yes to skip the question)
   npm run studio -- refresh <project>                render every out-of-date scene again, after a shared part changed
+  npm run studio -- new "<description>" --story      a story told with your Grease Pencil drawings, not an explainer
+  npm run studio -- sample-cast <folder>             draw two sample characters and a set as .blend files, to try story mode
   npm run studio -- projects                         list projects in the workspace
   npm run studio -- import <production-folder>       bring a pipeline production in as a project
   npm run studio -- scenes <project>                 list a project's scenes and their status
@@ -150,6 +156,7 @@ async function main() {
       subtitles: { type: "string" },
       page: { type: "string" },
       shape: { type: "string" },
+      story: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -172,7 +179,7 @@ async function run(
   studio: Studio,
   command: string,
   rest: string[],
-  flags: { final: boolean; yes?: boolean; "skip-research"?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string },
+  flags: { final: boolean; yes?: boolean; "skip-research"?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string; story?: boolean },
 ) {
   const log = (message: string) => console.log(message);
   const quality = flags.final ? "final" : "preview";
@@ -205,14 +212,27 @@ async function run(
     }
     return;
   }
+  if (command === "sample-cast") {
+    // Two characters and a set, drawn by Blender itself, to try story mode before your own drawings are ready.
+    const folder = path.resolve(required(rest[0], "folder"));
+    fs.mkdirSync(folder, { recursive: true });
+    const made = spawnSync(resolveBlenderPython(studio.config), [path.join(BLENDER_DIR, "make_sample_cast.py"), folder], { stdio: "inherit" });
+    if (made.status !== 0) throw new Error("Blender could not draw the sample cast. Run npm run setup:blender first.");
+    console.log(`The sample cast is in ${folder}: pip.blend, bo.blend and meadow.blend. Add them to a story under Cast.`);
+    return;
+  }
   if (command === "new") {
     // --minutes and --seconds add up, so 7 and a half minutes is "--minutes 7 --seconds 30" or "--minutes 7.5".
     const seconds = flags.seconds || flags.minutes ? Math.round(Number(flags.minutes ?? 0) * 60 + Number(flags.seconds ?? 0)) : undefined;
     if (seconds !== undefined && !(seconds >= MIN_DURATION_SEC && seconds <= MAX_DURATION_SEC)) {
       throw new Error(`A video is between ${MIN_DURATION_SEC} seconds and ${MAX_DURATION_SEC / 60} minutes long. Give --minutes, --seconds or both as numbers.`);
     }
-    const project = createProject(studio, { description: required(rest[0], "description"), title: flags.title, targetDurationSec: seconds });
-    console.log(`Created project ${project.slug} ("${project.title}", ${readable(project.targetDurationSec)}).\nNext: npm run studio -- start ${project.slug}`);
+    const project = createProject(studio, { description: required(rest[0], "description"), title: flags.title, targetDurationSec: seconds, mode: flags.story ? "story" : "explainer" });
+    console.log(
+      flags.story
+        ? `Created the story ${project.slug} ("${project.title}", ${readable(project.targetDurationSec)}).\nNext: add its cast with  npm run studio -- asset add ${project.slug} <file.blend>  for each Grease Pencil file, then  npm run studio -- start ${project.slug}`
+        : `Created project ${project.slug} ("${project.title}", ${readable(project.targetDurationSec)}).\nNext: npm run studio -- start ${project.slug}`,
+    );
     return;
   }
   if (command === "move-scene") {
