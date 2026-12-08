@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { newId, nowIso } from "../ids.js";
-import { CODE_SCENE_TYPES, parseSpec, ScenePlanSchema, type ScenePlan, type ScenePlanInput, type SceneSpec, type SceneStatus, type SceneType } from "../model/scene.js";
+import { CODE_SCENE_TYPES, NARRATOR, parseSpec, ScenePlanSchema, type Line, type ScenePlan, type ScenePlanInput, type SceneSpec, type SceneStatus, type SceneType } from "../model/scene.js";
 import type { Studio } from "../studio.js";
 import { getChapter, syncChapterStatus } from "./chapters.js";
 import { fromRow, fromRows } from "./mapping.js";
@@ -52,7 +52,7 @@ export interface SceneVersion {
 
 export const hashText = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 16);
 
-export const sourceFileName = (type: SceneType) => (type === "manim" || type === "blender" ? "scene.py" : CODE_SCENE_TYPES.includes(type) ? "scene.tsx" : null);
+export const sourceFileName = (type: SceneType) => (type === "manim" || type === "blender" || type === "cartoon" ? "scene.py" : CODE_SCENE_TYPES.includes(type) ? "scene.tsx" : null);
 
 // ---------- Scenes ----------
 
@@ -357,6 +357,16 @@ export function versionByNumber(studio: Studio, sceneId: string, version: number
 /** What the narrator says in this scene right now: the current spec's narration, or the plan's. */
 export function sceneNarration(studio: Studio, scene: Scene): string {
   return currentVersion(studio, scene)?.spec.narration ?? scene.plan.narration;
+}
+
+/**
+ * The scene's spoken lines right now, each with who says it. A scene without dialogue is
+ * one line, said by the narrator.
+ */
+export function sceneLines(studio: Studio, scene: Scene): Line[] {
+  const spec = currentVersion(studio, scene)?.spec;
+  const lines = spec ? spec.lines : scene.plan.lines;
+  return lines?.length ? lines : [{ speaker: NARRATOR, text: sceneNarration(studio, scene) }];
 }
 
 /** Full paths of a version's files. */

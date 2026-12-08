@@ -32,3 +32,8 @@ export const MANIM_EXAMPLE = path.join(MANIM_DIR, "example_scene.py");
 export const BLENDER_DIR = path.join(PYTHON_DIR, "blender");
 export const BLENDER_README = path.join(BLENDER_DIR, "README.md");
 export const BLENDER_EXAMPLE = path.join(BLENDER_DIR, "example_scene.py");
+/** What a cartoon shot builds on: the flat stage for Grease Pencil drawings. */
+export const CARTOON_README = path.join(BLENDER_DIR, "CARTOON.md");
+export const CARTOON_EXAMPLE = path.join(BLENDER_DIR, "example_cartoon.py");
+/** How the studio writes a story: a cartoon with a cast, a screenplay and shots. */
+export const STORY_GUIDE = path.join(LIB_DIR, "guides", "story.md");

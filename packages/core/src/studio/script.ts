@@ -18,8 +18,45 @@ const sameTitle = (a: string, b: string) => words(a).join(" ") === words(b).join
 
 /** Whether this video gets a script stage: it is switched on, and there is more than one chapter to hold together. */
 export function scriptFirst(studio: Studio, project: Project): boolean {
-  return project.settings.script.fullFirst && listChapters(studio, project.id).length > 1;
+  // A story's script is its screenplay, which the shots are cut from however short the story is.
+  return project.mode === "story" || (project.settings.script.fullFirst && listChapters(studio, project.id).length > 1);
 }
+
+/** One line of a screenplay: something said, or something that happens. */
+export interface ScreenplayLine {
+  kind: "line" | "action";
+  /** For a spoken line: who says it. */
+  speaker?: string;
+  text: string;
+}
+
+/**
+ * A screenplay section read line by line. A spoken line is "NAME: the words"; a line in
+ * parentheses is an action, which nobody says; any other line is the narrator's.
+ */
+export function screenplayLines(text: string, narrator = "Narrator"): ScreenplayLine[] {
+  const out: ScreenplayLine[] = [];
+  for (const raw of text.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim().replace(/^[-*]\s+/, "");
+    // A heading or a rule is the page's own, not part of what happens.
+    if (!line || /^#{1,6}\s/.test(line) || /^([-*_])\1{2,}$/.test(line)) continue;
+    if (/^[(\[].*[)\]]$/.test(line) || /^_.*_$/.test(line)) {
+      out.push({ kind: "action", text: line.replace(/^[(\[_]\s*|\s*[)\]_]$/g, "") });
+      continue;
+    }
+    const said = /^\**([A-Za-z][A-Za-z0-9 _-]{0,29}?)\**\s*(?:\(([^)]*)\))?\s*:\**\s*(.+)$/.exec(line);
+    if (said) out.push({ kind: "line", speaker: said[1]!.trim(), text: said[3]!.trim() });
+    else out.push({ kind: "line", speaker: narrator, text: line });
+  }
+  return out;
+}
+
+/** Only what is said in a screenplay section: the words, without who says them and without the actions. */
+export const screenplaySpoken = (text: string) =>
+  screenplayLines(text)
+    .filter((l) => l.kind === "line")
+    .map((l) => l.text)
+    .join(" ");
 
 /** The script cut at its chapter headings ("## Title"). Anything before the first heading, such as a title, is left out. */
 export function scriptSections(markdown: string): ScriptSection[] {

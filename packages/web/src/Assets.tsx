@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { CastSection } from "./Cast";
 import { api, type Asset, type AssetSource, type Photo, type Snapshot } from "./api";
 import { Chip, duration, useAction } from "./ui";
 
@@ -17,7 +18,7 @@ const ASSET_GROUPS: { name: string; kinds: string[] }[] = [
  * A video's files, or with `shared` the files of a whole project, which every video in it
  * is given a copy of. Both are added, described and marked as references the same way.
  */
-export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug: string; shared?: boolean }) {
+export function AssetsTab({ snap, slug, shared = false, story = snap.project.mode === "story" }: { snap: Snapshot; slug: string; shared?: boolean; story?: boolean }) {
   const [busy, act] = useAction();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -28,7 +29,12 @@ export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug
   const waiting = !shared && !snap.started;
   return (
     <>
-      {waiting && (
+      {waiting && story && (
+        <p className="notice">
+          Nothing has been written yet. Add your Grease Pencil files here first: the story is written for the characters, sets and props you have. Then press <strong>Start the outline</strong> above.
+        </p>
+      )}
+      {waiting && !story && (
         <p className="notice">
           Nothing has been written yet. Add the files and links the video should be built on, then press <strong>Start the outline</strong> above. Claude reads them before it plans. To have Claude look for sources and pictures on the
           web, use the Research tab.
@@ -51,7 +57,7 @@ export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug
         }}
       >
         <p>
-          <strong>Drop images, video clips, sounds, 3D models or documents here</strong>
+          <strong>{story ? "Drop your Grease Pencil files (.blend) here, and any images, sounds or documents the story needs" : "Drop images, video clips, sounds, 3D models or documents here"}</strong>
         </p>
         <p className="muted small">Your images and clips are shown as they are: Claude adds no credit or "AI-generated" tag to them.</p>
         <button className="btn" disabled={busy} onClick={() => input.current?.click()}>
@@ -66,6 +72,7 @@ export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug
           </p>
         </details>
       </div>
+      {story && <CastSection snap={snap} story />}
       <div className="fold-cards">
         <details className="card fold-card">
           <summary>Add a link</summary>
@@ -88,7 +95,8 @@ export function AssetsTab({ snap, slug, shared = false }: { snap: Snapshot; slug
           <CopyAssets slug={slug} />
         </details>
       </div>
-      {!snap.assets.length && <p className="muted">No files yet.</p>}
+      {!snap.assets.length && !story && <p className="muted">No files yet.</p>}
+      {!story && <CastSection snap={snap} story={false} />}
       {ASSET_GROUPS.map((group) => {
         const assets = snap.assets.filter((a) => group.kinds.includes(a.kind));
         if (!assets.length) return null;

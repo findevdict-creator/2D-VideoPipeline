@@ -53,7 +53,7 @@ export interface SettingDef {
 }
 
 const ENGINE_LABELS: Record<ThreeEngine, string> = { three: "three.js", "blender-eevee": "Blender Eevee", "blender-cycles": "Blender Cycles" };
-const TYPE_LABELS: Record<SceneType, string> = { "remotion-2d": "2D animation", r3f: "3D", blender: "3D", manim: "Maths (Manim)", illustration: "Images", footage: "Video clips" };
+const TYPE_LABELS: Record<SceneType, string> = { "remotion-2d": "2D animation", r3f: "3D", blender: "3D", manim: "Maths (Manim)", illustration: "Images", footage: "Video clips", cartoon: "Cartoon (Grease Pencil)" };
 
 const num = (key: string, section: string, label: string, help: string, lowest: Level, min: number, max: number, step = 1, unit?: string): SettingDef => ({ key, section, label, help, kind: "number", min, max, step, unit, lowest });
 const bool = (key: string, section: string, label: string, help: string, lowest: Level): SettingDef => ({ key, section, label, help, kind: "boolean", lowest });
@@ -293,6 +293,16 @@ export function allowedSceneTypes(studio: Studio, project: Pick<Project, "settin
   const wanted = project.settings.sceneTypes;
   const three = wanted.some(is3d) ? threeTypeFor(studio, project.settings.three.engine) : undefined;
   return available.filter((t) => (is3d(t) ? t === three : wanted.includes(t)));
+}
+
+/**
+ * The scene types of a video by its mode. A story is told in cartoon shots, with 2D
+ * animation for a title card or words on screen; an explainer has the types its settings
+ * allow, which may include cartoon shots for a host character.
+ */
+export function sceneTypesFor(studio: Studio, project: Pick<Project, "settings" | "mode">): SceneType[] {
+  if (project.mode !== "story") return allowedSceneTypes(studio, project);
+  return availableSceneTypes(studio).filter((t) => t === "cartoon" || t === "remotion-2d");
 }
 
 /** For a 3D scene written for the other family of engine than its settings now ask for: the type it should become. */

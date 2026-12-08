@@ -1,4 +1,4 @@
-export const ASSET_KINDS = ["image", "video", "audio_sfx", "audio_music", "model", "font", "document", "other"] as const;
+export const ASSET_KINDS = ["image", "video", "audio_sfx", "audio_music", "model", "drawing", "font", "document", "other"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 export const REFERENCE_ROLES = ["style", "layout", "motion"] as const;

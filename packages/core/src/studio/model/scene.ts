@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { SOUNDS } from "../sound/builtin.js";
 
-export const SCENE_TYPES = ["remotion-2d", "r3f", "blender", "manim", "illustration", "footage"] as const;
+export const SCENE_TYPES = ["remotion-2d", "r3f", "blender", "manim", "illustration", "footage", "cartoon"] as const;
 export type SceneType = (typeof SCENE_TYPES)[number];
 
 /** Types whose source is a code file the agent writes. The others are data only. */
-export const CODE_SCENE_TYPES: SceneType[] = ["remotion-2d", "r3f", "blender", "manim"];
+export const CODE_SCENE_TYPES: SceneType[] = ["remotion-2d", "r3f", "blender", "manim", "cartoon"];
 
 /** The two ways a 3D scene is written: for three.js, or for Blender. Which one a scene uses follows the 3D engine setting. */
 export const THREE_SCENE_TYPES: SceneType[] = ["r3f", "blender"];
@@ -60,6 +60,25 @@ export const OverlaySchema = z.discriminatedUnion("kind", [
 ]);
 export type Overlay = z.infer<typeof OverlaySchema>;
 
+/** Who says a line when nobody in the cast does. */
+export const NARRATOR = "Narrator";
+export const isNarrator = (speaker: string) => speaker.trim().toLowerCase() === NARRATOR.toLowerCase();
+
+/**
+ * One spoken line of a scene with dialogue: who says it, and the words. The scene's
+ * narration is its lines one after another, so everything timed to the narration (cues,
+ * captions, the scene's length) works the same with one voice or several.
+ */
+export const LineSchema = z.object({
+  speaker: z.string().trim().min(1).max(40).describe('A character of the cast by name, or "Narrator"'),
+  text: z.string().trim().min(1).describe("Exactly what is said"),
+  mood: z.string().max(60).optional().describe("How it is said, in a word or two, for whoever stages the shot: worried, laughing, whispering"),
+});
+export type Line = z.infer<typeof LineSchema>;
+
+/** The narration a list of lines amounts to. */
+export const linesText = (lines: Pick<Line, "text">[]) => lines.map((l) => l.text.trim()).join(" ");
+
 const VisualSchema = z.object({
   description: z.string().min(5).describe("What the viewer sees, in plain words"),
   layout: z.string().default("").describe("Where things sit on screen"),
@@ -76,6 +95,7 @@ const base = {
   title: z.string().min(1).max(120),
   purpose: z.string().default("").describe("What this scene does for the viewer"),
   narration: z.string().min(3).describe("Exactly what the narrator says. Its recording sets the scene's length"),
+  lines: z.array(LineSchema).max(40).optional().describe("For a scene with dialogue: each spoken line with who says it, in order. Together they are the narration, word for word"),
   visual: VisualSchema,
   cues: z.array(CueSchema).default([]),
   sfx: z
@@ -142,6 +162,11 @@ export const SceneSpecSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("manim"), ...base }),
   z.object({ type: z.literal("illustration"), ...base, illustration: IllustrationSchema }),
   z.object({ type: z.literal("footage"), ...base, footage: FootageSchema }),
+  z.object({
+    type: z.literal("cartoon"),
+    ...base,
+    cast: z.array(z.string().min(1)).min(1).max(12).describe("Everyone and everything from the cast this shot puts on the stage, by name: the set, the characters, the props"),
+  }),
 ]);
 export type SceneSpec = z.infer<typeof SceneSpecSchema>;
 export type SceneSpecInput = z.input<typeof SceneSpecSchema>;
@@ -152,6 +177,7 @@ export const ScenePlanSchema = z.object({
   type: z.enum(SCENE_TYPES),
   purpose: z.string().default(""),
   narration: z.string().min(3),
+  lines: z.array(LineSchema).max(40).optional().describe("For a scene with dialogue: each spoken line with who says it. Together they are the narration, word for word"),
   visualIdea: z.string().default("").describe("One or two sentences on what the viewer sees"),
   /** The pages of the project's documents this scene's facts come from, when it has any. */
   sources: z
@@ -184,6 +210,9 @@ export function checkSpec(spec: SceneSpec): string[] {
   ];
   for (const w of whens) {
     if (w.at?.cue && !seen.has(w.at.cue)) problems.push(`${w.where}: there is no cue with the id "${w.at.cue}"`);
+  }
+  if (spec.lines?.length && normalise(linesText(spec.lines)) !== narration) {
+    problems.push("lines: the lines, one after another, must be the narration word for word. Change both together.");
   }
   if (spec.type === "footage" && spec.footage.outSec !== undefined && spec.footage.outSec <= spec.footage.inSec) {
     problems.push("footage: outSec must be after inSec");
