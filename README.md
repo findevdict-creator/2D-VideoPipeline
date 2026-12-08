@@ -115,6 +115,16 @@ At the top of a video's page, **Archive** puts the video away: it is kept whole 
 
 A video can be any length from 10 seconds to an hour. When you start one, pick a length from the list, or choose "Another length…" and type the minutes and seconds, for example 7 minutes. If you are not sure, press **Let Claude recommend a length**: Claude reads your description, fills in a length and says why in a sentence or two. It only fills the field. You can change it before you press "Start with the outline", and nothing is created until you do.
 
+### Bringing your own script
+
+If the script already exists, written by you or by ChatGPT, tick **I already have the script** on the new-video form and paste it. From the command line that is `npm run studio -- new --script my-script.txt`. A video that is not started yet can be given one on its **Brief** tab.
+
+The video is then built backwards from your words. Claude reads the script, writes the outline that describes it and says at which paragraph each chapter begins; the studio cuts your own text there, so nothing is retyped. The bible and the shared parts come from what the script and its visual notes keep coming back to. There is no script stage, and each scene list is its chapter's paragraphs cut into scenes: a list that changes a word of them is refused. The video is as long as the script.
+
+The format is plain text: paragraphs of narration with an empty line between them, an optional line `[Visual: …]` under a paragraph for what is on screen while it is said, and an optional `## ` heading where a chapter begins. [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md) describes it, with the request to paste into ChatGPT so the script arrives in this form; the form shows the same text with a **Copy the request** button.
+
+What the checks find is advice and holds nothing back. Under **Plan → Outline** and **Plan → Script**, "Your own script" lists it: the length against one you asked for, an opening that greets before it promises, filler, an ending that recaps, long stretches with nothing new, and visual notes that are hard to build, such as filmed footage. Change the script and paste it again while the outline is not approved, after which the outline is written again from it, or press **Keep as written**. Where a visual note cannot be built, the scene's plan starts "Instead of the note:" and says why. After the outline is approved, "Ask for changes to the script" still works as for any script, and has Claude rewrite what you ask.
+
 ### The script comes first
 
 Scene lists are written one chapter at a time, and a video written that way reads as a row of chapters: each one opens as if the video were starting again, nothing is set up early for later, and a term gets explained twice. So the narration is written first, whole. One run writes every chapter's words in a single document, keeps to the running example the outline names under **Thread**, ends each chapter on the question the next one picks up, and explains each term once. You read it on **Plan → Script** and approve it or ask for changes, as with the outline.

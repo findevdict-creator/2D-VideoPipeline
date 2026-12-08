@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api, settingsApi, type GroupSummary, type ProjectSummary } from "./api";
+import { ScriptBox, ScriptFormat, scriptEstimate } from "./OwnScript";
 import { ago, Chip, duration, Link, stagesOf, useAction, useRoute, useToast, useView, ViewToggle } from "./ui";
 
 /** Lengths offered by name. Any other length, from 10 seconds to 60 minutes, is typed in. */
@@ -81,6 +82,14 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   const shortFirst = shortsPlan === "first" && aspect !== "9:16";
   const [shorts, setShorts] = useState({ count: 3, lengthSec: 45 });
   const [working, setWorking] = useState<string>();
+  /** The person brings the script: Claude plans and builds around it. */
+  const [ownScriptOn, setOwnScript] = useState(false);
+  // A story is written in the studio from its cast, so only an explainer takes a script.
+  const ownScript = ownScriptOn && !story;
+  const [script, setScript] = useState("");
+  /** With a script, the video is as long as the script unless the person picks a length to compare it with. */
+  const [scriptLength, setScriptLength] = useState(true);
+  const scripted = ownScript && script.trim().length > 0;
   // The Shorts fields start from the settings of the project the video goes into, or the studio's.
   const [shortsTouched, setShortsTouched] = useState(false);
   const intoGroup = groups.find((g) => g.slug === into)?.id;
@@ -101,7 +110,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
 
   const lengthOk = Number.isInteger(length) && length >= MIN_LENGTH && length <= MAX_LENGTH;
   const typed = (minutes: number, seconds: number) => setLength(Math.max(0, Math.round(minutes || 0)) * 60 + Math.max(0, Math.round(seconds || 0)));
-  const ready = description.trim().length >= 10 && lengthOk && (!withShorts || shortsOk(shorts, SHORT_LIMITS)) && (into !== "+" || newGroup.trim().length >= 2);
+  const ready = (ownScript ? scriptEstimate(script).words >= 20 : description.trim().length >= 10) && (lengthOk || (ownScript && scriptLength)) && (!withShorts || shortsOk(shorts, SHORT_LIMITS)) && (into !== "+" || newGroup.trim().length >= 2);
 
   /** Claude suggests a length for what is described so far. It only fills the field: you can still change it. */
   const recommend = async () => {
@@ -125,7 +134,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           groupId = (await api.createGroup({ name: newGroup.trim() })).slug;
           onGroupsChanged?.();
         }
-        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined });
+        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
         if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again on the video's Plan tab.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Plan → Shorts.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
@@ -154,12 +163,25 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
         }
         onChange={(e) => setDescription(e.target.value)}
       />
+      {!story && (
+        <label className="check">
+          <input type="checkbox" checked={ownScript} onChange={(e) => setOwnScript(e.target.checked)} />
+          <span>I already have the script</span>
+        </label>
+      )}
+      {ownScript && (
+        <div className="own-script">
+          <p className="muted small">Paste the whole script, from ChatGPT or your own hand. Your narration is kept word for word. Claude cuts it into chapters and scenes, and draws the shared parts and every scene from it. The description above is then optional.</p>
+          <ScriptBox value={script} onChange={setScript} />
+          <ScriptFormat />
+        </div>
+      )}
       <div className="row wrap">
         <label>
           <span>
             Title <span className="muted">(optional)</span>
           </span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Taken from the description" />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ownScript ? "Taken from the script" : "Taken from the description"} />
         </label>
         {!group && (
           <label>
@@ -186,12 +208,15 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
         <label>
           Length
           <select
-            value={custom ? "custom" : length}
+            value={ownScript && scriptLength ? "script" : custom ? "custom" : length}
             onChange={(e) => {
+              setScriptLength(e.target.value === "script");
+              if (e.target.value === "script") return;
               setCustom(e.target.value === "custom");
               if (e.target.value !== "custom") setLength(Number(e.target.value));
             }}
           >
+            {ownScript && <option value="script">As long as the script{scripted ? ` (about ${duration(scriptEstimate(script).seconds)})` : ""}</option>}
             {LENGTHS.map((s) => (
               <option key={s} value={s}>
                 {duration(s)}
@@ -200,7 +225,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             <option value="custom">Another length…</option>
           </select>
         </label>
-        {custom && (
+        {custom && !(ownScript && scriptLength) && (
           <div className="length-typed">
             <label>
               Minutes
@@ -220,11 +245,14 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             <option value="1:1">Square (1:1)</option>
           </select>
         </label>
-        <button className="btn" disabled={busy || description.trim().length < 10} onClick={recommend} title="Claude reads your description and suggests a length. You can change it before you start.">
-          {asking ? "Asking Claude…" : "Let Claude recommend a length"}
-        </button>
+        {!ownScript && (
+          <button className="btn" disabled={busy || description.trim().length < 10} onClick={recommend} title="Claude reads your description and suggests a length. You can change it before you start.">
+            {asking ? "Asking Claude…" : "Let Claude recommend a length"}
+          </button>
+        )}
       </div>
-      {(!lengthOk || advice) && (
+      {ownScript && !scriptLength && <p className="muted small">The video still runs as long as your script, because the narration is kept. Picking a length here only has the studio tell you how far the script is from it.</p>}
+      {(!lengthOk || advice) && !(ownScript && scriptLength) && (
         <div className="length-advice">
           {!lengthOk && <span className="warn small">A {story ? "story" : "video"} is between 10 seconds and 60 minutes long.</span>}
           {advice && lengthOk && (

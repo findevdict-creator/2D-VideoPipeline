@@ -14,6 +14,7 @@ import { answerGate } from "./answer.js";
 import { approveCard, cardProblems, listCast } from "./cartoon.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
+import { hasOwnScript, ownScriptCut } from "./ownScript.js";
 import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
@@ -260,9 +261,11 @@ export class Orchestrator {
 
     // The outline is told what there is to plan around. With no documents and no files it is told nothing, and plans from the description.
     const material = run.targetKind === "outline" ? describeMaterial(videoMaterial(studio, project.id)) : "";
+    // A video built from the person's own script: the runs that plan are told so, and keep its words.
+    const own = hasOwnScript(studio, project.id);
     const look = project.sharesLook && holdsLook(studio, project.id) ? longVideoOf(studio, project)?.title : undefined;
     const part = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId)?.name : undefined;
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}) });
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
@@ -270,7 +273,7 @@ export class Orchestrator {
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf) }),
+      systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story" }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task + briefing,
       cwd,
@@ -432,6 +435,7 @@ export class Orchestrator {
       case "outline":
         if (!latestDocument(studio, projectId, "outline")) waitingOn.push("The outline has not been written yet.");
         if (!listChapters(studio, projectId).length) waitingOn.push("There are no chapters yet.");
+        else if (hasOwnScript(studio, projectId) && !ownScriptCut(studio, projectId)) waitingOn.push("Your script has not been cut into chapters as it stands now. Start the outline again.");
         break;
       case "bible":
         if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The bible has not been written yet.");
@@ -768,12 +772,15 @@ export class Orchestrator {
     if (status.waitingOn.length) throw new Error(`This stage is not ready to approve:\n  - ${status.waitingOn.join("\n  - ")}`);
     const next = (stage: Project["stage"]) => updateProject(studio, projectId, { stage });
     // The whole narration is written and approved first, unless the video skips that or has only one chapter to hold together.
-    const writing = (): Project["stage"] => (scriptFirst(studio, getProject(studio, projectId)) ? "script" : "chapters");
+    // A video built from the person's own script has its script already: there is nothing to write.
+    const writing = (): Project["stage"] => (!hasOwnScript(studio, projectId) && scriptFirst(studio, getProject(studio, projectId)) ? "script" : "chapters");
     switch (status.stage) {
       case "outline":
         approveDocument(studio, latestDocument(studio, projectId, "outline")!.id, notes);
         // A reopened outline: what was written after the old one is written again from this one, stage by stage.
         redoAfterOutline(studio, projectId);
+        // The person's own script, cut into the chapters of this outline, is approved with it: the words are theirs.
+        if (hasOwnScript(studio, projectId)) approveDocument(studio, latestDocument(studio, projectId, "script")!.id, "The person's own script.");
         next("bible");
         // A Short that uses its long video's look has that video's bible and shared components, so it goes straight on to its words.
         if (getProject(studio, projectId).sharesLook) {

@@ -25,6 +25,10 @@ export interface NewVideo {
   shorts?: { count: number; lengthSec: number };
   /** Hold the long video once its outline is approved, and make only the Shorts until asked for the full video. */
   shortFirst?: boolean;
+  /** A script the person wrote themselves. The video is built from it, word for word, and its length follows it. */
+  ownScript?: string;
+  /** With a script: the length the person asked for, when they chose one. It is only compared with the script's. */
+  wantedSec?: number;
 }
 /** A video noted in the backlog: a title is enough. */
 export interface BacklogEntry {
@@ -112,6 +116,11 @@ export const api = {
   designThumbnail: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/thumbnail`, { notes }),
   writeYouTube: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/youtube`, { notes }),
   checkRetention: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/retention`, { notes }),
+  /** Give a video the person's own script, or replace it, before its outline is approved. */
+  setOwnScript: (slug: string, script: string) => request<{ targetDurationSec: number }>("PUT", `/api/projects/${encodeURIComponent(slug)}/own-script`, { script }),
+  removeOwnScript: (slug: string) => request("DELETE", `/api/projects/${encodeURIComponent(slug)}/own-script`),
+  /** Keep the script as written where a flag points, or show the flag as open again. */
+  acceptScriptFlag: (slug: string, flag: string, accepted: boolean) => request("POST", `/api/projects/${encodeURIComponent(slug)}/own-script/flags/${encodeURIComponent(flag)}`, { accepted }),
   reviseScript: (slug: string, notes: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/script/revise`, { notes }),
   approveScript: (slug: string) => request<{ version: number; recut: number[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/script/approve`, {}),
   /** Send a video whose scenes are not built yet back to its outline. Nothing is removed until a new outline is approved. */
