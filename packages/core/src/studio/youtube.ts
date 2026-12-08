@@ -43,9 +43,42 @@ export function checkTitles(details: Pick<YouTubeDetails, "title" | "alternative
     if (t.length >= TITLE_SHOWN) problems.push(`"${t}" has ${t.length} characters. Every title stays under ${TITLE_SHOWN}; say it shorter instead of cutting it off.`);
     const first = (t.toLowerCase().match(/[\p{L}\p{N}]+/u) ?? [""])[0]!;
     if (WEAK_OPENERS.has(first)) problems.push(`"${t}" opens on "${first}". Put the hook word first: the question word, the number, the surprising thing or the name the viewer would search for.`);
+    // YouTube's own advice is to limit capitals and emoji. One shouted word is emphasis; more is noise. A short one by itself is taken for a name such as GPS or NASA.
+    const capitals = (min: number) => (t.match(/\p{L}[\p{L}\p{N}'’-]*/gu) ?? []).filter((w) => w.length >= min && w === w.toUpperCase() && w !== w.toLowerCase());
+    const shouted = capitals(5).length > 1 || /(?<![\p{L}\p{N}])\p{Lu}{2,}\s+\p{Lu}{2,}(?![\p{L}\p{N}])/u.test(t) ? capitals(4) : [];
+    if (shouted.length > 1) problems.push(`"${t}" has ${shouted.length} words in capitals ("${shouted.join('", "')}"). At most one word of a title is in capitals, and only to stress it.`);
+    const emoji = t.match(/\p{Extended_Pictographic}/gu) ?? [];
+    if (emoji.length > 1) problems.push(`"${t}" has ${emoji.length} emoji. At most one, and only where it adds a feeling the words do not.`);
   }
   return problems;
 }
+
+/** How much of a description is shown before "Show more", in characters. */
+export const DESCRIPTION_SHOWN = 150;
+/** Openings that spend the lines everyone sees on nothing. */
+const STALL_OPENINGS = /^(in this (video|short|episode)|this (video|short|episode)|welcome|hi\b|hello|hey\b|today (we|i)|thanks for watching)/i;
+
+/**
+ * What keeps a description from YouTube's advice: its first lines, which are all that is
+ * shown before "Show more", must carry the hook and a main word of the title, since a
+ * keyword in both the title and the description is how search matches them. Empty when it
+ * is fine.
+ */
+export function checkDescription(details: Pick<YouTubeDetails, "title" | "description">): string[] {
+  const problems: string[] = [];
+  const opening = details.description.trim().slice(0, DESCRIPTION_SHOWN);
+  const stall = STALL_OPENINGS.exec(opening);
+  if (stall) problems.push(`The description opens on "${stall[0]}". Its first two lines are all most people see: open on the hook, what the video explains and why it matters.`);
+  const words = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2 && !TITLE_SMALL_WORDS.has(w));
+  const inTitle = [...new Set(words(details.title))];
+  const shown = new Set(words(opening));
+  // A word and its plural are the same keyword.
+  const same = (a: string, b: string) => a === b || a === `${b}s` || b === `${a}s`;
+  if (inTitle.length && !inTitle.some((w) => [...shown].some((d) => same(w, d)))) problems.push(`The first ${DESCRIPTION_SHOWN} characters of the description share no main word with the title "${details.title}". Name the subject there in the title's own words ("${inTitle.slice(0, 3).join('", "')}"), so that search reads the same keyword in both.`);
+  return problems;
+}
+/** Words too common to be a title's keyword. */
+const TITLE_SMALL_WORDS = new Set(["the", "and", "for", "why", "how", "what", "with", "from", "that", "this", "your", "you", "are", "was", "not", "can", "did", "does", "has", "have", "its", "into", "than", "then", "who", "when", "one", "just", "needs", "need", "more", "most", "ever", "really", "works", "work"]);
 export const DESCRIPTION_MAX = 5000;
 /** YouTube counts the tags' characters together, with a comma between each. */
 export const TAGS_MAX = 500;
@@ -115,13 +148,13 @@ Title
 - Write it from the viewer's search or curiosity, not as a summary of the video: what they would type, or what they would wonder seeing it beside nine other videos. Still name the subject in the words people use for it, so that search finds it.
 - When the material gives the outline's "Promise" section, the title makes that promise. When it gives the thumbnail's words and idea, the title and the thumbnail are a pair: the title never repeats a word that is on the thumbnail, and the two together say more than either alone.
 - Make them curious without lying: the video fully delivers what the title promises, and starts delivering in its first thirty seconds. Check each title against the narration below, and drop any word of hype the narration cannot back up: when the video's honest answer is "no" or "not yet", the title may ask the question and may not claim the yes. A title the video does not pay off loses the viewer and the recommendation.
-- No capitals for whole words, no "!!!", no emoji, no "you won't believe", no channel name.
-- Give five titles in all: the one you would choose as "title", and four alternatives. All five follow every rule above and differ in kind, so they are worth testing against each other with YouTube's "Test & compare", which keeps the one that earns the most watch time: a question, a number or surprising fact, a wrong belief, a what-if, and a plain "how X works" or "why X".
+- No capitals for whole words, except at most one word that carries the feeling. No "!!!", no emoji, no "you won't believe", no channel name. A part or episode number, if the video has one, goes at the end, never at the start.
+- Give five titles in all: the one you would choose as "title", and four alternatives. All five follow every rule above and differ in kind, so they are worth testing against each other with YouTube's "Test & compare", which keeps the one that earns the most watch time: a question, a number or surprising fact, a wrong belief, a what-if, and a plain "how X works" or "why X". That plain one is the search title: it is the exact phrase someone would type to find this subject, for a viewer who is looking for it. The other four are for the viewer who was not looking and is shown the video on the home page or beside another one.
 
 Description
-- The first two lines, about 150 characters, are all most people see before "Show more", and they are what search reads first. They make the same promise as the title in other words: what the video explains and why it matters, and contain the main search phrase in natural words.
+- The first two lines, about 150 characters, are all most people see before "Show more", and they are what search reads first. They make the same promise as the title in other words: what the video explains and why it matters, and contain the main search phrase in natural words: the same main word or phrase that is in the title, so that search reads it in both. Never open on "In this video", a greeting or the channel.
 - Then a short paragraph or a few lines on what the video covers, in the order it covers it. Then, if it helps, one line on who it is for.
-- Plain sentences. No list of keywords, no hashtags, no chapter times and no links: chapter times and hashtags are added afterwards. Do not invent facts, names, sources or a call to subscribe to a channel you do not know.
+- Plain sentences. No list of keywords, no hashtags, no chapter times and no links: chapter times, the channel's own closing lines with its playlists, and hashtags are added afterwards. Do not invent facts, names, sources or a call to subscribe to a channel you do not know.
 - 80 to 200 words.
 
 Tags
@@ -196,10 +229,11 @@ export async function writeYouTubeDetails(studio: Studio, projectId: string, opt
   else {
     details = await ask();
     // The titles are held to the studio's rules. One more try when they break them; the person can still edit what comes back.
-    const problems = checkTitles(details);
+    const check = (d: YouTubeDetails) => [...checkTitles(d), ...checkDescription(d)];
+    const problems = check(details);
     if (problems.length) {
       const second = await ask(`\nYour last answer was not accepted, for these reasons:\n${problems.map((p) => `- ${p}`).join("\n")}\nAnswer again with all of it fixed.\n`).catch(() => undefined);
-      if (second && checkTitles(second).length < problems.length) details = second;
+      if (second && check(second).length < problems.length) details = second;
     }
   }
   fs.writeFileSync(file(studio, project), JSON.stringify(details, null, 2) + "\n");
@@ -220,20 +254,51 @@ export function saveYouTubeDetails(studio: Studio, projectId: string, edits: Par
 /** The tags as YouTube's tag box takes them: separated by commas. */
 export const tagLine = (tags: string[]) => tags.join(", ");
 
-/** The description as it is pasted into YouTube: the text, the chapter times, a line of thanks for photos, the hashtags. */
-export function fullDescription(details: YouTubeDetails, chapters: { title: string; time: string }[], credits = ""): string {
+/** YouTube makes chapters from a description only with this many times or more, and none shorter than CHAPTER_MIN_SEC. */
+export const CHAPTERS_MIN = 3;
+export const CHAPTER_MIN_SEC = 10;
+
+const seconds = (time: string) => time.split(":").reduce((sum, part) => sum * 60 + (Number(part) || 0), 0);
+
+/**
+ * The chapter times as YouTube reads them from a description: the first one at 0:00, in
+ * rising order, and none less than ten seconds after the one before, since YouTube then
+ * drops the whole list. A chapter that starts too soon is left out and its time belongs to
+ * the chapter before it. Empty when one chapter or none is left.
+ */
+export function chapterTimes<T extends { title: string; time: string }>(chapters: T[]): T[] {
+  const kept: T[] = [];
+  for (const chapter of chapters) {
+    if (!kept.length) kept.push({ ...chapter, time: "0:00" });
+    else if (seconds(chapter.time) - seconds(kept[kept.length - 1]!.time) >= CHAPTER_MIN_SEC) kept.push(chapter);
+  }
+  return kept.length > 1 ? kept : [];
+}
+
+/** Why YouTube will not make chapters from these times, in a sentence for the person. Undefined when it will, or when there are none. */
+export function chapterNote(chapters: { title: string; time: string }[]): string | undefined {
+  if (chapters.length < 2) return undefined;
+  const kept = chapterTimes(chapters);
+  const left = chapters.length - kept.length;
+  if (kept.length >= CHAPTERS_MIN) return left ? `${left} chapter${left === 1 ? " starts" : "s start"} less than ${CHAPTER_MIN_SEC} seconds after the one before, which YouTube does not accept, so the description lists ${kept.length} chapters.` : undefined;
+  return `YouTube makes chapters from ${CHAPTERS_MIN} or more times that are each at least ${CHAPTER_MIN_SEC} seconds apart. This video has ${kept.length || 1}, so ${kept.length ? "the times in the description are links without chapter marks" : "the description has no chapter times"}.`;
+}
+
+/** The description as it is pasted into YouTube: the text, the chapter times, a line of thanks for photos, the channel's own closing lines, the hashtags. */
+export function fullDescription(details: YouTubeDetails, chapters: { title: string; time: string }[], credits = "", footer = ""): string {
   const parts = [details.description];
-  // YouTube turns a list of times into chapters when it starts at 0:00 and has at least three entries.
-  if (chapters.length > 1) parts.push(["Chapters", ...chapters.map((c) => `${c.time} ${c.title}`)].join("\n"));
+  const times = chapterTimes(chapters);
+  if (times.length) parts.push(["Chapters", ...times.map((c) => `${c.time} ${c.title}`)].join("\n"));
   if (credits) parts.push(credits);
+  if (footer.trim()) parts.push(footer.trim());
   if (details.hashtags.length) parts.push(details.hashtags.map((h) => `#${h}`).join(" "));
   return parts.join("\n\n").slice(0, DESCRIPTION_MAX);
 }
 
 /** Everything for the upload form in one text file, each part under its own heading, ready to copy. */
-export function uploadSheet(details: YouTubeDetails, chapters: { title: string; time: string }[], credits = ""): string {
+export function uploadSheet(details: YouTubeDetails, chapters: { title: string; time: string }[], credits = "", footer = ""): string {
   const lines = ["TITLE", details.title];
   if (details.alternativeTitles.length) lines.push("", "OTHER TITLES TO CONSIDER", ...details.alternativeTitles.map((t) => `- ${t}`));
-  lines.push("", "DESCRIPTION", fullDescription(details, chapters, credits), "", "TAGS (paste into the Tags box)", tagLine(details.tags));
+  lines.push("", "DESCRIPTION", fullDescription(details, chapters, credits, footer), "", "TAGS (paste into the Tags box)", tagLine(details.tags));
   return lines.join("\n") + "\n";
 }

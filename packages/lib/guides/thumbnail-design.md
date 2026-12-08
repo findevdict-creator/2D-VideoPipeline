@@ -105,8 +105,23 @@ Do not answer the question in the thumbnail.
 
 ## Composition
 
-- The frame is 1280 by 720. Compose on thirds: the subject's centre on one vertical third
-  line, the text block on the other.
+- The frame you draw in is 1280 by 720. The studio exports the drawing at 3840 by 2160,
+  the size YouTube recommends, so lay it out on the 1280 grid and keep every shape a
+  vector: SVG, text and plain elements stay sharp, a small bitmap does not.
+- Compose on the rule of thirds, which is YouTube's own advice for thumbnails [9]. Cut the
+  frame into a three-by-three grid with two vertical and two horizontal lines:
+  `useTheme().thirds` gives them in pixels. The subject's centre sits on the right
+  vertical line, never in the dead centre, and the part the eye should land on, the eyes,
+  the point of contact, the spot the arrow points at, sits where that line crosses the
+  upper horizontal line. The words fill the open left two thirds, starting top-left.
+- The subject is on the right and the words on the left because words are fixated first
+  and most in the top-left [5], and because the subject then looks or points into the
+  open side. Mirror it only when the subject itself faces right, and then keep the words
+  clear of the bottom-right corner.
+- Whatever looks, points or moves, does so into the open two thirds, towards the words,
+  not out of the frame.
+- A Short's cover is upright, so its thirds are stacked: the words on the upper horizontal
+  line, the subject's point of interest on the lower one, both centred left to right.
 - Make a clear reading order: the eye lands on the subject, moves to the text, and ends on
   the emphasis device, or text first and then the subject. Lines, arrows and a character's
   gaze should lead along that path, not out of the frame.
@@ -203,10 +218,21 @@ defaults, not laws. The video's own test on YouTube has the last word.
   sinks retention [3][8]. Its own advice is that title and thumbnail accurately represent
   the video [9]. So: the prompt shows something that is in the video's first ten seconds.
   Where the video's answer is "no" or "not yet", the picture asks; it does not claim.
-- **At least 1280 by 720, and different when tested.** YouTube downscales a test whose
-  thumbnails are under 720p, and tests between near-identical pictures rarely find a
-  winner [8]. So: ask for 16:9 at 2K, and when the person wants a second one to test,
-  change the idea, not the shade.
+- **As large as YouTube takes, and different when tested.** YouTube recommends 3840 by
+  2160 pixels for a video's thumbnail and 2160 by 3840 for a Short's, at least 640 pixels
+  wide, as JPG or PNG under 50 megabytes [12]. It downscales a test whose thumbnails are
+  under 720p, and tests between near-identical pictures rarely find a winner [8]. So: ask
+  for 16:9 at 4K, or 9:16 at 4K for a Short, or the largest the model makes, and when the
+  person wants a second one to test, change the idea, not the shade.
+- **On the thirds.** YouTube's tips for thumbnails say to use the rule of thirds and an
+  easy-to-read font, and to make the image as large as possible [9]. So: the subject on
+  the right third line with its point of interest on the upper crossing, the words in the
+  open left two thirds, and nothing important in the dead centre. A cover for a Short
+  stacks the same way: words on the upper third line, the subject's point of interest on
+  the lower.
+- **Within YouTube's thumbnail policy.** A thumbnail that misleads viewers about what the
+  video holds can be removed and can earn the channel a strike [9][12]. This is the same
+  rule as honesty, with a penalty: show only what the video shows.
 
 ### What a YouTube packaging expert adds
 
@@ -280,7 +306,8 @@ wide decide: a thumbnail that only works larger does not work.
 4. Does the subject separate from the background?
 5. Is anything in it that you would not miss if it were gone?
 6. Does it avoid repeating the title?
-7. Is the bottom-right corner free of anything important?
+7. Is the bottom-right corner free of anything important, and is the subject on a third
+   line with the words in the open side, not in the dead centre?
 8. Would it stand out in a row of other thumbnails on the same topic, which are probably
    dark blue with white text?
 9. At 160 by 90, can you still say what it is about in one second?
@@ -325,3 +352,4 @@ makers; they describe what thumbnails that did well have in common and do not sh
 9. YouTube Help, "Thumbnail & title tips". https://support.google.com/youtube/answer/12340300?hl=en
 10. Google Cloud, "The ultimate prompting guide for Nano Banana". https://cloud.google.com/blog/products/ai-machine-learning/ultimate-prompting-guide-for-nano-banana
 11. Google, "7 tips to get the most out of Nano Banana Pro". https://blog.google/products/gemini/prompting-tips-nano-banana-pro/
+12. YouTube Help, "Add video thumbnails on YouTube". https://support.google.com/youtube/answer/72431?hl=en

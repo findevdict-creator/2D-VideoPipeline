@@ -38,7 +38,18 @@ export function useTheme() {
     top: Math.round(height * 0.06),
     bottom: Math.round(height * (1 - Math.max(0.06, captionSafeArea))),
   };
-  return { ...style, fontFamily, color, width, height, safe };
+  /**
+   * The rule-of-thirds lines, in pixels: two vertical lines at `x` and two horizontal lines at `y`.
+   * A focal point belongs on a line or where two cross, not in the dead centre. In an upright
+   * frame the horizontal lines are those of the middle window that a phone's buttons and labels
+   * leave free, so both stay clear of them.
+   */
+  const upright = height > width;
+  const thirds = {
+    x: [Math.round(width / 3), Math.round((width * 2) / 3)] as [number, number],
+    y: (upright ? [Math.round(height * 0.4), Math.round(height * 0.6)] : [Math.round(height / 3), Math.round((height * 2) / 3)]) as [number, number],
+  };
+  return { ...style, fontFamily, color, width, height, safe, thirds };
 }
 
 /** Every cue for an element in this scene, in order. */

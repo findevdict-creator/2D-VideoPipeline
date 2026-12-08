@@ -270,13 +270,20 @@ export const ProjectSettingsSchema = z.object({
       format: z.enum(["m4a", "mp3", "wav"]).default("m4a"),
     })
     .prefault({}),
-  /** What a new set of Shorts starts from. */
   thumbnail: z
     .object({
       /** Also draw the thumbnail in code, as a picture. Off, the video gets its image prompt only. */
       draw: z.boolean().default(false),
     })
     .prefault({}),
+  /** What goes into every upload, whatever the video. */
+  upload: z
+    .object({
+      /** The channel's own closing lines for every description: what the channel is and links to its playlists. Empty adds nothing. */
+      descriptionFooter: z.string().max(1000).default(""),
+    })
+    .prefault({}),
+  /** What a new set of Shorts starts from. */
   shorts: z.object({ count: z.number().int().min(1).max(10).default(3), lengthSec: z.number().int().min(15).max(180).default(45) }).prefault({}),
   /** How the narration is written. */
   script: z

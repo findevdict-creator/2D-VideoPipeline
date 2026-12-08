@@ -79,9 +79,18 @@ Any Blender property can be keyed the usual way: `obj.keyframe_insert("location"
 | `s.shot(at, position, look_at=, lens=)` | Where the camera is and what it looks at, at one moment. Two shots at different moments make it travel. |
 | `s.orbit(angle, distance=9, height=4, around=(0, 0, 1))` | A position on a circle around a point: 0 degrees is straight in front. |
 
-Give at least one shot. Keep what matters in the middle of the frame and above the
-caption strip: `s.caption_strip` is the share of the frame's height, at the bottom, that
-captions cover.
+Give at least one shot. Keep what matters well inside the frame and above the caption
+strip: `s.caption_strip` is the share of the frame's height, at the bottom, that captions
+cover.
+
+Frame on the rule of thirds, as the design guide's "Rule of thirds" says. A camera that
+looks straight at the subject puts it in the dead centre. When the scene has a label, an
+overlay or a second thing to show, aim `look_at` at a point beside the subject, so that
+the subject sits on one vertical third line and the open side is free for the label. A
+thing that moves or faces one way gets the open side in front of it. Put the horizon or
+the floor's far edge on the lower or the upper third line, not through the middle. One
+object shown alone, turning, stays in the centre. Check the stills: the subject is on a
+third or in the centre, never a little off it.
 
 ## Colour, light and the set
 

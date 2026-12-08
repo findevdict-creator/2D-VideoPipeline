@@ -22,7 +22,7 @@ import { fromRow, fromRows } from "./store/mapping.js";
 import { getProject, projectPaths, type Project } from "./store/projects.js";
 import { getScene, type Scene } from "./store/scenes.js";
 import { copyThumbnail, writeImagePrompt } from "./thumbnail.js";
-import { fullDescription, getYouTubeDetails, uploadSheet } from "./youtube.js";
+import { chapterNote, chapterTimes, fullDescription, getYouTubeDetails, uploadSheet } from "./youtube.js";
 import { photoCredits } from "./photos.js";
 
 /** The shapes a video can be exported in. Each is made from the same approved scenes. */
@@ -405,14 +405,21 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   const description = path.join(folder, "description.txt");
   const credits = photoCredits(studio, project.id);
   const about = [opts.chapterId ? `${project.title}: ${getChapter(studio, opts.chapterId).title}` : project.title, "", project.description];
-  if (chapters.length > 1) about.push("", "Chapters", ...chapters.map((c) => `${timestamp(c.startSec)} ${c.title}`));
   // With upload details written for the video, the description is the one to paste, and a sheet holds the title and tags too.
   const details = opts.chapterId ? undefined : getYouTubeDetails(studio, project.id);
   const times = chapters.map((c) => ({ title: c.title, time: timestamp(c.startSec) }));
+  const listed = chapterTimes(times);
+  if (listed.length) about.push("", "Chapters", ...listed.map((c) => `${c.time} ${c.title}`));
+  // A Short has no chapter marks, so only an ordinary video is told why YouTube will not make them.
+  const note = project.aspect === "9:16" ? undefined : chapterNote(times);
+  if (note) notes.push(note);
   if (credits) about.push("", credits);
-  fs.writeFileSync(description, details ? fullDescription(details, times, credits) + "\n" : about.join("\n") + "\n");
+  // The channel's own closing lines, such as its playlists, end every description.
+  const footer = project.settings.upload.descriptionFooter.trim();
+  if (footer) about.push("", footer);
+  fs.writeFileSync(description, details ? fullDescription(details, times, credits, footer) + "\n" : about.join("\n") + "\n");
   const sheet = path.join(folder, "youtube.txt");
-  if (details) fs.writeFileSync(sheet, uploadSheet(details, times, credits));
+  if (details) fs.writeFileSync(sheet, uploadSheet(details, times, credits, footer));
 
   if (format === "shorts" && durationSec > SHORTS_MAX_SEC) {
     notes.push(`This video is ${timestamp(durationSec)} long. YouTube takes Shorts of up to ${SHORTS_MAX_SEC / 60} minutes, so a longer one is treated as an ordinary video. One chapter can be exported by itself.`);

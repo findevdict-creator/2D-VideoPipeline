@@ -33,6 +33,7 @@ A complete example: [`packages/lib/examples/ExampleScene.tsx`](examples/ExampleS
 - No `Math.random()`: use `random("seed")` from `remotion` so every render is identical.
 - Time each animation to its cue with `useCueFrame(elementId)` or `useCueAppear(elementId)`. The element ids are the cue ids in the scene's spec (in the original pipeline, the storyboard's element ids).
 - Stay inside `useTheme().safe` (5% margins, and the bottom strip is kept clear for captions).
+- Place the focal point on the rule of thirds: `useTheme().thirds.x` are the two vertical third lines and `thirds.y` the two horizontal ones, in pixels. `{ left: t.thirds.x[1], top: t.thirds.y[0] }` is the upper right crossing. The design guide says when to use a third and when the centre.
 - Text at least 36 px tall, and short: a few words, not narration sentences.
 - Scenes are type-checked with TypeScript `strict` and `noUncheckedIndexedAccess`: indexing an array (`items[i]`, `scene.cues[0]`) gives a value that may be `undefined`, so handle that (`?.`, `??`, or a guard).
 - Use colours from the style guide: `"primary"`, `"secondary"`, `"accent"`, `"text"`, `"surface"`, `"background"` work anywhere a colour is accepted.
@@ -41,7 +42,7 @@ A complete example: [`packages/lib/examples/ExampleScene.tsx`](examples/ExampleS
 
 | API | Returns |
 |---|---|
-| `useTheme()` | `palette`, `fontFamily`, `width`, `height`, `safe` `{left, right, top, bottom}`, `color(key or css)`, `visualStyle`, `iconStyle` |
+| `useTheme()` | `palette`, `fontFamily`, `width`, `height`, `safe` `{left, right, top, bottom}`, `thirds` `{x: [left line, right line], y: [upper line, lower line]}`, `color(key or css)`, `visualStyle`, `iconStyle` |
 | `useScene()` | This scene: `id`, `narration`, `visualDescription`, `layout`, `elements`, `onScreenText`, `cues`, `words`, `durationInFrames`, `speechStartFrame`, `speechEndFrame` |
 | `useCueFrame(elementId, which = 0)` | Frame where the cue phrase for that element starts. Throws if the element has no cue |
 | `useCues(elementId)` | All cues for an element: `startFrame`, `endFrame`, `cue`, `action` |

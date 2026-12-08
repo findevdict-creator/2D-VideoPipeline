@@ -9,14 +9,24 @@ import { browser, bundleOnce, libHash, SCENE_IMPORTS, sharedHash, standaloneData
 import type { Studio } from "./studio.js";
 import { getProject, projectPaths, type Project } from "./store/projects.js";
 
-/** The size video sites ask for, and the size it is mostly seen at. */
+/** The frame a thumbnail is designed in. Its code is laid out on this grid, and it is judged far smaller. */
 export const THUMBNAIL_SIZE = { width: 1280, height: 720 } as const;
 /** A Short's cover is vertical, like the Short. */
 export const SHORT_COVER_SIZE = { width: 1080, height: 1920 } as const;
+/** The size YouTube recommends uploading at: "3840 x 2160 pixels for videos and 2160 x 3840 for Shorts", as JPG or PNG. */
+export const THUMBNAIL_UPLOAD_SIZE = { width: 3840, height: 2160 } as const;
+export const SHORT_COVER_UPLOAD_SIZE = { width: 2160, height: 3840 } as const;
+/** YouTube refuses a thumbnail file larger than this. */
+export const THUMBNAIL_MAX_BYTES = 50 * 1024 * 1024;
 
 /** The size a video's thumbnail is drawn at: the shape of the video it is for. */
 export function thumbnailSize(project: Pick<Project, "aspect">): { width: number; height: number } {
   return project.aspect === "9:16" ? SHORT_COVER_SIZE : project.aspect === "1:1" ? { width: 1080, height: 1080 } : THUMBNAIL_SIZE;
+}
+
+/** The size a video's thumbnail is uploaded at: the design's shape, at the resolution YouTube recommends. */
+export function thumbnailUploadSize(project: Pick<Project, "aspect">): { width: number; height: number } {
+  return project.aspect === "9:16" ? SHORT_COVER_UPLOAD_SIZE : project.aspect === "1:1" ? { width: 2160, height: 2160 } : THUMBNAIL_UPLOAD_SIZE;
 }
 
 /** What the image model is told about the picture's shape, and which rules it gets. */
@@ -51,6 +61,8 @@ export interface Thumbnail {
   /** Relative to the project folder. Missing when it has not been drawn (no browser). */
   image: string | null;
   small: string | null;
+  /** The drawn picture at the size YouTube recommends uploading, for the export package. Missing on a design drawn before the studio made one. */
+  upload?: string | null;
   /** The code it is drawn from. Null when the video has an image prompt only. */
   source: string | null;
   updatedAt: string;
@@ -72,7 +84,7 @@ export function getThumbnail(studio: Studio, projectId: string): Thumbnail | und
     const there = (rel: string | null) => (rel && fs.existsSync(p.abs(rel)) ? rel : null);
     // The prompt is put together now, so it carries the upload title as it stands today. A design from before briefs keeps the prompt it was saved with.
     const imagePrompt = meta.imageBrief ? composeImagePrompt(meta.imageBrief, uploadTitle(studio, project), imagePromptFormat(project)) : meta.imagePrompt;
-    return { ...meta, image: there(meta.image), small: there(meta.small), imagePrompt };
+    return { ...meta, image: there(meta.image), small: there(meta.small), upload: there(meta.upload ?? null), imagePrompt };
   } catch {
     return undefined;
   }
@@ -98,7 +110,7 @@ export async function checkThumbnail(studio: Studio, project: Project, code: str
 }
 
 /** Draw a thumbnail's code at full size and at the size it is seen at in a list. */
-export async function renderThumbnail(studio: Studio, project: Project, sourceFile: string, image: string, small: string, phone?: string): Promise<void> {
+export async function renderThumbnail(studio: Studio, project: Project, sourceFile: string, image: string, small: string, phone?: string, upload?: string): Promise<void> {
   const p = projectPaths(studio, project);
   const t = thumbnailPaths(studio, project);
   const code = fs.readFileSync(sourceFile, "utf8");
@@ -121,6 +133,8 @@ registerRoot(makeSceneRoot(Thumbnail));
   await renderStill({ composition, serveUrl, inputProps, frame: 0, output: image, scale: 1, browserExecutable, logLevel: "error" });
   await renderStill({ composition, serveUrl, inputProps, frame: 0, output: small, scale: THUMBNAIL_SMALL.width / THUMBNAIL_SIZE.width, browserExecutable, logLevel: "error" });
   if (phone) await renderStill({ composition, serveUrl, inputProps, frame: 0, output: phone, scale: THUMBNAIL_PHONE.width / THUMBNAIL_SIZE.width, browserExecutable, logLevel: "error" });
+  // The file that is uploaded is drawn again, larger, from the same code, so it is sharp and not a blown-up copy.
+  if (upload) await renderStill({ composition, serveUrl, inputProps, frame: 0, output: upload, scale: thumbnailUploadSize(project).width / thumbnailSize(project).width, browserExecutable, logLevel: "error" });
 }
 
 export interface SavedThumbnail {
@@ -152,12 +166,13 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
   const image = path.join(t.dir, `thumbnail-v${version}.png`);
   const small = path.join(t.dir, `thumbnail-v${version}-small.png`);
   const phone = path.join(t.dir, `thumbnail-v${version}-phone.png`);
+  const upload = path.join(t.dir, `thumbnail-v${version}-upload.png`);
   let drawProblem: string | undefined;
   // The stand-in runner is for trying the flow without a browser, so it goes without pictures unless one is set.
   const draws = Boolean(code) && !(studio.config.runner === "mock" && !studio.config.render.browserExecutable);
   if (draws) {
     try {
-      await renderThumbnail(studio, project, t.source, image, small, phone);
+      await renderThumbnail(studio, project, t.source, image, small, phone, upload);
     } catch (err) {
       drawProblem = (err as Error).message.split("\n")[0];
     }
@@ -173,23 +188,35 @@ export async function saveThumbnail(studio: Studio, projectId: string, input: { 
     others: (input.others ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 3),
     image: drawn ? p.rel(image) : null,
     small: drawn ? p.rel(small) : null,
+    upload: drawn ? p.rel(upload) : null,
     source: code ? p.rel(t.source) : null,
     updatedAt: nowIso(),
   };
   fs.writeFileSync(t.meta, JSON.stringify(thumbnail, null, 2) + "\n");
   if (drawn || !code) {
-    for (const name of fs.readdirSync(t.dir)) if (/^thumbnail-v\d+(-small|-phone)?\.png$/.test(name) && !name.startsWith(`thumbnail-v${version}`)) fs.rmSync(path.join(t.dir, name), { force: true });
+    for (const name of fs.readdirSync(t.dir)) if (/^thumbnail-v\d+(-small|-phone|-upload)?\.png$/.test(name) && !name.startsWith(`thumbnail-v${version}`)) fs.rmSync(path.join(t.dir, name), { force: true });
   }
   studio.emit("project.updated", { projectId });
   return { thumbnail, ...(drawn ? { image, small, phone } : {}), ...(drawProblem ? { drawProblem } : {}) };
 }
 
-/** The designed thumbnail as a JPEG at `output`, for an export package. False when there is none to copy. */
+/**
+ * The designed thumbnail as a JPEG at `output`, for an export package, at the size YouTube
+ * recommends (3840 by 2160, or 2160 by 3840 for a Short) and under its 50 MB limit. False
+ * when there is none to copy.
+ */
 export async function copyThumbnail(studio: Studio, projectId: string, output: string): Promise<boolean> {
   const thumbnail = getThumbnail(studio, projectId);
   if (!thumbnail?.image) return false;
-  const p = projectPaths(studio, getProject(studio, projectId));
-  await ffmpeg(["-i", p.abs(thumbnail.image), "-frames:v", "1", "-q:v", "2", output]);
+  const project = getProject(studio, projectId);
+  const p = projectPaths(studio, project);
+  const size = thumbnailUploadSize(project);
+  // A design drawn before the studio made an upload picture is enlarged, which is softer but the size YouTube asks for.
+  const from = p.abs(thumbnail.upload ?? thumbnail.image);
+  for (const quality of ["2", "5", "10"]) {
+    await ffmpeg(["-y", "-i", from, "-vf", `scale=${size.width}:${size.height}:flags=lanczos`, "-frames:v", "1", "-q:v", quality, output]);
+    if (fs.statSync(output).size <= THUMBNAIL_MAX_BYTES) break;
+  }
   return true;
 }
 
@@ -222,8 +249,9 @@ export function checkThumbnailText(text: string, title: string | null, rules: { 
  */
 export const IMAGE_PROMPT_RULES = [
   "One idea only, understood in under two seconds, and still clear when the image is shown 160 pixels wide on a phone.",
+  "Compose on the rule of thirds. Picture the frame cut into a three-by-three grid by two vertical and two horizontal lines. The subject sits on the right vertical line, never in the dead centre, and the part of it the eye should land on sits where that line crosses the upper horizontal line. The left two thirds stay open for the words, or for empty background when there are none. Anything that looks or points, looks or points into that open side.",
   "One subject, large, filling about half the frame, caught in the middle of an action so the still picture feels as if it is moving. Never a group. A face only if the video is about a person, and then with a real, readable emotion, not an exaggerated shocked face.",
-  "Words: none, or at most three. If you use words, they add intrigue or stakes and do not give the answer away. Set them huge, in heavy bold sans-serif capitals with a thick dark outline, in the top-left or on the left, spelled correctly. No other text anywhere in the image.",
+  "Words: none, or at most three. If you use words, they add intrigue or stakes and do not give the answer away. Set them huge, in heavy bold sans-serif capitals with a thick dark outline, in the open left side of the frame opposite the subject, starting top-left and never across the subject, spelled correctly. No other text anywhere in the image.",
   "Background: dark, or one solid colour. Plain and empty, with no scene, texture or pattern.",
   "At most three colours, far apart, with hard contrast. One striking accent colour, such as red, used once, on the thing the eye should land on.",
   "If one detail matters most, one thick arrow in the accent colour points exactly at it.",
@@ -241,7 +269,8 @@ export const IMAGE_PROMPT_RULES = [
  */
 export const IMAGE_PROMPT_RULES_SHORT = [
   "One idea only, understood in under two seconds, and still clear when the image is shown small in a grid of other vertical covers on a phone.",
-  "One subject, large, in the middle of the frame, caught in the middle of an action so the still picture feels as if it is moving. Never a group. A face only if the video is about a person, and then with a real, readable emotion, not an exaggerated shocked face.",
+  "Compose on the rule of thirds, upright. Picture the frame cut into a three-by-three grid by two vertical and two horizontal lines. The words sit on the upper horizontal line and the part of the subject the eye should land on sits on the lower horizontal line, so that nothing important is in the dead centre and the two do not touch.",
+  "One subject, large, centred between the left and right edges, caught in the middle of an action so the still picture feels as if it is moving. Never a group. A face only if the video is about a person, and then with a real, readable emotion, not an exaggerated shocked face.",
   "Words: none, or at most three. If you use words, they add intrigue or stakes and do not give the answer away. Set them huge, in heavy bold sans-serif capitals with a thick dark outline, centred above the subject in the upper middle of the frame, on one or two lines, spelled correctly. No other text anywhere in the image.",
   "Keep everything that matters, the subject, the words and any arrow, inside the middle of the frame: leave the top fifth, the bottom fifth and a strip down the right edge as plain background, because the app puts its buttons and labels there and a grid may crop them.",
   "Background: dark, or one solid colour. Plain and empty, with no scene, texture or pattern.",
@@ -269,12 +298,15 @@ function uploadTitle(studio: Studio, project: Pick<Project, "slug">): string | n
  * empty chat with nothing added.
  */
 export function composeImagePrompt(brief: string, title: string | null, format: ImagePromptFormat = { aspect: "16:9", short: false }): string {
+  // YouTube recommends 3840 by 2160 for a video and 2160 by 3840 for a Short, and takes JPG or PNG up to 50 MB.
+  const LARGEST = "or the largest size you can make in that shape";
+  const LARGE = `4K (2160 by 2160 pixels), ${LARGEST}`;
   const canvas =
     format.aspect === "9:16"
-      ? `Create a ${format.short ? "cover image for a YouTube Short" : "vertical video thumbnail image"}, 9:16 vertical (portrait, taller than wide), 2K.`
+      ? `Create a ${format.short ? "cover image for a YouTube Short" : "vertical video thumbnail image"}, 9:16 vertical (portrait, taller than wide), 4K (2160 by 3840 pixels), ${LARGEST}.`
       : format.aspect === "1:1"
-        ? "Create a video thumbnail image, 1:1 square, 2K."
-        : "Create a YouTube thumbnail image, 16:9 widescreen, 2K.";
+        ? `Create a video thumbnail image, 1:1 square, ${LARGE}.`
+        : `Create a YouTube thumbnail image, 16:9 widescreen, 4K (3840 by 2160 pixels), ${LARGEST}.`;
   const lines = [canvas, "", "THE VIDEO", brief.trim()];
   if (title) lines.push(format.short ? `The Short's title is "${title}". YouTube shows it with the cover, so do not repeat any of its words in the image.` : `The video's title is "${title}". YouTube prints it right under the thumbnail, so do not repeat any of its words in the image.`);
   const vertical = format.aspect === "9:16";

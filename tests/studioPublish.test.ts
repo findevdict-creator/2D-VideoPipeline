@@ -8,11 +8,11 @@ import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
-import { checkImageBrief, composeImagePrompt, IMAGE_PROMPT_RULES, IMAGE_PROMPT_RULES_SHORT, saveThumbnail, thumbnailSize, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
+import { checkImageBrief, composeImagePrompt, IMAGE_PROMPT_RULES, IMAGE_PROMPT_RULES_SHORT, saveThumbnail, thumbnailSize, thumbnailUploadSize, checkThumbnail, checkThumbnailText, getThumbnail, THUMBNAIL_SIZE } from "../packages/core/src/studio/thumbnail.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { checkVoice, previewVoice, setVoice, VOICES } from "../packages/core/src/studio/voices.js";
 import { voiceSettings } from "../packages/core/src/studio/voice.js";
-import { checkTitles, fullDescription, getYouTubeDetails, parseDetails, TAGS_MAX, tidyDetails, uploadSheet, videoBrief, writeYouTubeDetails } from "../packages/core/src/studio/youtube.js";
+import { chapterNote, chapterTimes, checkDescription, checkTitles, fullDescription, getYouTubeDetails, parseDetails, TAGS_MAX, tidyDetails, uploadSheet, videoBrief, writeYouTubeDetails } from "../packages/core/src/studio/youtube.js";
 import { getRetentionCheck, measuredFindings, measureScript, packaging, parseRetentionCheck, retentionReport, scriptLines, writeRetentionCheck } from "../packages/core/src/studio/retention.js";
 import { answerReport, answerStatus, getAnswerCheck, parseAnswerCheck, scriptFingerprint } from "../packages/core/src/studio/answer.js";
 import { listChapters } from "../packages/core/src/studio/store/chapters.js";
@@ -100,6 +100,16 @@ test("upload details are brought inside what YouTube accepts", () => {
   assert.match(broken.join(" "), /opens on "the"\. Put the hook word first/);
   assert.match(checkTitles({ ...five, title: "x".repeat(60) }).join(" "), /has 60 characters/);
   assert.deepEqual(checkTitles({ ...five, title: "x".repeat(59) }), []);
+  // YouTube's advice: capitals and emoji sparingly. One stressed word and a name in capitals are fine.
+  assert.deepEqual(checkTitles({ ...five, title: "Why GPS NEVER loses you" }), []);
+  assert.match(checkTitles({ ...five, title: "GPS will NEVER EVER LOSE you" }).join(" "), /has 3 words in capitals \("NEVER", "EVER", "LOSE"\)/);
+  assert.match(checkTitles({ ...five, title: "Why GPS never loses you 🛰️🔥" }).join(" "), /has 2 emoji/);
+
+  // The description's first lines carry the hook and a main word of the title.
+  const said = { title: "Why your phone needs a fourth satellite", description: "Three satellites can place you, so why does every phone wait for one more? The answer is a clock." };
+  assert.deepEqual(checkDescription(said), []);
+  assert.match(checkDescription({ ...said, description: `In this video we look at positioning. ${said.description}` }).join(" "), /opens on "In this video"/);
+  assert.match(checkDescription({ ...said, description: `${"Navigation depends on timing signals from orbit, measured very carefully indeed. ".repeat(2)}${said.description}` }).join(" "), /share no main word with the title .* \("phone", "fourth", "satellite"\)/);
 
   // Claude's answer, with a sentence and a code fence around it.
   const parsed = parseDetails('Here it is:\n```json\n{"title": "How GPS works", "description": "Satellites and clocks.", "tags": "gps, satellites", "hashtags": ["gps"]}\n```');
@@ -112,6 +122,15 @@ test("upload details are brought inside what YouTube accepts", () => {
   ];
   assert.equal(fullDescription(parsed, chapters), "Satellites and clocks.\n\nChapters\n0:00 The question\n0:31 How it works\n\n#gps");
   assert.equal(fullDescription(parsed, chapters.slice(0, 1)), "Satellites and clocks.\n\n#gps", "one chapter is no chapter list");
+  // YouTube reads chapters only from a list that starts at 0:00 with every chapter at least ten seconds long.
+  const uneven = [{ title: "Hook", time: "0:02" }, { title: "Too soon", time: "0:08" }, { title: "How it works", time: "0:31" }, { title: "The answer", time: "1:02:03" }];
+  assert.deepEqual(chapterTimes(uneven).map((c) => `${c.time} ${c.title}`), ["0:00 Hook", "0:31 How it works", "1:02:03 The answer"]);
+  assert.match(chapterNote(uneven)!, /^1 chapter starts less than 10 seconds after the one before/);
+  assert.match(chapterNote(chapters)!, /YouTube makes chapters from 3 or more times .* This video has 2, so the times in the description are links without chapter marks/);
+  assert.equal(chapterNote(uneven.filter((c) => c.title !== "Too soon")), undefined);
+  assert.equal(chapterNote(chapters.slice(0, 1)), undefined);
+  // The channel's closing lines sit under the chapters and above the hashtags.
+  assert.equal(fullDescription(parsed, chapters, "", " More on navigation: https://example.com/playlist "), "Satellites and clocks.\n\nChapters\n0:00 The question\n0:31 How it works\n\nMore on navigation: https://example.com/playlist\n\n#gps");
   const sheet = uploadSheet(parsed, chapters);
   assert.match(sheet, /^TITLE\nHow GPS works\n\nDESCRIPTION\nSatellites and clocks\./);
   assert.match(sheet, /TAGS \(paste into the Tags box\)\ngps, satellites\n$/);
@@ -379,7 +398,7 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   // By default a video gets its image prompt only: nothing is drawn and no code is kept, even when code is sent.
   assert.deepEqual([first.image, first.source], [null, null]);
   // The prompt is put together by the studio: the canvas, the brief, the freedom the model has, and the rules.
-  assert.match(first.imagePrompt!, /^Create a YouTube thumbnail image, 16:9 widescreen, 2K\.\n\nTHE VIDEO\nThe video is about /);
+  assert.match(first.imagePrompt!, /^Create a YouTube thumbnail image, 16:9 widescreen, 4K \(3840 by 2160 pixels\), or the largest size you can make in that shape\.\n\nTHE VIDEO\nThe video is about /);
   assert.match(first.imagePrompt!, /\nYOUR JOB\nDesign the thumbnail yourself\. You choose the subject, the words \(or no words\), the colours and the layout\./);
   for (const [i, rule] of IMAGE_PROMPT_RULES.entries()) assert.ok(first.imagePrompt!.includes(`${i + 1}. ${rule}`), rule);
   assert.ok(!first.imagePrompt!.includes("The video's title is"), "no upload title is written yet");
@@ -410,12 +429,18 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   assert.equal(getThumbnail(studio, project.id)!.imagePrompt, composeImagePrompt(BRIEF, null));
   // A Short gets a vertical cover, with rules of its own, and is never asked for in 16:9.
   const shortPrompt = composeImagePrompt(BRIEF, "Why a year lasts 165 years", { aspect: "9:16", short: true });
-  assert.match(shortPrompt, /^Create a cover image for a YouTube Short, 9:16 vertical \(portrait, taller than wide\), 2K\./);
+  assert.match(shortPrompt, /^Create a cover image for a YouTube Short, 9:16 vertical \(portrait, taller than wide\), 4K \(2160 by 3840 pixels\), or the largest size you can make in that shape\./);
+  // Both are composed on the rule of thirds: a thumbnail side by side, a cover stacked.
+  assert.match(IMAGE_PROMPT_RULES.join("\n"), /Compose on the rule of thirds\. .*The subject sits on the right vertical line, never in the dead centre.*The left two thirds stay open for the words/);
+  assert.match(IMAGE_PROMPT_RULES_SHORT.join("\n"), /Compose on the rule of thirds, upright\. .*The words sit on the upper horizontal line .* the lower horizontal line/);
+  assert.match(composeImagePrompt(BRIEF, null, { aspect: "1:1", short: false }), /rule of thirds/);
   assert.ok(!/16:9|widescreen|bottom-right corner/.test(shortPrompt), "nothing of a 16:9 thumbnail is left in a Short's prompt");
   for (const [i, rule] of IMAGE_PROMPT_RULES_SHORT.entries()) assert.ok(shortPrompt.includes(`${i + 1}. ${rule}`), rule);
   assert.match(shortPrompt, /The Short's title is "Why a year lasts 165 years"/);
   assert.match(composeImagePrompt(BRIEF, null, { aspect: "1:1", short: false }), /^Create a video thumbnail image, 1:1 square/);
   assert.deepEqual([thumbnailSize({ aspect: "9:16" }), thumbnailSize({ aspect: "16:9" })], [{ width: 1080, height: 1920 }, { width: 1280, height: 720 }]);
+  // What is uploaded is the size YouTube recommends.
+  assert.deepEqual([thumbnailUploadSize({ aspect: "9:16" }), thumbnailUploadSize({ aspect: "16:9" })], [{ width: 2160, height: 3840 }, { width: 3840, height: 2160 }]);
   const vertical = createProject(studio, { description: DESCRIPTION, targetDurationSec: 30, aspect: "9:16" });
   await saveThumbnail(studio, vertical.id, { imageBrief: BRIEF });
   assert.match(getThumbnail(studio, vertical.id)!.imagePrompt!, /^Create a cover image for a YouTube Short, 9:16 vertical/);
@@ -476,7 +501,7 @@ test("a thumbnail run designs through its own tool, and only a still picture pas
   studio.close();
 });
 
-test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown in the studio", needsBrowser, async () => {
+test("with a browser: the thumbnail is drawn at 1280 by 720, small and at upload size, and shown in the studio", needsBrowser, async () => {
   const studio = await tempStudio({ render: { browserExecutable: BROWSER } });
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
   const server = await startServer(studio, { port: 0, orchestrator: o });
@@ -500,6 +525,8 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     assert.match(images[2]!.caption, /the size a phone shows it at/);
     assert.deepEqual(pngSize(images[0]!.file), { width: 1280, height: 720 });
     assert.deepEqual(pngSize(images[1]!.file), { width: 320, height: 180 });
+    // The picture for the upload is drawn again at the size YouTube recommends.
+    assert.deepEqual(pngSize(projectPaths(studio, project).abs(getThumbnail(studio, project.id)!.upload!)), { width: 3840, height: 2160 });
     assert.match(images[1]!.caption, /Judge this one with the stamp test/);
 
     const t = getThumbnail(studio, project.id)!;
@@ -513,7 +540,7 @@ test("with a browser: the thumbnail is drawn at 1280 by 720 and small, and shown
     // A second save replaces the first and removes its pictures.
     const again = (await callTool({ studio, projectId: project.id, run, log: () => {} }, "thumbnail_save", { code: THUMB.replace("WHY?", "HOW?"), text: "HOW?" })).output as any;
     assert.equal(again.version, 2);
-    assert.deepEqual(fs.readdirSync(p.at("thumbnail")).sort(), ["thumbnail-v2-phone.png", "thumbnail-v2-small.png", "thumbnail-v2.png", "thumbnail.json", "thumbnail.tsx"]);
+    assert.deepEqual(fs.readdirSync(p.at("thumbnail")).sort(), ["thumbnail-v2-phone.png", "thumbnail-v2-small.png", "thumbnail-v2-upload.png", "thumbnail-v2.png", "thumbnail.json", "thumbnail.tsx"]);
     assert.equal(snap.thumbnail.draws, true);
 
     // Switched off again, the next design is its prompt alone: the code and the pictures go.

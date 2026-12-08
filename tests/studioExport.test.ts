@@ -370,7 +370,8 @@ test("with real rendering: going back to a version reuses its clip, and the same
   assert.match(sheet, /#gps\n\nTAGS \(paste into the Tags box\)\ngps, satellites\n$/);
   assert.ok(fs.readFileSync(p.abs(bareWide.export.files.description), "utf8").startsWith("Three give a place. The fourth gives the time.\n\nChapters\n0:00 "));
   const designedThumb = await probe(p.abs(bareWide.export.files.thumbnail!));
-  assert.deepEqual([designedThumb.width, designedThumb.height], [1280, 720], "the designed thumbnail, not a frame of the 640 by 360 video");
+  assert.deepEqual([designedThumb.width, designedThumb.height], [3840, 2160], "the designed thumbnail at the size YouTube recommends, not a frame of the 640 by 360 video");
+  assert.ok(fs.statSync(p.abs(bareWide.export.files.thumbnail!)).size < 50 * 1024 * 1024, "under YouTube's 50 MB limit");
   assert.equal(tall.export.files.youtube, undefined, "an export made before the details were written has no sheet");
   assert.deepEqual([bareWide.rendered, bareWide.reused], [0, 4], "the clean clips exist already");
   const bareBurned = await share(bareWide.file, { width: 640, height: 360 }, sec, strip({ x: 0, y: 0, width: 640, height: 360 }), isText);

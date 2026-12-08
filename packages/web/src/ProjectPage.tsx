@@ -1672,7 +1672,7 @@ function ThumbnailCard({ snap, slug }: { snap: Snapshot; slug: string }) {
       <h3>Thumbnail</h3>
       <p className="muted">
         Claude writes a prompt to paste into an image model such as Nano Banana, by itself, into an empty chat. It tells the model what the video is about and gives it the studio's rules for thumbnails that get clicked: one subject, at most three words,
-        strong contrast, readable at phone size, and a reason to be curious that the title does not already give. The model chooses the picture, the words and the colours. {draws ? "Claude also draws the thumbnail here, 1280 by 720, and it goes into every 16:9 export." : 'To have Claude draw the thumbnail here as well, switch on "Also draw the thumbnail" in the video\'s settings.'}
+        strong contrast, readable at phone size, and a reason to be curious that the title does not already give. The model chooses the picture, the words and the colours. {draws ? "Claude also draws the thumbnail here, and it goes into every export of the video's own shape at the size YouTube recommends: 3840 by 2160, or 2160 by 3840 for a Short." : 'To have Claude draw the thumbnail here as well, switch on "Also draw the thumbnail" in the video\'s settings.'}
       </p>
       {design?.imagePrompt && <CopyField label="Prompt for an image model (Nano Banana)" value={design.imagePrompt} rows={8} count={`${design.imagePrompt.split(/\s+/).length} words`} onChange={() => {}} />}
       {design && !design.url && (
