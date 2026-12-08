@@ -70,7 +70,14 @@ export const api = {
   approveWaitingScenes: (slug: string) => request<{ approved: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/approve-scenes`, {}),
   sendFinding: (slug: string, finding: { sceneId?: string; chapterId?: string; notes: string }) => request<{ sent: "scene" | "chapter" }>("POST", `/api/projects/${encodeURIComponent(slug)}/findings/send`, finding),
   moveVideo: (slug: string, group: string | null) => request("POST", `/api/projects/${encodeURIComponent(slug)}/move`, { group }),
-  planShorts: (slug: string, input: { count: number; lengthSec: number; start?: boolean }) => request<{ shorts: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts`, input),
+  /** One Short from the person's own words, made inside the long video and written around its look and shared parts. */
+  writeShort: (slug: string, input: { prompt: string; lengthSec: number; title?: string; sharesLook?: boolean; start?: boolean }) => request<{ short: string; sharesLook: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts/write`, input),
+  /** Have a Short use its long video's look and shared parts, or get its own. */
+  useLongVideoLook: (slug: string, on: boolean) => request<{ sharesLook: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/look`, { on }),
+  /** Change a shared part that is already built. */
+  reviseShared: (slug: string, name: string, notes: string) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/revise`, { notes }),
+  approveShared: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/approve`, {}),
+  planShorts: (slug: string, input: { count: number; lengthSec: number; start?: boolean; sharesLook?: boolean }) => request<{ shorts: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts`, input),
   assetSources: (slug: string) => request<{ sources: AssetSource[] }>("GET", `/api/projects/${encodeURIComponent(slug)}/sources`),
   copyAssets: (slug: string, assetIds: string[]) => request<{ added: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/assets/copy`, { assetIds }),
   approveChapterScenes: (id: string) => request<{ approved: number }>("POST", `/api/chapters/${id}/approve-scenes`, {}),

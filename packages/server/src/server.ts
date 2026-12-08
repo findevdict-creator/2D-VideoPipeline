@@ -40,7 +40,7 @@ import { getLanguage } from "@studio/core/studio/model/language";
 import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
 import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
-import { checkShortsRequest, createShorts } from "@studio/core/studio/shorts";
+import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, createShorts } from "@studio/core/studio/shorts";
 import { blenderView, changeSettings, describeSettings, promoteSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import type { Asset } from "@studio/core/studio/store/assets";
@@ -280,15 +280,28 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     res.end(markdown);
   });
 
-  /** Plan Shorts from a video and make each inside that video. With `start`, their outlines are written straight away. */
-  const makeShorts = async (projectId: string, request: { count: number; lengthSec: number }, start: boolean) => {
-    const shorts = await createShorts(studio, projectId, request);
+  /** Plan Shorts from a video and make each inside that video. With `start`, their outlines are written straight away. With `sharesLook`, each uses the video's look and shared parts. */
+  const makeShorts = async (projectId: string, request: { count: number; lengthSec: number }, start: boolean, sharesLook = false) => {
+    const shorts = await createShorts(studio, projectId, request, undefined, { sharesLook });
     for (const short of shorts) if (start) o.startStage(short.id);
     return shorts.map((s) => s.slug);
   };
   route("POST", "/api/projects/:project/shorts", ({ params, body }) =>
-    refuse(async () => ({ shorts: await makeShorts(getProject(studio, params.project!).id, checkShortsRequest(body ?? {}), body?.start !== false) })),
+    refuse(async () => ({ shorts: await makeShorts(getProject(studio, params.project!).id, checkShortsRequest(body ?? {}), body?.start !== false, body?.sharesLook === true) })),
   );
+  // One Short from the person's own words, written around the long video's look and shared parts unless switched off.
+  route("POST", "/api/projects/:project/shorts/write", ({ params, body }) =>
+    refuse(async () => {
+      const short = await createShortFromPrompt(studio, getProject(studio, params.project!).id, checkShortFromPrompt(body ?? {}));
+      if (body?.start !== false) o.startStage(short.id);
+      return { short: short.slug, sharesLook: Boolean(short.sharesLook) };
+    }),
+  );
+  // Have a Short use its long video's look and shared parts, or get its own after all.
+  route("POST", "/api/projects/:project/look", ({ params, body }) => refuse(() => ({ sharesLook: Boolean(o.useLongVideoLook(getProject(studio, params.project!).id, body?.on !== false).sharesLook) })));
+  // Change a shared part that is already built: the scenes that draw it are rendered again with the new version.
+  route("POST", "/api/projects/:project/shared/:name/revise", ({ params, body }) => refuse(() => ({ run: o.reviseShared(getProject(studio, params.project!).id, params.name!, notes(body)).id })));
+  route("POST", "/api/projects/:project/shared/:name/approve", ({ params, body }) => refuse(() => (o.approveSharedPart(getProject(studio, params.project!).id, params.name!, notes(body)), { ok: true })));
   // Asked before a project exists: Claude suggests a length, and the person accepts or changes it in the form.
   route("POST", "/api/recommend-length", async ({ body }) => {
     try {

@@ -32,6 +32,11 @@ export interface Project {
   /** For a Short: the angle it was planned around. */
   shortIdea: string;
   /**
+   * For a Short: 1 while it uses the look of its long video, which is that video's bible, colours,
+   * font, shared components and characters, instead of getting its own. See shortLook.ts.
+   */
+  sharesLook: 0 | 1;
+  /**
    * For a long video made Short first: "waiting" until its outline is approved, then "held"
    * while only its Shorts are made. Empty otherwise.
    */
@@ -97,6 +102,8 @@ export interface NewProjectExtras {
   kind?: Project["kind"];
   shortOf?: string;
   shortIdea?: string;
+  /** For a Short: use the long video's look and shared components instead of its own. */
+  sharesLook?: boolean;
   /** What the backlog keeps with a video. */
   notes?: string;
   targetDate?: string | null;
@@ -125,8 +132,8 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
   const id = newId("prj");
   const stamp = nowIso();
   studio.db.run(
-    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, short_first, notes, target_date, plan_status, created_at, updated_at)
-     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :shortFirst, :notes, :targetDate, :planStatus, :stamp, :stamp)`,
+    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, shares_look, short_first, notes, target_date, plan_status, created_at, updated_at)
+     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :sharesLook, :shortFirst, :notes, :targetDate, :planStatus, :stamp, :stamp)`,
     {
       id,
       slug,
@@ -142,6 +149,7 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
       kind: extras.kind ?? "video",
       shortOf: extras.shortOf ?? null,
       shortIdea: extras.shortIdea ?? "",
+      sharesLook: extras.sharesLook && extras.shortOf ? 1 : 0,
       shortFirst: extras.shortFirst && !extras.shortOf ? "waiting" : "",
       notes: extras.notes?.trim() ?? "",
       targetDate: checkDate(extras.targetDate),
@@ -247,6 +255,15 @@ export function setShortFirst(studio: Studio, id: string, on: boolean): Project 
   if (project.kind !== "video" || project.shortOf) throw new Error("Only a long video can be made Short first.");
   if (on && project.stage !== "outline") throw new Error("Short first is chosen before the outline is approved. This video is already past it.");
   studio.db.run("UPDATE projects SET short_first = ?, updated_at = ? WHERE id = ?", [on ? "waiting" : "", nowIso(), project.id]);
+  studio.emit("project.updated", { projectId: project.id });
+  return getProject(studio, project.id);
+}
+
+/** Have a Short use its long video's look and shared components, or go back to getting its own. The stage decides when: see Orchestrator.useLongVideoLook. */
+export function setSharesLook(studio: Studio, id: string, on: boolean): Project {
+  const project = getProject(studio, id);
+  if (project.kind !== "video" || !project.shortOf) throw new Error("Only a Short can use the look of its long video.");
+  studio.db.run("UPDATE projects SET shares_look = ?, updated_at = ? WHERE id = ?", [on ? 1 : 0, nowIso(), project.id]);
   studio.emit("project.updated", { projectId: project.id });
   return getProject(studio, project.id);
 }

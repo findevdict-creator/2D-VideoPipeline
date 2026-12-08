@@ -39,6 +39,7 @@ import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/
 import { SCENE_TYPE_GUIDE } from "@studio/core/studio/tools/index";
 import type { Orchestrator } from "@studio/core/studio/workflow";
 import { assetSources, getGroup, groupLibrary, groupVideos, listGroups, type Group } from "@studio/core/studio/store/groups";
+import { FROM_LONG_VIDEO, holdsLook, lookOf } from "@studio/core/studio/shortLook";
 import { SHORT_MAX_SEC, SHORT_MIN_SEC, SHORTS_MAX_COUNT, shortsOf } from "@studio/core/studio/shorts";
 
 /** Turns a path inside a project folder into the URL the GUI loads it from. The time stamp defeats stale caches. */
@@ -92,6 +93,8 @@ export function sceneCard(studio: Studio, project: Project, scene: Scene) {
       return { ...ref, label: doc?.label ?? "(removed)", url: link && link.kind !== "pdf" ? link.url : url && doc?.mime === "application/pdf" ? `${url}#page=${ref.page}` : url };
     }),
     version: current?.version ?? null,
+    /** The shared parts its code draws, by name. */
+    uses: (current?.spec.uses ?? []).map((u) => u.name),
     approvedVersion: versions.find((v) => v.id === scene.approvedVersionId)?.version ?? null,
     current: current ? versionView(studio, project, current) : null,
   };
@@ -301,6 +304,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     shortOf: shortOf ? { slug: shortOf.slug, title: shortOf.title, archived: Boolean(shortOf.archivedAt) } : null,
     /** The Shorts planned from this video. */
     shorts: shortsOf(studio, project.id).map((p) => videoSummary(studio, p)),
+    /** For a long video: what its Shorts can take of its look. For a Short that uses that look: whether it has it yet. */
+    look: shortOf ? { ready: lookOf(studio, shortOf.id).ready, parts: lookOf(studio, shortOf.id).parts, held: holdsLook(studio, project.id) } : { ...lookOf(studio, project.id), held: false },
     shortLimits: { maxCount: SHORTS_MAX_COUNT, minSec: SHORT_MIN_SEC, maxSec: SHORT_MAX_SEC },
     /** False while nothing has been written or asked for yet. */
     started: videoSummary(studio, project).started,
@@ -364,6 +369,10 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       /** For a character: the poses and expressions scenes can choose from. */
       character: s.kind === "character" ? characterInfo(readShared(studio, project.id, s.name)) : null,
       versions: sharedVersions(studio, s.id).map((v) => ({ version: v.version, notes: v.notes, createdAt: v.createdAt, previewUrl: fileUrl(studio, project, v.previewPath) })),
+      /** In a Short that uses its long video's look: true for a part that is that video's and follows it. */
+      fromLongVideo: s.fromAssetId !== null && sharedVersions(studio, s.id).at(-1)?.createdBy === FROM_LONG_VIDEO,
+      /** Claude is changing it right now. */
+      changing: listRuns(studio, project.id, { active: true }).some((r) => r.targetKind === "foundation" && (!r.targetId || r.targetId === s.id)),
     })),
     sharedRequests: listSharedRequests(studio, project.id, "open"),
     assets: listAssets(studio, project.id).map((a) => {
