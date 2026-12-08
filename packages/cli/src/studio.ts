@@ -12,6 +12,7 @@ import { listChapters } from "@studio/core/studio/store/chapters";
 import { createProject, getProject, listProjects, projectPaths, updateProject } from "@studio/core/studio/store/projects";
 import { reopenInfo } from "@studio/core/studio/reopen";
 import { listRuns, readRunLog } from "@studio/core/studio/store/runs";
+import { describeUsage, usageReport } from "@studio/core/studio/usage";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
 import { PACES, setVoice, VOICES } from "@studio/core/studio/voices";
 import { cloneId, listClones } from "@studio/core/studio/clones";
@@ -99,6 +100,7 @@ Usage:
   npm run studio -- photo-key <key>                  keep your Unsplash access key in the workspace ("" forgets it)
   npm run studio -- subtitles <project> <on|off>     show or hide the subtitles drawn in the video (the .srt file is always written)
   npm run studio -- exports <project>                list what was exported
+  npm run studio -- usage <project>                  what the video's Claude runs cost, by stage and by scene
 
 A scene is named by its label, such as 1.3, or by its id.
 
@@ -256,6 +258,10 @@ async function run(
     }
     deleteScene(studio, scene.id);
     console.log(`Deleted scene ${label}, "${scene.title}". The scenes after it were renumbered.`);
+    return;
+  }
+  if (command === "usage") {
+    for (const line of describeUsage(usageReport(studio, getProject(studio, required(rest[0], "project")).id))) console.log(line);
     return;
   }
   if (command === "status") {

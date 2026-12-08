@@ -32,6 +32,7 @@ import { writeRetentionCheck } from "@studio/core/studio/retention";
 import { writeCoherenceCheck } from "@studio/core/studio/coherence";
 import { confirmAnswerCheck, writeAnswerCheck } from "@studio/core/studio/answer";
 import { getRun, readRunLog } from "@studio/core/studio/store/runs";
+import { usageReport } from "@studio/core/studio/usage";
 import { chooseColours, deleteScene, getScene, moveScene, rollbackScene, setTheme, updatePlan } from "@studio/core/studio/store/scenes";
 import { closeSharedRequest } from "@studio/core/studio/store/shared";
 import { Orchestrator } from "@studio/core/studio/workflow";
@@ -703,6 +704,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }),
   );
   // Files this video can take from the project's shared assets, from other projects and from other videos.
+  // What the video's runs cost, by stage and by scene.
+  route("GET", "/api/projects/:project/usage", ({ params }) => refuse(() => usageReport(studio, getProject(studio, params.project!).id)));
   route("GET", "/api/projects/:project/sources", ({ params }) => ({ sources: sourceList(studio, params.project!) }));
   route("POST", "/api/projects/:project/assets/copy", ({ params, body }) =>
     refuse(async () => {

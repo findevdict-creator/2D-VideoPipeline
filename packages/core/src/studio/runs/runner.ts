@@ -80,6 +80,16 @@ export function mcpConfig(studio: Studio, run: AgentRun) {
   return { mcpServers: { studio: { command: process.execPath, args: [TSX_CLI, MCP_ENTRY], env } } };
 }
 
+/** What Claude Code's own prompt would have said that a run still needs, once the studio's prompt replaces it. */
+export function slimNote(req: Pick<StudioRunRequest, "cwd" | "writesFiles" | "webAccess">): string {
+  const files = req.webAccess
+    ? "You have WebSearch and WebFetch and no access to files."
+    : req.writesFiles
+      ? `Besides the studio tools you have Read, Glob, Grep, Edit and Write for files. Your working folder is ${req.cwd}. Give files by their full path.`
+      : "Besides the studio tools you have Read, Glob and Grep, to read the files a step names. Give files by their full path.";
+  return `How you work: nobody is watching as you work and nobody can answer a question, so decide for yourself and carry the task through to its last step. ${files} When several things you need do not depend on each other, ask for them in one step, not one after another. Say little between tool calls.`;
+}
+
 /**
  * Runs an agent as a headless Claude Code session with the studio's MCP server attached.
  * It uses whatever Claude Code is signed in with, so no API key is needed.
@@ -103,7 +113,7 @@ export class ClaudeCliStudioRunner implements StudioRunner {
     const mcpFile = path.join(dir, "mcp.json");
     const systemFile = path.join(dir, "system-prompt.md");
     fs.writeFileSync(mcpFile, JSON.stringify(mcpConfig(studio, req.run), null, 2));
-    fs.writeFileSync(systemFile, req.systemPrompt);
+    fs.writeFileSync(systemFile, studio.config.studio.basePrompt === "slim" ? `${req.systemPrompt}\n${slimNote(req)}\n` : req.systemPrompt);
 
     // Built-in tools: reading always, writing only for runs that produce code. No shell, no web.
     // A research run is the other way round: it reads the web, where anyone may have written anything,
@@ -118,7 +128,8 @@ export class ClaudeCliStudioRunner implements StudioRunner {
       "--tools", builtIn,
       "--allowedTools", `mcp__studio,${builtIn}`,
       "--permission-mode", "acceptEdits",
-      "--append-system-prompt-file", systemFile,
+      // The studio's prompt says everything a run needs, so by default it stands in for Claude Code's own.
+      studio.config.studio.basePrompt === "slim" ? "--system-prompt-file" : "--append-system-prompt-file", systemFile,
     ];
     if (req.resumeSessionId) args.push("--resume", req.resumeSessionId);
     args.push(...claudeArgs(req));

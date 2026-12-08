@@ -141,8 +141,17 @@ export const StudioConfigSchema = z.object({
       light: z.number().int().min(1).max(4).default(1),
     })
     .prefault({}),
-  /** Check-and-fix rounds a scene agent gets before the scene is marked failed. */
+  /**
+   * Check-and-fix rounds a scene run gets after its first look at the still frames. When they are
+   * used up, scene_stills renders no more and the run hands the scene over, saying what is still wrong.
+   */
   maxFixRounds: z.number().int().min(0).max(6).default(3),
+  /**
+   * What Claude Code is given as its base prompt. "slim" replaces Claude Code's own long prompt,
+   * which is written for programming in a terminal, with the studio's; that is fewer tokens on
+   * every step of every run. "claude-code" keeps Claude Code's prompt and adds the studio's to it.
+   */
+  basePrompt: z.enum(["slim", "claude-code"]).default("slim"),
   /** What happens when Claude's usage limit stops a run: the studio waits and carries on by itself. */
   usageLimit: z
     .object({

@@ -8,6 +8,7 @@ import { Lanes } from "./runs/lanes.js";
 import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
 import { claudeFor, describeUse } from "./runs/claudeOptions.js";
+import { sceneBriefing } from "./runs/briefing.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
 import { answerGate } from "./answer.js";
 import { approveCard, cardProblems, listCast } from "./cartoon.js";
@@ -253,6 +254,8 @@ export class Orchestrator {
     // The outline is told what there is to plan around. With no documents and no files it is told nothing, and plans from the description.
     const material = run.targetKind === "outline" ? describeMaterial(videoMaterial(studio, project.id)) : "";
     const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}) });
+    // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
+    const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
     const use = claudeFor(studio, run.targetKind, run.targetKind === "scene" ? { sceneId: run.targetId! } : { projectId: project.id });
     const request = {
@@ -260,7 +263,7 @@ export class Orchestrator {
       project,
       systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf) }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
-      prompt: (run.payload.continued ? AFTER_CLOSE : "") + task,
+      prompt: (run.payload.continued ? AFTER_CLOSE : "") + task + briefing,
       cwd,
       writesFiles: run.targetKind === "scene",
       webAccess: run.targetKind === "research",
