@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { Stage } from "./api";
+import { listen, type Stage } from "./api";
 
 // ---------- Words for states ----------
 
@@ -326,4 +326,28 @@ export function NotesBox({ label, placeholder, busy, onSend, onCancel }: { label
       </div>
     </div>
   );
+}
+
+/** Load something, and load it again a moment after the studio says anything changed. */
+export function useLive<T>(load: () => Promise<T>): [T | undefined, string | undefined, () => void] {
+  const [data, setData] = useState<T>();
+  const [missing, setMissing] = useState<string>();
+  const refresh = useCallback(() => {
+    load().then(setData, (err) => setMissing(err instanceof Error ? err.message : String(err)));
+  }, [load]);
+  useEffect(() => {
+    refresh();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = listen(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        refresh();
+      }, 800);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [refresh]);
+  return [data, missing, refresh];
 }
