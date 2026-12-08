@@ -20,6 +20,7 @@ import { getChapter } from "@studio/core/studio/store/chapters";
 import { archiveProject, createProject, deleteProject, getProject, orderBacklog, PLAN_STATUSES, setAspect, setShortFirst, shortsOf, updateProject, type PlanStatus } from "@studio/core/studio/store/projects";
 import { dismissResearch, importResearch, keepBrief, researchHome, researchInfo, setLookOnly } from "@studio/core/studio/research";
 import { scriptMarkdown } from "@studio/core/studio/scriptExport";
+import { acceptFlag, describeOwnScript, titleOwnScript, ownScriptProblems, removeOwnScript, setOwnScript } from "@studio/core/studio/ownScript";
 import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
 import { generateImage, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
@@ -121,6 +122,9 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }
   };
 
+  /** A length the person chose for a video built from their own script. Anything that is not a length means they left it to the script. */
+  const wantedLength = (value: unknown): number | null => (typeof value === "number" && NewProjectSchema.shape.targetDurationSec.safeParse(value).success ? value : null);
+
   // ---------- Settings: global (the studio), then a project, a video, a scene ----------
   const level = (name: string): Level => {
     if (!(LEVELS as readonly string[]).includes(name)) throw new Error(`Settings are kept for: ${LEVELS.join(", ")}.`);
@@ -187,7 +191,16 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }),
   );
   route("POST", "/api/projects", async ({ body }) => {
-    const parsed = NewProjectSchema.safeParse(body);
+    // The person's own script: the video is built from it, and its length is the script's.
+    const ownScript = typeof body?.ownScript === "string" && body.ownScript.trim() ? (body.ownScript as string) : undefined;
+    if (ownScript) {
+      const problems = ownScriptProblems(ownScript);
+      if (problems.length) throw new Refused(problems.join(" "));
+      // A script says what the video is about, so the description may be left empty.
+      if (typeof body.description !== "string" || body.description.trim().length < 10) body.description = describeOwnScript(ownScript);
+      if (typeof body.title !== "string" || body.title.trim().length < 2) body.title = titleOwnScript(ownScript);
+    }
+    const parsed = NewProjectSchema.safeParse(ownScript ? { ...body, targetDurationSec: undefined } : body);
     if (!parsed.success) throw new Refused(parsed.error.issues.map((i) => i.message).join(". "));
     // Shorts asked for with the video are checked first, so a mistake there does not leave a video behind.
     const shorts = body?.shorts ? await refuse(() => checkShortsRequest(body.shorts)) : undefined;
@@ -196,6 +209,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     if (shortFirst && parsed.data.aspect === "9:16") throw new Refused("Short first is for a long video that gets Shorts. A vertical video is made as it is.");
     const project = await refuse(() => createProject(studio, parsed.data, { shortFirst }));
     if (shortFirst && shorts) updateProject(studio, project.id, { settings: { shorts } });
+    if (ownScript) await refuse(() => setOwnScript(studio, project.id, ownScript, { wantedSec: wantedLength(body?.wantedSec) }));
     for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);
     // "start: false" leaves the outline unwritten, so files and links can be added first.
     const start = body?.start !== false;
@@ -473,6 +487,15 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   // Go back to the outline of a video whose scenes are not built yet, or take that back while the outline is untouched.
   route("POST", "/api/projects/:project/outline/reopen", ({ params }) => refuse(() => ({ stage: o.reopenOutline(getProject(studio, params.project!).id).stage })));
   route("POST", "/api/projects/:project/outline/keep", ({ params }) => refuse(() => ({ stage: o.keepOutline(getProject(studio, params.project!).id).stage })));
+  // ---------- The person's own script: given before the outline, kept word for word after it ----------
+  route("PUT", "/api/projects/:project/own-script", ({ params, body }) =>
+    refuse(() => {
+      const project = setOwnScript(studio, getProject(studio, params.project!).id, String(body?.script ?? ""), body?.wantedSec === undefined ? {} : { wantedSec: wantedLength(body.wantedSec) });
+      return { targetDurationSec: project.targetDurationSec };
+    }),
+  );
+  route("DELETE", "/api/projects/:project/own-script", ({ params }) => refuse(() => ({ stage: removeOwnScript(studio, getProject(studio, params.project!).id).stage })));
+  route("POST", "/api/projects/:project/own-script/flags/:flag", ({ params, body }) => refuse(() => ({ accepted: acceptFlag(studio, getProject(studio, params.project!).id, params.flag!, body?.accepted !== false).accepted })));
   route("POST", "/api/projects/:project/script/skip", ({ params }) => {
     try {
       return { stage: o.skipScript(getProject(studio, params.project!).id).stage };

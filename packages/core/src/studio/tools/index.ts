@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { chapterParagraphs, cutOwnScript, FLAG_KINDS, hasOwnScript, ownScript } from "../ownScript.js";
 import { LIB_EXAMPLE, LIB_README } from "../../paths.js";
 import { checkSceneSource } from "../../render/sceneCheck.js";
 import { loadPronunciations } from "../../voice/text.js";
@@ -147,6 +148,9 @@ function photoGuide(studio: ToolContext["studio"]) {
 
 const sceneId = z.string().optional().describe("Leave out in a scene run: it means your own scene");
 
+/** A scene list cut from the person's own script says its words: nothing but a split sentence's joining word may differ. */
+const OWN_SCRIPT_KEPT_MIN = 0.97;
+
 const tools: ToolDef<any>[] = [
   // ---------- Reading ----------
   defineTool({
@@ -179,6 +183,9 @@ const tools: ToolDef<any>[] = [
           ? { research: { proposed: getResearch(studio, project.id)!.items.map((i) => ({ kind: i.kind, title: i.title, url: i.url, status: i.status })), note: "What research proposed to the person so far. Only what they imported is in the video, under its assets and sources." } }
           : {}),
         packaging: packaging(studio, project.id),
+        ...(hasOwnScript(studio, project.id)
+          ? { ownScript: { note: "The person wrote this video's script themselves. Its narration is kept word for word at every step: nobody rewrites, shortens or adds to it. own_script_read gives it paragraph by paragraph, with the person's notes on what the viewer should see." } }
+          : {}),
         ...(material.images + material.clips + material.sounds + material.models3d
           ? {
               assets: {
@@ -232,7 +239,17 @@ const tools: ToolDef<any>[] = [
       if (!doc) return { exists: false, note: kind === "script" ? "This video has no script: the narration is written with each chapter's scene list." : `There is no ${kind} yet.` };
       const notes = listReviews(ctx.studio, "document", doc.id).filter((r) => r.decision === "revise").map((r) => r.notes);
       const own = cutting ? chapterScript(ctx.studio, getChapter(ctx.studio, ctx.run!.targetId!)) : undefined;
-      return { exists: true, version: doc.version, status: doc.status, markdown: readDocument(ctx.studio, doc), reviewNotes: notes, ...(own ? { yourChapter: own } : {}) };
+      // The person's own script: the chapter's paragraphs come with the person's notes on what to show.
+      const paragraphs = own ? chapterParagraphs(ctx.studio, getChapter(ctx.studio, ctx.run!.targetId!), own) : [];
+      return {
+        exists: true,
+        version: doc.version,
+        status: doc.status,
+        markdown: readDocument(ctx.studio, doc),
+        reviewNotes: notes,
+        ...(own ? { yourChapter: own } : {}),
+        ...(paragraphs.length ? { yourParagraphs: paragraphs, paragraphsNote: 'The person wrote this script. "yourParagraphs" is your chapter as they wrote it; a "visualNote" is what they want the viewer to see while that paragraph is said.' } : {}),
+      };
     },
   }),
   defineTool({
@@ -520,6 +537,7 @@ const tools: ToolDef<any>[] = [
     handler: (ctx, { chapters }) => {
       scopeOf(ctx, ["outline"]);
       const project = getProject(ctx.studio, ctx.projectId);
+      if (hasOwnScript(ctx.studio, project.id)) throw new ToolRefusal("This video is built from the person's own script, so its chapters are cut from that script. Use script_chapters, which takes the paragraph each chapter begins with.");
       const total = chapters.reduce((n, c) => n + c.targetDurationSec, 0);
       if (Math.abs(total - project.targetDurationSec) > project.targetDurationSec * 0.2) {
         throw new ToolRefusal(`The chapters add up to ${total}s but the video should be about ${project.targetDurationSec}s. Adjust the chapter lengths to within 20%.`);
@@ -527,6 +545,65 @@ const tools: ToolDef<any>[] = [
       // A reopened outline plans the chapters afresh: no scene is built, so a chapter it leaves out is not kept for its scene list.
       const saved = proposeChapters(ctx.studio, ctx.projectId, chapters, { dropUnmatched: project.reopened !== null });
       return { chapters: saved.map((c) => ({ id: c.id, position: c.position, title: c.title })) };
+    },
+  }),
+  defineTool({
+    name: "own_script_read",
+    description: "The script the person wrote for this video themselves, paragraph by paragraph: each with its number, its narration exactly as it will be said, the person's note on what the viewer should see when they left one, and a heading where they put one.",
+    input: z.object({}),
+    handler: (ctx) => {
+      const own = ownScript(ctx.studio, ctx.projectId);
+      if (!own) return { exists: false, note: "The person gave this video no script of their own. Claude writes it." };
+      return {
+        exists: true,
+        words: own.words,
+        estimatedSec: own.spokenSec,
+        paragraphs: own.paragraphs.map((p) => ({ n: p.n, ...(p.heading ? { underHeading: p.heading } : {}), narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}) })),
+        howToUse:
+          "The narration is settled: it is said word for word, in this order. A visualNote is the person's own idea of the picture for that paragraph; follow it wherever the studio can draw it, and where it cannot be built as described, plan the nearest picture that can and say so. A heading marks where the person wants a chapter to begin.",
+      };
+    },
+  }),
+  defineTool({
+    name: "script_chapters",
+    description:
+      "For a video built from the person's own script: set the chapter plan by saying which paragraph each chapter begins with. The studio cuts the person's text there and saves it as the video's script, word for word. Replaces chapters_propose for such a video. Also hands over what you noticed in the script as flags, which are advice to the person and change nothing.",
+    writers: ["outline"],
+    input: z.object({
+      chapters: z
+        .array(z.object({ title: z.string().min(2).max(120), goal: z.string().describe("What the viewer understands by the end of it"), fromParagraph: z.number().int().min(1).describe("The number of the paragraph this chapter begins with, from own_script_read") }))
+        .min(1)
+        .max(40),
+      flags: z
+        .array(
+          z.object({
+            kind: z.enum(FLAG_KINDS).describe('"hook" for the opening, "ending" for how it ends, "stall" for filler, "visual" for a picture that is hard to build, "pacing" for a long stretch with nothing new, "length", or "other"'),
+            paragraph: z.number().int().min(1).optional().describe("The paragraph it is about. Leave out for the script as a whole."),
+            problem: z.string().min(10).max(500).describe("What a viewer would notice, in a sentence or two, to the person"),
+            suggestion: z.string().min(5).max(500).describe("What the person could change in their script"),
+          }),
+        )
+        .max(12)
+        .default([]),
+    }),
+    handler: (ctx, { chapters, flags }) => {
+      scopeOf(ctx, ["outline"]);
+      if (!hasOwnScript(ctx.studio, ctx.projectId)) throw new ToolRefusal("This video has no script of the person's own. Set its chapters with chapters_propose.");
+      const result = cutOwnScript(
+        ctx.studio,
+        ctx.projectId,
+        chapters,
+        flags.map((f) => ({ kind: f.kind, where: f.paragraph ? `Paragraph ${f.paragraph}` : "The whole script", problem: f.problem, suggestion: f.suggestion })),
+      );
+      if (!result.saved) return result;
+      return {
+        saved: true,
+        scriptVersion: result.version,
+        chapters: result.chapters.map((c) => ({ id: c.id, position: c.position, title: c.title, paragraphs: c.paragraphs, estimatedSec: c.estimatedSec })),
+        estimatedSec: result.estimatedSec,
+        flags: flags.length,
+        note: "The script is saved as the person wrote it, cut at these chapters. The video's length follows from it.",
+      };
     },
   }),
   defineTool({
@@ -781,12 +858,16 @@ const tools: ToolDef<any>[] = [
         if (titles.indexOf(t) !== i) problems.push(`scenes.${i}: the title "${scenes[i]!.title}" is used twice. Titles must differ.`);
       });
       // The same thing said twice is the commonest fault of a scene list: within the chapter, or again in a later chapter.
+      // The person's own script is kept word for word, so what it repeats stays repeated: that is theirs to decide.
+      const own = hasOwnScript(studio, project.id) && !run.payload.notes && chapterScript(studio, chapter) !== undefined;
       scenes.forEach((s, i) => {
+        if (own) return;
         const twin = scenes.findIndex((other, j) => j < i && sayTheSame(other.narration, s.narration));
         if (twin >= 0) problems.push(`scenes.${i}: "${s.title}" says the same as scenes.${twin}, "${scenes[twin]!.title}". Each scene must tell the viewer something new. Remove one, or make it a different point.`);
       });
       const elsewhere = listScenes(studio, project.id).filter((s) => s.chapterId !== chapter.id);
       scenes.forEach((s, i) => {
+        if (own) return;
         const twin = elsewhere.find((other) => sayTheSame(sceneNarration(studio, other), s.narration));
         if (twin) problems.push(`scenes.${i}: "${s.title}" says the same as scene ${sceneLabel(studio, twin)}, "${twin.title}", in another chapter. Do not repeat it: leave it out, or say what is new here.`);
       });
@@ -795,7 +876,9 @@ const tools: ToolDef<any>[] = [
       const script = run.payload.notes ? undefined : chapterScript(studio, chapter);
       if (script) {
         const kept = scriptKept(script, scenes.map((s) => s.narration).join(" "));
-        if (kept < SCRIPT_KEPT_MIN) {
+        if (own && kept < OWN_SCRIPT_KEPT_MIN) {
+          problems.push(`The narration of these scenes keeps only ${Math.round(kept * 100)}% of this chapter of the person's own script. It is said word for word: cut it into scenes without changing, adding or dropping a word. Read it under "yourParagraphs" with document_read (kind "script").`);
+        } else if (kept < SCRIPT_KEPT_MIN) {
           problems.push(`The narration of these scenes keeps only ${Math.round(kept * 100)}% of this chapter's approved script. The person approved that wording: cut it into scenes sentence by sentence, in order, without adding, dropping or rewriting sentences. Read it under "yourChapter" with document_read (kind "script").`);
         }
       }

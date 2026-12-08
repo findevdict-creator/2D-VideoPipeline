@@ -1,10 +1,13 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 import { loadConfig, type RunnerKind } from "@studio/core/config";
 import { removeStrayBrowsers, sharedBrowser } from "@studio/core/render/browser";
 import { importProduction } from "@studio/core/studio/importProduction";
 import { Studio } from "@studio/core/studio/studio";
 import { listChapters } from "@studio/core/studio/store/chapters";
+import { describeOwnScript, titleOwnScript, ownScript, ownScriptProblems, setOwnScript } from "@studio/core/studio/ownScript";
 import { createProject, getProject, listProjects, projectPaths, updateProject } from "@studio/core/studio/store/projects";
 import { reopenInfo } from "@studio/core/studio/reopen";
 import { listRuns, readRunLog } from "@studio/core/studio/store/runs";
@@ -40,6 +43,7 @@ const HELP = `Scene studio
 Usage:
   npm run studio                                     open the studio in your browser (--port, --no-open)
   npm run studio -- new "<description>"              start a project (--minutes or --seconds for any length from 10 seconds to 60 minutes, --title)
+  npm run studio -- new --script <file>              start a project from a script of your own: its words are kept, and Claude plans and builds the scenes
   npm run studio -- length "<description>"           ask Claude how long a video with this description should be
   npm run studio -- gpu                              check what the graphics card is used for on this machine
   npm run studio -- status <project>                 where the project stands and what it is waiting on
@@ -132,6 +136,7 @@ async function main() {
       minutes: { type: "string" },
       seconds: { type: "string" },
       title: { type: "string" },
+      script: { type: "string" },
       notes: { type: "string" },
       port: { type: "string" },
       "no-open": { type: "boolean", default: false },
@@ -172,7 +177,7 @@ async function run(
   studio: Studio,
   command: string,
   rest: string[],
-  flags: { final: boolean; yes?: boolean; "skip-research"?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string },
+  flags: { final: boolean; yes?: boolean; "skip-research"?: boolean; chapter?: string; label?: string; reference?: string; again?: string; like?: boolean; about?: boolean; note?: string; minutes?: string; seconds?: string; script?: string; title?: string; notes?: string; at?: string; volume?: string; "pause-volume"?: string; steady?: boolean; format?: string; zoom?: string; fit?: string; subtitles?: string; page?: string; shape?: string },
 ) {
   const log = (message: string) => console.log(message);
   const quality = flags.final ? "final" : "preview";
@@ -211,7 +216,21 @@ async function run(
     if (seconds !== undefined && !(seconds >= MIN_DURATION_SEC && seconds <= MAX_DURATION_SEC)) {
       throw new Error(`A video is between ${MIN_DURATION_SEC} seconds and ${MAX_DURATION_SEC / 60} minutes long. Give --minutes, --seconds or both as numbers.`);
     }
-    const project = createProject(studio, { description: required(rest[0], "description"), title: flags.title, targetDurationSec: seconds });
+    // --script: the video is built from a script of your own, kept word for word. A description is then optional.
+    const script = flags.script ? fs.readFileSync(path.resolve(String(flags.script)), "utf8") : undefined;
+    if (script) {
+      const problems = ownScriptProblems(script);
+      if (problems.length) throw new Error(problems.join(" "));
+    }
+    const project = createProject(studio, { description: script && !rest[0] ? describeOwnScript(script) : required(rest[0], "description"), title: flags.title ?? (script ? titleOwnScript(script) : undefined), targetDurationSec: script ? undefined : seconds });
+    if (script) {
+      const made = setOwnScript(studio, project.id, script, { wantedSec: seconds ?? null });
+      const own = ownScript(studio, project.id)!;
+      console.log(`Created project ${made.slug} ("${made.title}") from your script: ${own.words} words, about ${readable(made.targetDurationSec)}, ${own.notes} visual note(s).`);
+      for (const flag of own.flags) console.log(`  Worth knowing (${flag.where}): ${flag.problem} ${flag.suggestion}`);
+      console.log(`Next: npm run studio -- start ${made.slug}`);
+      return;
+    }
     console.log(`Created project ${project.slug} ("${project.title}", ${readable(project.targetDurationSec)}).\nNext: npm run studio -- start ${project.slug}`);
     return;
   }

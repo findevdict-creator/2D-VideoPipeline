@@ -19,6 +19,7 @@ import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
 import { coherenceStatus } from "@studio/core/studio/coherence";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "@studio/core/studio/script";
+import { ownScriptView } from "@studio/core/studio/ownScript";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { is3d } from "@studio/core/studio/model/scene";
 import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
@@ -351,6 +352,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     scriptFirst: scriptFirst(studio, project),
     /** The script after its stage: whether it can still be changed, and a revision waiting for approval with the chapters it would have cut again. */
     scriptRevision: scriptRevision(studio, project),
+    /** The script the person wrote themselves, when the video is built from one: its length, its visual notes and what the checks flagged. Null when Claude writes the script. */
+    ownScript: ownScriptView(studio, project.id),
     chapters: listChapters(studio, project.id).map((c) => {
       // The newest video made of this chapter alone, and whether its scenes have changed since.
       const preview = renders.find((r) => r.scope === c.id);

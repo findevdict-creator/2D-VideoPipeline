@@ -39,6 +39,27 @@ ${SCENES_SAVE.replace("if that is far from the chapter's target, adjust and save
 
 ${PICTURE_RULES}`;
 
+/** The outline run of a video the person wrote the script for: it plans around their words and changes none of them. */
+const OUTLINE_FROM_OWN_SCRIPT = `Your job: the person wrote this video's script themselves. Plan the video around it. You do not rewrite it: every word of its narration is said as they wrote it, and the studio copies the text itself, so you never type the script out.
+
+1. Read the script with own_script_read: numbered paragraphs of narration, a "visualNote" where the person said what the viewer should see, and headings where they want a chapter to begin. Read the retention guide at ${RETENTION_GUIDE}: here it is what you judge the script by, not a plan to bend it to. When project_get gives "notes", they are the person's own words on the video.
+2. See what else the person gave this video. The task below says whether there is any; when it names none, skip this step. Read each document under "sources" with source_read, call asset_list, look at every image with asset_view and every clip with reference_keyframes. They are material for the pictures, and what the script's facts can be checked against. They never change the script's words.
+3. Save the outline with document_save (kind "outline") as Markdown. It describes the script as it is. It starts with a section headed "Promise" with these lines: "Viewer:", "Question:", "Working title:" (under 60 characters, hook word first, written as the viewer's question), "Thumbnail idea:" (one sentence: what is shown and why someone would click), "Key visual:" (the one picture the video is about, taken from the script's own opening and its visual notes, on screen within the first ten seconds), "Opening line:" (the script's first sentence, copied word for word) and "Stakes:" (why this matters to the viewer, as the script puts it). Then a one-paragraph premise. Then a section headed "Thread": the running example, picture or open question the script keeps coming back to, and in a line per chapter how far each takes it. Then one section per chapter with the question it answers, the question it raises, a line "Paragraphs:" giving the range it covers, and a line "Pictures:" summing up what the viewer sees in it, from the person's visual notes where there are any. When the video has documents or files, each chapter also has a line "Material:" as "Material: none" or naming what it shows, each by its label and asset id.
+4. Cut the script into chapters with script_chapters: for each chapter a title, its goal, and "fromParagraph", the number of the paragraph it begins with. The first begins with paragraph 1 and nothing is left out or moved. Where the person put headings, cut there and keep their titles, without a number in front. Where they put none, cut where the script turns to a new question; a chapter usually runs 45 to 180 seconds, a script under two minutes may be a single chapter, and a chapter is never cut in the middle of a thought. The lengths follow from the script, so there is no target to meet.
+5. With the same script_chapters call, hand over "flags": what a viewer or a scene builder would trip over in this script. They are advice. The person fixes their script or keeps it, and the video is made either way, so flag only what matters, the most serious first, and none when the script is sound. Look for:
+   - "visual": a visual note, or a paragraph, that calls for a picture the studio cannot build well: live action with real people, a named person's face, a famous film or logo, a crowd, detailed realism, or more happening in one paragraph than a few seconds can show. project_get lists the scene types there are. Say what could be shown instead.
+   - "hook": an opening that greets, introduces the channel or warms up before the promise; stakes not said in the first 25 words; no piece of the answer by 75 words.
+   - "pacing": a stretch of more than about 110 words with no new question or reveal.
+   - "ending": an ending that recaps, thanks or asks for a subscription instead of stopping on the answer.
+   - "other": a term used before it is explained, a fact the person's documents contradict, or a paragraph that reads as a note to the editor and not as narration.
+   The studio counts the length and the stalling phrases itself, so leave those out. Write each flag to the person in plain words, name the paragraph, and suggest the change in a sentence.`;
+
+/** What a bible run is told when the script is the person's own. */
+const OWN_SCRIPT_BIBLE = `This video is built from a script the person wrote themselves, which is already settled. Before you write the bible, read it with own_script_read. The bible's Voice section describes how the script already sounds, so that titles and labels on screen match it; it does not ask for a different voice. Take the look from what the script is about and from the person's visual notes. The recurring things, and the shared components and characters you plan, are the objects, people and diagrams that the script and its visual notes come back to in more than one place, named the way the script names them.`;
+
+/** What a chapter run is told when the script it cuts is the person's own. */
+const OWN_SCRIPT_CHAPTER = `This script was written by the person themselves, so it is kept even more closely than step 2 says: every word, with no exception for numbers or split sentences. Where a sentence is too long for one scene, cut it at a comma and leave the words as they are. scenes_propose refuses a list that changes them. document_read (kind "script") also returns "yourParagraphs": your chapter as the person wrote it, with a "visualNote" on a paragraph where they said what the viewer should see. Build what the viewer sees from that note first. When a paragraph is cut into several scenes, spread its note over them. Where a note asks for something no scene type here can show, plan the nearest picture that can be built and begin what the viewer sees with "Instead of the note:" and a few words on why, so the person sees it when they review the list. A paragraph without a note gets a picture of your own, as always.`;
+
 /** The thumbnail run when the thumbnail is also drawn in code. */
 const THUMBNAIL_DRAWN = `Your job: design the video's thumbnail, the one picture that decides whether someone clicks, and write the prompt that makes it with an image model.
 
@@ -191,8 +212,10 @@ const SHORT_NOTE: Partial<Record<RunKind, string>> = {
 };
 
 /** `fromScript`: the video has an approved script, so a chapter run cuts its scene list from it instead of writing the words. `short`: the video is a YouTube Short, which has rules of its own. */
-export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean; /** The thumbnail is also drawn in code, not only described in its image prompt. */ drawThumbnail?: boolean; short?: boolean } = {}): string {
-  let role = kind === "chapter" && opts.fromScript ? CHAPTER_FROM_SCRIPT : kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role;
+export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean; /** The thumbnail is also drawn in code, not only described in its image prompt. */ drawThumbnail?: boolean; short?: boolean; /** The person wrote the script themselves: it is planned around and never rewritten. */ ownScript?: boolean } = {}): string {
+  let role = kind === "outline" && opts.ownScript ? OUTLINE_FROM_OWN_SCRIPT : kind === "chapter" && opts.fromScript ? CHAPTER_FROM_SCRIPT : kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role;
+  if (opts.ownScript && kind === "bible") role += `\n\n${OWN_SCRIPT_BIBLE}`;
+  if (opts.ownScript && kind === "chapter" && opts.fromScript) role += `\n\n${OWN_SCRIPT_CHAPTER}`;
   if (opts.short) {
     role = role.replace(NARRATION_RULES, NARRATION_RULES_SHORT);
     if (SHORT_NOTE[kind]) role += `\n\n${SHORT_NOTE[kind]}`;
@@ -201,12 +224,15 @@ export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean; /** Th
 }
 
 /** The task for one run: short, because the tools hold the details. */
-export function taskPrompt(project: Project, run: AgentRun, target: { label?: string; title?: string; /** For the outline: what the person gave the video to be built from, as a phrase. Left out when there is nothing. */ material?: string } = {}): string {
+export function taskPrompt(project: Project, run: AgentRun, target: { label?: string; title?: string; /** For the outline: what the person gave the video to be built from, as a phrase. Left out when there is nothing. */ material?: string; /** For the outline: the person wrote the script themselves. */ ownScript?: boolean } = {}): string {
   const notes = run.payload.notes?.trim();
   const video = `The video: "${project.title}".`;
   const revise = notes ? `\n\nThe person reviewed your last version and asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.` : "";
   switch (run.targetKind) {
     case "outline":
+      if (target.ownScript) {
+        return `${video} The person wrote its script themselves. Write the outline that describes that script, cut the script into chapters, and flag what they should know.${target.material ? ` The person also gave this video ${target.material}. Read and look at all of it: it is material for the pictures.` : ""}${revise}`;
+      }
       return `${video} Write its outline and chapter plan.${project.reopened && !notes ? " The person approved an earlier outline and has reopened it to have it written again. You can read that one with document_read, but do not save it again as it is: plan the video afresh, save the new outline and set the chapter plan again." : ""}${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${revise}`;
     case "bible":
       return `${video} Write its bible, set the theme and plan the shared components.${revise}`;

@@ -5,6 +5,7 @@ import { AssetsTab } from "./Assets";
 import { EditEntry } from "./Backlog";
 import { ChecksTab } from "./Checks";
 import { ResearchTab } from "./Research";
+import { OwnScriptBrief, OwnScriptFlags } from "./OwnScript";
 import { DocView } from "./DocView";
 import { ShortsFields, shortsOk, VideoCard } from "./NewVideo";
 import { SettingsForm } from "./Settings";
@@ -254,10 +255,13 @@ function BriefTab({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   const plan = project.stage === "done" ? "finished" : snap.started ? "production" : project.planStatus;
   return (
     <div className="columns columns-wide">
+      <div>
       <section className="card">
         <h3 className="brief-head">Brief</h3>
         <EditEntry key={project.updatedAt} video={{ slug: project.slug, title: project.title, description: project.description, notes: project.notes, targetDurationSec: project.targetDurationSec, aspect: project.aspect, targetDate: project.targetDate, plan, started: snap.started }} onDone={onChanged} />
       </section>
+      <OwnScriptBrief key={`script-${snap.ownScript?.words ?? 0}`} snap={snap} onChanged={onChanged} />
+      </div>
       <section className="card">
         <h3>What this is for</h3>
         <p className="muted">
@@ -387,7 +391,8 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   const [asking, setAsking] = useState(false);
   const { stage } = snap;
   // A video that skips the script has no such step to show.
-  const steps = STAGES.filter((s) => s.stage !== "script" || snap.scriptFirst || stage.stage === "script" || snap.documents.script);
+  // Nor has a video built from the person's own script: the script was there before the outline.
+  const steps = STAGES.filter((s) => s.stage !== "script" || (!snap.ownScript && (snap.scriptFirst || stage.stage === "script" || snap.documents.script)));
   const at = steps.findIndex((s) => s.stage === stage.stage);
   const done = stage.stage === "done";
   const slug = snap.project.slug;
@@ -681,7 +686,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
   const [chosen, setChosen] = useState<PlanPart>();
   const part: PlanPart = chosen ?? (snap.project.shortFirst === "held" ? "shorts" : snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
   // A video that skips the script has no such part.
-  const parts = PLAN_PARTS.filter((p) => p.id !== "script" || snap.scriptFirst || snap.documents.script || snap.project.stage === "script");
+  const parts = PLAN_PARTS.filter((p) => p.id !== "script" || snap.scriptFirst || snap.documents.script || snap.project.stage === "script" || snap.ownScript);
   const state = (doc: Snapshot["documents"]["outline"]) => (!doc || doc.status === "superseded" ? undefined : doc.status === "approved" ? "✓" : "!");
   const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), script: state(snap.documents.script), shorts: snap.shorts.length ? String(snap.shorts.length) : undefined };
   return (
@@ -704,6 +709,7 @@ function PlanTab({ snap }: { snap: Snapshot }) {
               <h3>What you asked for</h3>
               <p className="brief">{snap.project.description}</p>
             </section>
+            <OwnScriptFlags snap={snap} />
             <ReopenOutline snap={snap} />
             {snap.chapters.length > 0 && (
               <section className="card">
@@ -729,12 +735,17 @@ function PlanTab({ snap }: { snap: Snapshot }) {
       {part === "script" && (
         <div className="columns columns-wide">
           <div>
-            <Doc title="Script" doc={snap.documents.script} empty="Written after the bible and the shared parts: every word of the narration, as one piece, before any scene is planned." />
+            <Doc
+              title={snap.ownScript ? "Your script, cut into chapters" : "Script"}
+              doc={snap.documents.script}
+              empty={snap.ownScript ? "Your script is cut into chapters when the outline is written. Until then it is on the Brief tab." : "Written after the bible and the shared parts: every word of the narration, as one piece, before any scene is planned."}
+            />
           </div>
           <div>
+            <OwnScriptFlags snap={snap} />
             <ExportScript snap={snap} />
             {snap.scriptRevision.canRevise && <ReviseScript snap={snap} />}
-            <section className="card">
+            <section className="card" hidden={Boolean(snap.ownScript)}>
               <h3>What this is for</h3>
               <p className="muted">
                 The whole narration, written in one go so that each chapter leads into the next and the video keeps one thread. Once you approve it, each chapter's scene list is cut from its section and keeps this wording.

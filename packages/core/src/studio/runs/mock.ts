@@ -102,6 +102,21 @@ export class MockStudioRunner implements StudioRunner {
 
     switch (req.run.targetKind) {
       case "outline": {
+        // The person's own script: it is cut where they put headings, or in two when they put none.
+        const own = await call("own_script_read");
+        if (own.exists) {
+          const paragraphs = own.paragraphs as { n: number; underHeading?: string; visualNote?: string }[];
+          const headed = paragraphs.filter((p) => p.underHeading);
+          const starts = headed.length && headed[0]!.n === 1 ? headed.map((p) => ({ title: p.underHeading!, fromParagraph: p.n })) : [{ title: "The question", fromParagraph: 1 }, ...(paragraphs.length > 3 ? [{ title: "How it works", fromParagraph: Math.ceil(paragraphs.length / 2) + 1 }] : [])];
+          await call("document_save", { kind: "outline", markdown: `# ${project.title}\n\n## Promise\n\nThe outline of the person's own script, in ${starts.length} chapter(s).\n\n${starts.map((c) => `## ${c.title}\n\nParagraphs: from ${c.fromParagraph}.`).join("\n\n")}${notes ? `\n\n_Revised: ${notes}_` : ""}` });
+          const hard = paragraphs.find((p) => /\b(live action|actor|crowd|celebrity)\b/i.test(p.visualNote ?? ""));
+          await call("script_chapters", {
+            chapters: starts.map((c) => ({ ...c, goal: "The viewer follows this part of the script" })),
+            flags: hard ? [{ kind: "visual", paragraph: hard.n, problem: "This visual note asks for something the studio cannot film.", suggestion: "Describe a drawing or a diagram that makes the same point." }] : [],
+          });
+          text = `Cut the person's script into ${starts.length} chapter(s).`;
+          break;
+        }
         // About two minutes a chapter once the video is long; one or two chapters for a short one.
         const count = project.targetDurationSec >= 300 ? Math.min(12, Math.round(project.targetDurationSec / 120)) : project.targetDurationSec >= 90 ? 2 : 1;
         const each = Math.round(project.targetDurationSec / count);
