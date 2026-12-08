@@ -300,26 +300,50 @@ export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean; /** Th
 }
 
 /** The task for one run: short, because the tools hold the details. */
-export function taskPrompt(project: Project, run: AgentRun, target: { label?: string; title?: string; /** For the outline: what the person gave the video to be built from, as a phrase. Left out when there is nothing. */ material?: string } = {}): string {
+export function taskPrompt(
+  project: Project,
+  run: AgentRun,
+  target: {
+    label?: string;
+    title?: string;
+    /** For the outline: what the person gave the video to be built from, as a phrase. Left out when there is nothing. */
+    material?: string;
+    /** For a Short that uses its long video's look: that video's title. */
+    look?: string;
+    /** For a run that changes one shared component after it was built: its name. */
+    part?: string;
+  } = {},
+): string {
   const notes = run.payload.notes?.trim();
   const video = `The video: "${project.title}".`;
   const revise = notes ? `\n\nThe person reviewed your last version and asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.` : "";
+  // A Short with its long video's look has no bible run and no shared parts of its own: the ones it has are that video's.
+  const look = target.look
+    ? {
+        outline: ` This Short uses the look of the long video it comes from, "${target.look}": that video's bible, colours, characters and shared components, which shared_list names. Call shared_list, and plan the key visual around one of them where it fits, so the Short is plainly part of the same video. No new bible is written and nothing new is built for it.`,
+        chapter: ` This Short uses the look of the long video it comes from, "${target.look}". shared_list names that video's characters and shared components, already built: build the pictures on them wherever one fits, named exactly as shared_list spells it, instead of describing something new that would be drawn differently.`,
+        scene: ` This Short uses the characters and shared components of the long video it comes from, "${target.look}". Where the plan shows something shared_list has, import it from there and do not draw it again.`,
+      }
+    : undefined;
   switch (run.targetKind) {
     case "outline":
-      return `${video} Write its outline and chapter plan.${project.reopened && !notes ? " The person approved an earlier outline and has reopened it to have it written again. You can read that one with document_read, but do not save it again as it is: plan the video afresh, save the new outline and set the chapter plan again." : ""}${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${revise}`;
+      return `${video} Write its outline and chapter plan.${look?.outline ?? ""}${project.reopened && !notes ? " The person approved an earlier outline and has reopened it to have it written again. You can read that one with document_read, but do not save it again as it is: plan the video afresh, save the new outline and set the chapter plan again." : ""}${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${revise}`;
     case "bible":
       return `${video} Write its bible, set the theme and plan the shared components.${revise}`;
     case "foundation":
+      if (target.part) {
+        return `${video} Change one shared component that is already built and in use: "${target.part}". Read it with shared_get, and save the changed file with shared_save under the same name. Scenes already import it, so keep its exported names and every prop it takes working as before; a new prop must be optional. Look at the picture shared_save returns. Do not build or change any other shared component.\n\nThe person asks for this change:\n\n${notes ?? ""}\n\nChange what they ask and keep everything else.`;
+      }
       return `${video} Build the shared components on the build list.${revise}`;
     case "script":
       return `${video} Write its script: the whole narration, chapter by chapter, as one piece.${revise}`;
     case "chapter":
-      return `${video} Write the scene list of chapter ${target.label}: "${target.title}". Your chapter's id is ${run.targetId}.${revise}`;
+      return `${video} Write the scene list of chapter ${target.label}: "${target.title}". Your chapter's id is ${run.targetId}.${look?.chapter ?? ""}${revise}`;
     case "thumbnail":
       return `${video} Design its thumbnail and write its image prompt.${revise}`;
     case "research":
       return `${video} Search the web for what it could rest on and propose it.${notes ? `\n\nThe person asks you to look for this in particular:\n\n${notes}` : ""}`;
     case "scene":
-      return `${video} Build scene ${target.label}: "${target.title}". Your scene's id is ${run.targetId}.${revise}`;
+      return `${video} Build scene ${target.label}: "${target.title}". Your scene's id is ${run.targetId}.${look?.scene ?? ""}${revise}`;
   }
 }

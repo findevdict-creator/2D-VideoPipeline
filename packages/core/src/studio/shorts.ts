@@ -8,6 +8,7 @@ import { latestDocument, readDocument } from "./store/documents.js";
 import { getResearch } from "./research.js";
 import { syncFromLongVideo, syncSharedAssets } from "./store/groups.js";
 import { createProject, getProject, shortsOf, type Project } from "./store/projects.js";
+import { takeLook } from "./shortLook.js";
 import type { Studio } from "./studio.js";
 
 export const SHORTS_MAX_COUNT = 10;
@@ -109,7 +110,13 @@ export function shortDescription(idea: ShortIdea, lengthSec: number, of: Pick<Pr
  * Plan Shorts from a video and make each one as a video of its own: 9:16, the length asked
  * for, inside that video, with the same voice, look, research and files. Nothing is started here.
  */
-export async function createShorts(studio: Studio, projectId: string, request: ShortsRequest, signal?: AbortSignal): Promise<Project[]> {
+export async function createShorts(
+  studio: Studio,
+  projectId: string,
+  request: ShortsRequest,
+  signal?: AbortSignal,
+  opts: { /** Each Short uses this video's look and shared components instead of getting its own. */ sharesLook?: boolean } = {},
+): Promise<Project[]> {
   const { count, lengthSec } = checkShortsRequest(request);
   const of = getProject(studio, projectId);
   if (of.kind !== "video") throw new Error("Shorts are planned from a video.");
@@ -133,13 +140,82 @@ export async function createShorts(studio: Studio, projectId: string, request: S
         settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked ? { theme } : {}) },
         groupId: of.groupId ?? undefined,
       },
-      { shortOf: of.id, shortIdea: idea.angle },
+      { shortOf: of.id, shortIdea: idea.angle, sharesLook: opts.sharesLook },
     );
     await syncSharedAssets(studio, short.id);
     await syncFromLongVideo(studio, short.id);
+    takeLook(studio, short.id);
     made.push(getProject(studio, short.id));
   }
   return made;
+}
+
+/** The longest a prompt for one Short may be, in characters. */
+export const SHORT_PROMPT_MAX = 4000;
+
+export interface ShortFromPrompt {
+  /** What the Short should be about, in the person's words. */
+  prompt: string;
+  lengthSec: number;
+  title?: string;
+  /** Use the long video's look and shared components. On unless switched off. */
+  sharesLook?: boolean;
+}
+
+/** Bring a request for one Short inside what is allowed, or say what is wrong with it. */
+export function checkShortFromPrompt(input: { prompt?: unknown; lengthSec?: unknown; title?: unknown; sharesLook?: unknown }): Required<Omit<ShortFromPrompt, "title">> & { title?: string } {
+  const text = typeof input.prompt === "string" ? input.prompt.trim() : "";
+  if (text.length < 10) throw new Error("Say what the Short should be about, in at least a sentence.");
+  if (text.length > SHORT_PROMPT_MAX) throw new Error(`Keep what the Short is about under ${SHORT_PROMPT_MAX} characters.`);
+  const { lengthSec } = checkShortsRequest({ count: 1, lengthSec: input.lengthSec });
+  const title = clean(input.title).slice(0, 100);
+  return { prompt: text, lengthSec, sharesLook: input.sharesLook !== false, ...(title.length >= 2 ? { title } : {}) };
+}
+
+/** A title from what the person asked for: its first sentence, cut at a word. */
+function titleOf(text: string): string {
+  const first = clean(text.split(/\r?\n/)[0]).replace(/^(make|write|create|do)\s+(me\s+)?(a|one)\s+(youtube\s+)?short\s+(about|on|of|that|where|showing)\s+/i, "").split(/(?<=[.!?])\s/)[0]!.replace(/[.!?]+$/, "");
+  if (first.length <= 60) return first.length >= 2 ? first[0]!.toUpperCase() + first.slice(1) : "A Short";
+  const cut = first.slice(0, 60);
+  const short = cut.slice(0, Math.max(cut.lastIndexOf(" "), 20));
+  return short[0]!.toUpperCase() + short.slice(1);
+}
+
+/**
+ * Make one Short inside a video from what the person asks for. Nothing is planned by Claude
+ * here: the Short is made as a video of its own, 9:16, with the long video's voice, research
+ * and files, and its outline is written from the person's words. Unless switched off it
+ * uses the long video's look, so its scenes are written around that video's shared
+ * components and characters. Nothing is started here.
+ */
+export async function createShortFromPrompt(studio: Studio, projectId: string, request: ShortFromPrompt): Promise<Project> {
+  const { prompt: asked, lengthSec, title, sharesLook } = checkShortFromPrompt(request);
+  const of = getProject(studio, projectId);
+  if (of.kind !== "video") throw new Error("A Short is made from a video.");
+  if (of.shortOf) throw new Error("This video is itself a Short. Make another Short from its long video.");
+  const { voice, theme, tone, audience, captions, sfx, images, sceneTypes } = of.settings;
+  const short = createProject(
+    studio,
+    {
+      title: title ?? titleOf(asked),
+      description: [
+        `A YouTube Short of ${lengthSec} seconds, vertical, that stands on its own. This is what the person asked for:`,
+        asked,
+        `It tells one thing only, and does not summarise the longer video it comes from, "${of.title}". That video was described like this:`,
+        of.description,
+      ].join("\n\n"),
+      aspect: "9:16",
+      targetDurationSec: lengthSec,
+      fps: of.fps,
+      settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked ? { theme } : {}) },
+      groupId: of.groupId ?? undefined,
+    },
+    { shortOf: of.id, shortIdea: clean(asked).slice(0, 300), sharesLook },
+  );
+  await syncSharedAssets(studio, short.id);
+  await syncFromLongVideo(studio, short.id);
+  takeLook(studio, short.id);
+  return getProject(studio, short.id);
 }
 
 export { shortsOf };

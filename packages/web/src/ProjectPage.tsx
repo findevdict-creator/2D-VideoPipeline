@@ -841,6 +841,12 @@ function Shorts({ snap }: { snap: Snapshot }) {
   // Starts from the Shorts settings of the video, which it may inherit from its project or the studio.
   const [want, setWant] = useState({ count: snap.project.settings.shorts.count, lengthSec: snap.project.settings.shorts.lengthSec });
   const [start, setStart] = useState(true);
+  // Offered once the long video has a look to share: an approved bible.
+  const [sharesLook, setSharesLook] = useState(snap.look.ready);
+  const [prompt, setPrompt] = useState("");
+  const [oneLength, setOneLength] = useState(snap.project.settings.shorts.lengthSec);
+  const { go: navigate } = useRoute();
+  const parts = snap.look.parts === 1 ? "1 shared part" : `${snap.look.parts} shared parts`;
   if (snap.shortOf) {
     return (
       <section className="card">
@@ -850,6 +856,24 @@ function Shorts({ snap }: { snap: Snapshot }) {
           video's Plan tab.
         </p>
         {snap.project.shortIdea && <p className="muted">Its angle: {snap.project.shortIdea}</p>}
+        <p>
+          {snap.project.sharesLook
+            ? snap.look.held
+              ? "It uses that video's look: its bible, colours, characters and shared parts. It has none of its own to make, and gets every change made to them there."
+              : snap.look.ready
+                ? "It will use that video's look: its bible, colours, characters and shared parts are taken when this Short's outline is approved."
+                : "It is set to use that video's look, but that video has no approved bible yet. If it still has none when this Short's outline is approved, this Short gets a look of its own."
+            : "It has a look of its own: its own bible, colours and shared parts."}{" "}
+          {snap.project.stage === "outline" && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => act(() => api.useLongVideoLook(snap.project.slug, !snap.project.sharesLook), snap.project.sharesLook ? "This Short gets a look of its own." : "This Short uses the long video's look and shared parts.")}
+            >
+              {snap.project.sharesLook ? "Give it a look of its own" : "Use the long video's look and shared parts"}
+            </button>
+          )}
+        </p>
       </section>
     );
   }
@@ -863,7 +887,7 @@ function Shorts({ snap }: { snap: Snapshot }) {
         </p>
         <div className="row wrap">
           <ShortsFields count={want.count} lengthSec={want.lengthSec} limits={snap.shortLimits} onChange={setWant} />
-          <button className="btn btn-primary" disabled={busy || !shortsOk(want, snap.shortLimits)} onClick={() => act(() => api.planShorts(snap.project.slug, { ...want, start }), "Planned. They are listed below.")}>
+          <button className="btn btn-primary" disabled={busy || !shortsOk(want, snap.shortLimits)} onClick={() => act(() => api.planShorts(snap.project.slug, { ...want, start, sharesLook: sharesLook && snap.look.ready }), "Planned. They are listed below.")}>
             {busy ? "Planning the Shorts…" : snap.shorts.length ? "Plan more Shorts" : "Plan the Shorts"}
           </button>
         </div>
@@ -873,6 +897,7 @@ function Shorts({ snap }: { snap: Snapshot }) {
             Write their outlines straight away <span className="muted small">· off: each Short waits until you start it, so you can add files or drop one first</span>
           </span>
         </label>
+        <LookCheck checked={sharesLook} ready={snap.look.ready} parts={parts} onChange={setSharesLook} />
         {snap.project.stage === "outline" && !snap.project.shortFirst && (
           <p className="muted small">
             Want to see how a Short does before making the full video?{" "}
@@ -896,6 +921,42 @@ function Shorts({ snap }: { snap: Snapshot }) {
           </p>
         )}
       </section>
+      <section className="card">
+        <h3>Write a Short from this video</h3>
+        <p className="muted">
+          Say what the Short should be about, and Claude writes it as a Short of this video: with its voice, research and assets{snap.look.ready ? `, and around its look and ${parts}, so its characters and diagrams are the ones this video already has` : ""}.
+        </p>
+        <textarea rows={3} maxLength={4000} value={prompt} placeholder="For example: the moment the second clock disagrees with the first, told as one surprising fact." onChange={(e) => setPrompt(e.target.value)} />
+        <div className="row wrap">
+          <label>
+            Length
+            <select value={oneLength} onChange={(e) => setOneLength(Number(e.target.value))}>
+              {[...new Set([15, 30, 45, 60, 90, 120, 180, oneLength])]
+                .filter((sec) => sec >= snap.shortLimits.minSec && sec <= snap.shortLimits.maxSec)
+                .sort((a, b) => a - b)
+                .map((sec) => (
+                  <option key={sec} value={sec}>
+                    {sec} seconds
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            className="btn btn-primary"
+            disabled={busy || prompt.trim().length < 10}
+            onClick={() =>
+              act(async () => {
+                const made = await api.writeShort(snap.project.slug, { prompt, lengthSec: oneLength, sharesLook: sharesLook && snap.look.ready, start });
+                setPrompt("");
+                navigate(`/p/${encodeURIComponent(made.short)}`);
+              }, start ? "Made. Claude is writing its outline from what you asked." : "Made. Start its outline when you are ready.")
+            }
+          >
+            {busy ? "Making the Short…" : "Write this Short"}
+          </button>
+        </div>
+        <LookCheck checked={sharesLook} ready={snap.look.ready} parts={parts} onChange={setSharesLook} />
+      </section>
       {snap.shorts.length > 0 && (
         <div className="grid">
           {snap.shorts.map((v) => (
@@ -904,6 +965,23 @@ function Shorts({ snap }: { snap: Snapshot }) {
         </div>
       )}
     </>
+  );
+}
+
+/** Whether new Shorts use the long video's look and shared parts. Only offered once that video has an approved bible. */
+function LookCheck({ checked, ready, parts, onChange }: { checked: boolean; ready: boolean; parts: string; onChange: (on: boolean) => void }) {
+  return (
+    <label className="check shorts-start">
+      <input type="checkbox" checked={checked && ready} disabled={!ready} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Use this video's look and shared parts{" "}
+        <span className="muted small">
+          {ready
+            ? `· its bible, colours and ${parts}. The Short skips its own bible and shared parts and follows changes made here. Off: it gets a look of its own`
+            : "· available once this video's bible is approved. Until then a Short gets a look of its own"}
+        </span>
+      </span>
+    </label>
   );
 }
 
@@ -1368,6 +1446,7 @@ function SharedTab({ snap }: { snap: Snapshot }) {
               <div className="row wrap centred">
                 <h3>{s.name}</h3>
                 {s.kind === "character" && <Chip>Character</Chip>}
+                {s.fromLongVideo && <Chip tone="busy">From the long video</Chip>}
                 <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>
                   {s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}
                 </Chip>
@@ -1385,6 +1464,7 @@ function SharedTab({ snap }: { snap: Snapshot }) {
                   <pre className="code">{s.code}</pre>
                 </details>
               )}
+              {s.currentVersion > 0 && <SharedChange snap={snap} part={s} />}
             </section>
           );
         })}
@@ -1406,6 +1486,36 @@ function SharedTab({ snap }: { snap: Snapshot }) {
         </section>
       )}
     </>
+  );
+}
+
+/** Ask for a change to a shared part that is already built, and approve the new version. Scenes that draw it are rendered again by themselves. */
+function SharedChange({ snap, part }: { snap: Snapshot; part: Snapshot["shared"][number] }) {
+  const [busy, act] = useAction();
+  const [notes, setNotes] = useState("");
+  const users = snap.scenes.filter((s) => s.uses.includes(part.name)).length;
+  if (part.changing) return <p className="muted small">Claude is working on it now. The scenes that draw it are rendered again when it is done.</p>;
+  // While the shared parts are the stage, changes are asked for and approved with the stage.
+  if (snap.project.stage === "foundation" || snap.reopen.reopened) return null;
+  return (
+    <details>
+      <summary>Ask for a change</summary>
+      <p className="muted small">
+        Claude saves a new version. {users ? `The ${users === 1 ? "scene that draws" : `${users} scenes that draw`} it ${users === 1 ? "is" : "are"}` : "Every scene that draws it is"} rendered again with it and shown under “Needs your review”, approved ones
+        included{snap.shorts.length ? ", and Shorts that use this video's look get it too" : ""}.{part.fromLongVideo ? " Changed here, it becomes this Short's own and no longer follows the long video." : ""}
+      </p>
+      <textarea rows={2} value={notes} placeholder="What should change?" onChange={(e) => setNotes(e.target.value)} />
+      <div className="row wrap">
+        <button className="btn" disabled={busy || !notes.trim()} onClick={() => act(async () => (await api.reviseShared(snap.project.slug, part.name, notes), setNotes("")), "Claude is changing it.")}>
+          Change it
+        </button>
+        {part.status === "needs_review" && (
+          <button className="btn" disabled={busy} onClick={() => act(() => api.approveShared(snap.project.slug, part.name), "Approved.")}>
+            Approve version {part.currentVersion}
+          </button>
+        )}
+      </div>
+    </details>
   );
 }
 

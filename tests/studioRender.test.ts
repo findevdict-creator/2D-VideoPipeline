@@ -153,13 +153,13 @@ test("checking a scene reports code problems before anything is rendered", async
 });
 
 test("every scene type has a renderer, and one that needs something not installed is not offered", async () => {
-  assert.deepEqual(knownSceneTypes().sort(), ["blender", "footage", "illustration", "manim", "r3f", "remotion-2d"]);
+  assert.deepEqual(knownSceneTypes().sort(), ["blender", "cartoon", "footage", "illustration", "manim", "r3f", "remotion-2d"]);
   // A studio whose Pythons are not there: Manim and Blender scenes cannot be built, the rest can.
   const none = path.join(os.tmpdir(), "no-such-python");
   const studio = await tempStudio({ render: { manim: { python: none, timeoutSec: 600, latex: "auto" }, blender: { python: none } } });
   assert.deepEqual(availableSceneTypes(studio).sort(), ["footage", "illustration", "r3f", "remotion-2d"]);
   const missing = unavailableSceneTypes(studio);
-  assert.deepEqual(missing.map((m) => m.type).sort(), ["blender", "manim"]);
+  assert.deepEqual(missing.map((m) => m.type).sort(), ["blender", "cartoon", "manim"]);
   assert.match(missing.find((m) => m.type === "manim")!.why, /npm run setup:manim/);
   assert.match(missing.find((m) => m.type === "blender")!.why, /npm run setup:blender/);
   studio.close();

@@ -22,7 +22,7 @@ import type { Studio } from "./studio.js";
 import { getChapter, listChapters, syncChapterStatus, updateChapter, type Chapter, type ChapterStatus } from "./store/chapters.js";
 import type { Clip, ClipQuality } from "./store/clips.js";
 import { approveDocument, latestDocument } from "./store/documents.js";
-import { getProject, holdForShorts, projectPaths, setShortFirst, updateProject, type Project } from "./store/projects.js";
+import { getProject, holdForShorts, longVideoOf, projectPaths, setSharesLook, setShortFirst, updateProject, type Project } from "./store/projects.js";
 import { syncFromLongVideo } from "./store/groups.js";
 import { prepareDocument } from "./documents.js";
 import { describeMaterial, videoMaterial } from "./material.js";
@@ -33,7 +33,8 @@ import { addReview, approveScene, beginVersion, currentVersion, getScene, getVer
 import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
-import { approveShared, listShared } from "./store/shared.js";
+import { approveShared, getShared, listShared } from "./store/shared.js";
+import { holdsLook, shortsSharingLook, takeLook } from "./shortLook.js";
 import { ensureVoice, getVoiceTrack } from "./voice.js";
 
 export interface StageStatus {
@@ -230,6 +231,12 @@ export class Orchestrator {
     // A Short works from what its long video has, so anything added there since is brought over before the run reads the video.
     if (project.shortOf) {
       for (const copy of await syncFromLongVideo(studio, project.id).catch(() => [])) if (copy.kind === "document") await prepareDocument(studio, copy).catch(() => {});
+      // One that shares the long video's look also gets its shared components as they are now.
+      try {
+        takeLook(studio, project.id);
+      } catch (err) {
+        appendRunLog(studio, run, "info", `The long video's look could not be brought up to date: ${(err as Error).message}`);
+      }
     }
     const p = projectPaths(studio, project);
     const log = (kind: Parameters<typeof appendRunLog>[2], text: string) => appendRunLog(studio, run, kind, text);
@@ -253,7 +260,9 @@ export class Orchestrator {
 
     // The outline is told what there is to plan around. With no documents and no files it is told nothing, and plans from the description.
     const material = run.targetKind === "outline" ? describeMaterial(videoMaterial(studio, project.id)) : "";
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}) });
+    const look = project.sharesLook && holdsLook(studio, project.id) ? longVideoOf(studio, project)?.title : undefined;
+    const part = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId)?.name : undefined;
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
@@ -766,6 +775,11 @@ export class Orchestrator {
         // A reopened outline: what was written after the old one is written again from this one, stage by stage.
         redoAfterOutline(studio, projectId);
         next("bible");
+        // A Short that uses its long video's look has that video's bible and shared components, so it goes straight on to its words.
+        if (getProject(studio, projectId).sharesLook) {
+          takeLook(studio, projectId);
+          if (holdsLook(studio, projectId)) next(listShared(studio, projectId).some((s) => s.status !== "approved") ? "foundation" : writing());
+        }
         // Short first: the long video stops here, with its outline approved, and only its Shorts go on.
         if (getProject(studio, projectId).shortFirst === "waiting") return holdForShorts(studio, projectId);
         break;
@@ -781,8 +795,9 @@ export class Orchestrator {
           if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Assets first.");
           for (const member of cast) if (!member.card.approved) approveCard(studio, member.assetId);
         }
-        for (const s of listShared(studio, projectId)) approveShared(studio, projectId, s.name, notes);
+        for (const s of listShared(studio, projectId)) if (s.status !== "approved") approveShared(studio, projectId, s.name, notes);
         next(writing());
+        this.shareLook(projectId);
         break;
       case "script":
         approveDocument(studio, latestDocument(studio, projectId, "script")!.id, notes);
@@ -808,6 +823,92 @@ export class Orchestrator {
     }
     this.startStage(projectId);
     return getProject(studio, projectId);
+  }
+
+  // ---------- Shared components after they are approved ----------
+
+  /**
+   * Change a shared component or character that is already built, at any point of the video.
+   * Claude saves a new version of that one component. Every scene that draws it is then out of
+   * date and is rendered again with it, and comes back for review, approved scenes included:
+   * the rendered scene is where the change is judged. Shorts that use this video's look get the new version
+   * the same way.
+   */
+  reviseShared(projectId: string, name: string, notes: string): AgentRun {
+    const { studio } = this;
+    const asset = getShared(studio, projectId, name);
+    if (!notes.trim()) throw new Error(`Say what should change about ${asset.name}.`);
+    if (!asset.currentVersion) throw new Error(`${asset.name} has not been built yet. It is built with the other shared parts.`);
+    this.holdWhileReopened(projectId);
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
+    return this.startRun({ projectId, kind: "foundation", targetId: asset.id, notes: notes.trim(), task: "revise" }, () => {
+      this.afterSharedChange(projectId);
+    });
+  }
+
+  /** Approve one shared component as it is now, outside the shared-parts stage. Only people call this. */
+  approveSharedPart(projectId: string, name: string, notes = ""): void {
+    const { studio } = this;
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is still working on the shared parts.");
+    approveShared(studio, projectId, name, notes);
+    this.shareLook(projectId);
+  }
+
+  /** After a shared component changed: the scenes that draw it are rendered again, here and in the Shorts that use this video's look. */
+  private afterSharedChange(projectId: string) {
+    const { studio } = this;
+    const refresh = (id: string) => {
+      const project = getProject(studio, id);
+      if (!listScenes(studio, id).some((s) => s.status === "stale")) return;
+      // A finished video whose picture changed is no longer finished: it waits for a new render.
+      if (project.stage === "done") updateProject(studio, id, { stage: "assembly" });
+      if (!this.stopped) this.rebuildStale(id);
+    };
+    refresh(projectId);
+    for (const short of this.shareLook(projectId)) refresh(short);
+  }
+
+  /** Bring the Shorts that use this video's look up to date with it. Returns the Shorts that changed. */
+  private shareLook(projectId: string): string[] {
+    const { studio } = this;
+    const changed: string[] = [];
+    for (const short of shortsSharingLook(studio, projectId)) {
+      try {
+        const taken = takeLook(studio, short.id);
+        if (taken.bible || taken.shared.length || taken.staleScenes.length) changed.push(short.id);
+      } catch (err) {
+        studio.emit("notice", { projectId: short.id, data: { level: "error", message: `"${short.title}" could not take the long video's shared parts: ${(err as Error).message}` } });
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Have a Short use its long video's look, or get one of its own after all. Chosen while
+   * the Short is at its outline, because the next step is where the two ways part: with the
+   * long video's look, the Short has no bible or shared parts of its own to make.
+   */
+  useLongVideoLook(projectId: string, on: boolean): Project {
+    const { studio } = this;
+    const short = getProject(studio, projectId);
+    const parent = longVideoOf(studio, short);
+    if (!parent) throw new Error("Only a Short can use the look of its long video.");
+    if (Boolean(short.sharesLook) === on) return short;
+    if (short.stage !== "outline") {
+      throw new Error(
+        on
+          ? "This Short already has a look of its own. Reopen its outline first: approving the outline again then gives it the long video's look."
+          : "This Short was written around the long video's look. Reopen its outline first: approving the outline again then gives it a look of its own.",
+      );
+    }
+    setSharesLook(studio, short.id, on);
+    if (on) takeLook(studio, short.id);
+    else {
+      // What was copied is no longer its bible; the bible stage writes one.
+      studio.db.run("UPDATE documents SET status = 'superseded' WHERE project_id = ? AND kind = 'bible' AND created_by = 'long-video' AND status <> 'superseded'", [short.id]);
+      studio.emit("document.changed", { projectId: short.id, data: { kind: "bible" } });
+    }
+    return getProject(studio, short.id);
   }
 
   /**
