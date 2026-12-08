@@ -14,6 +14,7 @@ import { REFERENCE_ROLES } from "@studio/core/studio/model/asset";
 import { BacklogEntrySchema, NewProjectSchema, ProjectSettingsSchema, type ProjectSettings } from "@studio/core/studio/model/project";
 import type { Studio } from "@studio/core/studio/studio";
 import { deleteAsset, getAsset, importAsset, setProjectReference, setSceneReference, updateAsset } from "@studio/core/studio/store/assets";
+import { approveCard, castSheet, drawingInfo, saveCard } from "@studio/core/studio/cartoon";
 import { assetPreview } from "@studio/core/studio/assets/preview";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { getChapter } from "@studio/core/studio/store/chapters";
@@ -31,6 +32,7 @@ import { writeRetentionCheck } from "@studio/core/studio/retention";
 import { writeCoherenceCheck } from "@studio/core/studio/coherence";
 import { confirmAnswerCheck, writeAnswerCheck } from "@studio/core/studio/answer";
 import { getRun, readRunLog } from "@studio/core/studio/store/runs";
+import { usageReport } from "@studio/core/studio/usage";
 import { chooseColours, deleteScene, getScene, moveScene, rollbackScene, setTheme, updatePlan } from "@studio/core/studio/store/scenes";
 import { closeSharedRequest } from "@studio/core/studio/store/shared";
 import { Orchestrator } from "@studio/core/studio/workflow";
@@ -44,7 +46,7 @@ import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, create
 import { blenderView, changeSettings, describeSettings, promoteSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import type { Asset } from "@studio/core/studio/store/assets";
-import { assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
+import { castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
 const WEB_DIR = path.join(REPO_ROOT, "packages", "web");
 const MAX_JSON = 2 * 1024 * 1024;
@@ -89,6 +91,14 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
    * document's text are made ready in the background.
    */
   const prepare = (asset: Asset) => {
+    // A cast member's sheet is drawn ahead, so its card opens with pictures.
+    if (asset.kind === "drawing") {
+      background(
+        o.lanes
+          .run("renders", () => castSheet(studio, asset.id))
+          .then(() => studio.emit("asset.changed", { projectId: asset.projectId, targetId: asset.id })),
+      );
+    }
     // A model's pictures take a browser to draw. The stand-in runner goes without unless a browser is set.
     if (asset.kind === "model" && (studio.config.runner !== "mock" || studio.config.render.browserExecutable)) {
       background(
@@ -653,7 +663,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       const asset = await importAsset(studio, project.id, tmp, { originalName: name });
       prepare(asset);
       await share(project.id);
-      return { id: asset.id, kind: asset.kind, warnings: (asset.meta.model as ModelInfo | undefined)?.warnings ?? [] };
+      return { id: asset.id, kind: asset.kind, warnings: (asset.meta.model as ModelInfo | undefined)?.warnings ?? drawingInfo(asset)?.warnings ?? [] };
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -689,7 +699,26 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     pushSharedDetails(studio, asset.id);
     return { ok: true };
   });
+  // ---------- The cast of a story: Grease Pencil files and their cards ----------
+  route("GET", "/api/assets/:asset/sheet", ({ params }) => refuse(() => o.lanes.run("renders", () => castSheetView(studio, params.asset!))));
+  route("PUT", "/api/assets/:asset/card", ({ params, body }) =>
+    refuse(() => {
+      const saved = saveCard(studio, params.asset!, body?.card ?? {}, body?.approve === true ? { approve: true } : {});
+      if (!saved.ok) throw new Error(saved.problems.join(" "));
+      pushSharedDetails(studio, params.asset!);
+      return { card: saved.card };
+    }),
+  );
+  route("POST", "/api/assets/:asset/card/approve", ({ params, body }) =>
+    refuse(() => {
+      const card = approveCard(studio, params.asset!, body?.approved !== false);
+      pushSharedDetails(studio, params.asset!);
+      return { card };
+    }),
+  );
   // Files this video can take from the project's shared assets, from other projects and from other videos.
+  // What the video's runs cost, by stage and by scene.
+  route("GET", "/api/projects/:project/usage", ({ params }) => refuse(() => usageReport(studio, getProject(studio, params.project!).id)));
   route("GET", "/api/projects/:project/sources", ({ params }) => ({ sources: sourceList(studio, params.project!) }));
   route("POST", "/api/projects/:project/assets/copy", ({ params, body }) =>
     refuse(async () => {

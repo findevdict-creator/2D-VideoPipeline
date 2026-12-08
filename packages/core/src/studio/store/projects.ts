@@ -3,7 +3,7 @@ import path from "node:path";
 import { slugify } from "../../production.js";
 import { dimensions } from "../../render/project.js";
 import { newId, nowIso } from "../ids.js";
-import { ASPECTS, BacklogEntrySchema, NewProjectSchema, ProjectSettingsSchema, type NewProject, type ProjectSettings, type ProjectStage } from "../model/project.js";
+import { ASPECTS, BacklogEntrySchema, NewProjectSchema, ProjectSettingsSchema, type NewProject, type ProjectSettings, type ProjectStage, type VideoMode } from "../model/project.js";
 import type { Studio } from "../studio.js";
 import { fromRow, fromRows } from "./mapping.js";
 import { diffLeaves, deepMerge, readLayer, settingsFor, writeLayer, type Tree } from "./settingsLayers.js";
@@ -22,6 +22,8 @@ export interface Project {
   fps: number;
   targetDurationSec: number;
   stage: ProjectStage;
+  /** "story" for a cartoon made from Grease Pencil drawings; every other video is an "explainer". */
+  mode: VideoMode;
   settings: ProjectSettings;
   /** The project this video is grouped under, if any. "Project" there is the person's word: see store/groups.ts. */
   groupId: string | null;
@@ -132,8 +134,8 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
   const id = newId("prj");
   const stamp = nowIso();
   studio.db.run(
-    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, short_of, short_idea, shares_look, short_first, notes, target_date, plan_status, created_at, updated_at)
-     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :shortOf, :shortIdea, :sharesLook, :shortFirst, :notes, :targetDate, :planStatus, :stamp, :stamp)`,
+    `INSERT INTO projects (id, slug, title, description, aspect, width, height, fps, target_duration_sec, stage, settings_json, group_id, kind, mode, short_of, short_idea, shares_look, short_first, notes, target_date, plan_status, created_at, updated_at)
+     VALUES (:id, :slug, :title, :description, :aspect, :width, :height, :fps, :target, 'outline', :settings, :group, :kind, :mode, :shortOf, :shortIdea, :sharesLook, :shortFirst, :notes, :targetDate, :planStatus, :stamp, :stamp)`,
     {
       id,
       slug,
@@ -147,6 +149,7 @@ export function createProject(studio: Studio, input: NewProject, extras: NewProj
       settings: JSON.stringify(settings),
       group: group?.id ?? null,
       kind: extras.kind ?? "video",
+      mode: data.mode ?? "explainer",
       shortOf: extras.shortOf ?? null,
       shortIdea: extras.shortIdea ?? "",
       sharesLook: extras.sharesLook && extras.shortOf ? 1 : 0,

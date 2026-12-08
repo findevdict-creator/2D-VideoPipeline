@@ -6,6 +6,7 @@ import type { PipelineConfig } from "../../config.js";
 import { BLENDER_DIR, REPO_ROOT } from "../../paths.js";
 import { ffmpeg } from "../media/ffmpeg.js";
 import type { BlenderSettings, ThreeEngine } from "../model/project.js";
+import type { SceneType } from "../model/scene.js";
 import { projectPaths } from "../store/projects.js";
 import type { Studio } from "../studio.js";
 import { libHash, renderClip, renderStills, templateBundle } from "./remotion.js";
@@ -53,7 +54,8 @@ export interface BlenderStatus {
   why: string | null;
 }
 
-interface BlenderAnswer {
+export interface BlenderAnswer {
+  [key: string]: unknown;
   ok: boolean;
   problems?: string[];
   warnings?: string[];
@@ -71,7 +73,7 @@ interface BlenderAnswer {
   trace?: string;
 }
 
-function parseAnswer(stdout: string): BlenderAnswer | undefined {
+export function parseAnswer(stdout: string): BlenderAnswer | undefined {
   const line = stdout.split(/\r?\n/).reverse().find((l) => l.startsWith("STUDIO_RESULT "));
   if (!line) return undefined;
   try {
@@ -132,7 +134,7 @@ export function forgetBlenderStatus() {
 }
 
 /** Run one job in Python. Stops it when it takes longer than the limit. */
-function runBlender(config: PipelineConfig, job: Record<string, unknown>, cwd: string, timeoutSec: number, onProgress?: (done: number, total: number) => void): Promise<BlenderAnswer> {
+export function runBlender(config: PipelineConfig, job: Record<string, unknown>, cwd: string, timeoutSec: number, onProgress?: (done: number, total: number) => void): Promise<BlenderAnswer> {
   const python = resolveBlenderPython(config);
   fs.mkdirSync(cwd, { recursive: true });
   return new Promise((resolve, reject) => {
@@ -215,14 +217,26 @@ const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
  * as a footage scene, so its entrance, labels, captions and encoding match every other clip.
  */
 export class BlenderRenderer implements Renderer {
-  readonly type = "blender" as const;
-  readonly revision = "1";
+  readonly type: SceneType = "blender";
+  readonly revision: string = "1";
+  /** What the Python side builds the scene on: nothing for a 3D scene, "cartoon" for the flat stage. */
+  protected readonly kind: string | undefined = undefined;
+
+  /** A hash of the Python this kind of scene is built with. */
+  protected helperHash(): string {
+    return blenderHelperHash();
+  }
+
+  /** The engine this scene is rendered with. */
+  protected engineOf(ctx: RenderContext): BlenderEngine {
+    return engineFor(ctx.studio, ctx.settings.three.engine, ctx.log);
+  }
 
   unavailable(studio: Studio): string | null {
     return blenderStatus(studio.config).why;
   }
 
-  private source(ctx: RenderContext): string | undefined {
+  protected source(ctx: RenderContext): string | undefined {
     return ctx.sourceFile && fs.existsSync(ctx.sourceFile) ? fs.readFileSync(ctx.sourceFile, "utf8") : undefined;
   }
 
@@ -231,7 +245,7 @@ export class BlenderRenderer implements Renderer {
   }
 
   /** The scene's data as Python reads it: its look, its length, when each cue is spoken, and where its model files are. */
-  private sceneData(ctx: RenderContext) {
+  protected sceneData(ctx: RenderContext): Record<string, unknown> {
     const { data } = ctx;
     const scene = data.scenes[0]!;
     const p = projectPaths(ctx.studio, ctx.project);
@@ -262,7 +276,7 @@ export class BlenderRenderer implements Renderer {
     const text = JSON.stringify(this.sceneData(ctx), null, 2) + "\n";
     const dataFile = path.join(dir, "data.json");
     if (!fs.existsSync(dataFile) || fs.readFileSync(dataFile, "utf8") !== text) fs.writeFileSync(dataFile, text);
-    const key = sha(JSON.stringify([code, text.replace(/"file": "[^"]*",?\n/g, ""), blenderHelperHash(), blenderStatus(ctx.studio.config).version, this.revision]));
+    const key = sha(JSON.stringify([code, text.replace(/"file": "[^"]*",?\n/g, ""), this.helperHash(), blenderStatus(ctx.studio.config).version, this.revision]));
     return { dir, dataFile, key };
   }
 
@@ -281,7 +295,7 @@ export class BlenderRenderer implements Renderer {
     }
     if (!answer) {
       // Builds the scene without rendering it: finds errors and works out where its named points are on screen.
-      answer = await runBlender(ctx.studio.config, { mode: "check", source: ctx.sourceFile, data: dataFile }, dir, 300);
+      answer = await runBlender(ctx.studio.config, { mode: "check", kind: this.kind, source: ctx.sourceFile, data: dataFile }, dir, 300);
       fs.writeFileSync(cacheFile, JSON.stringify({ key, answer }));
     }
     notes.push(...(answer.warnings ?? []));
@@ -300,7 +314,7 @@ export class BlenderRenderer implements Renderer {
     const status = blenderStatus(ctx.studio.config);
     if (!status.available) throw new Error(status.why!);
     const b = ctx.settings.three.blender;
-    const engine = engineFor(ctx.studio, ctx.settings.three.engine, ctx.log);
+    const engine = this.engineOf(ctx);
     const settings = renderSettings(b, engine, final);
     const { dir, dataFile, key } = this.prepare(ctx, code);
     const share = final ? b.resolutionPercent / 100 : 1;
@@ -325,7 +339,7 @@ export class BlenderRenderer implements Renderer {
       onProgress(0.01);
       const answer = await runBlender(
         ctx.studio.config,
-        { mode: "render", source: ctx.sourceFile, data: dataFile, outDir, width, height, settings, frames: missing },
+        { mode: "render", kind: this.kind, source: ctx.sourceFile, data: dataFile, outDir, width, height, settings, frames: missing },
         dir,
         b.timeoutMin * 60,
         (done, n) => onProgress(Math.min(0.99, done / n)),
@@ -393,11 +407,11 @@ export class BlenderRenderer implements Renderer {
     return renderClip(this.withVideo(ctx, video, { trimBeforeFrames: 0, coveredFrames: rendered.total }), await templateBundle(ctx.studio, ctx.project), q, output, (p) => onProgress(0.88 + 0.12 * p));
   }
 
-  async cacheInputs(ctx: RenderContext) {
+  async cacheInputs(ctx: RenderContext): Promise<Record<string, unknown>> {
     const status = blenderStatus(ctx.studio.config);
     const three = ctx.settings.three;
     const assets = ctx.version.spec.assets.map((id) => ctx.studio.db.get<{ sha256: string }>("SELECT sha256 FROM assets WHERE id = ?", [id])?.sha256 ?? "");
     // Both qualities are named, so a clip is rendered again when either changes; which engine is asked for matters, not which card draws it.
-    return { code: sha(this.source(ctx) ?? ""), helper: blenderHelperHash(), blender: status.version, engine: three.engine, settings: { ...three.blender, device: undefined, timeoutMin: undefined }, assets, lib: libHash() };
+    return { code: sha(this.source(ctx) ?? ""), helper: this.helperHash(), blender: status.version, engine: three.engine, settings: { ...three.blender, device: undefined, timeoutMin: undefined }, assets, lib: libHash() };
   }
 }

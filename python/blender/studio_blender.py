@@ -11,6 +11,10 @@ Jobs:
                                        render frames as PNG files named f00000.png; all frames unless "frames" lists some
   {"mode": "export-glb", "file", "output"}
                                        save a .blend file's objects as .glb, for three.js scenes and previews
+  {"mode": "gp-inspect", "file"}       what a .blend file holds for story mode: Grease Pencil objects, layers, drawings, animations
+  {"mode": "gp-sheet", "file", "object", "outDir", "size"?}
+                                       draw the pictures a character is approved from (needs a graphics card, as Eevee does)
+A "check" or "render" job with "kind": "cartoon" builds the scene on the flat stage of cartoon.py.
 "data" is the path of the scene's data file (see pipeline_blender). While rendering, a line
 "STUDIO_PROGRESS <done> <total>" is written after each frame.
 """
@@ -151,6 +155,10 @@ def apply_settings(scene, job: dict, data: dict) -> str:
 
     render.engine = "BLENDER_EEVEE"
     scene.eevee.taa_render_samples = samples
+    if job.get("kind") == "cartoon":
+        # Drawings are shown in the colours they were drawn in.
+        scene.view_settings.view_transform = "Standard"
+        return f"Eevee (Grease Pencil), {samples} samples"
     return f"Eevee, {samples} samples"
 
 
@@ -174,13 +182,26 @@ def build_scene(job: dict):
     if problems:
         return problems, None, None, data
     scene = new_scene(data)
-    studio = Studio(data, data.get("assets") or {})
+    cartoon = job.get("kind") == "cartoon"
+    if cartoon:
+        from cartoon import Stage
+
+        studio = Stage(data, data.get("assets") or {})
+    else:
+        studio = Studio(data, data.get("assets") or {})
     studio.background()
+    notes: list[str] = []
     try:
         load_build(source)(studio)
+        if cartoon:
+            notes += studio.finish()
     except Exception as err:  # noqa: BLE001 - every error in the scene's own code is reported the same way
         return [scene_error(err, source)], None, None, data
-    notes: list[str] = []
+    if cartoon:
+        if not any(o.type == "GREASEPENCIL" for o in scene.objects):
+            return ["The scene has nothing to show: build() put no set and no character on the stage. Use s.set() and s.actor()."], None, None, data
+        studio.notes = notes
+        return [], scene, studio, data
     if scene.camera is None:
         return ["The scene has no camera. Keep s.camera, or set bpy.context.scene.camera to your own."], None, None, data
     if not any(o.type == "LIGHT" for o in scene.objects) and not any(m.node_tree and any(n.type == "EMISSION" for n in m.node_tree.nodes) for m in bpy.data.materials if m.use_nodes):
@@ -203,7 +224,14 @@ def check(job: dict) -> dict:
 
     # Keys set past the scene's end never play.
     late = 0
+    used = None
+    if job.get("kind") == "cartoon":
+        # A character's saved animations come along with its file; only what the scene keyed counts.
+        blocks = [b for o in scene.objects for b in (o, getattr(o, "data", None)) if b is not None]
+        used = {b.animation_data.action for b in blocks if getattr(b, "animation_data", None) and b.animation_data.action}
     for action in bpy.data.actions:
+        if used is not None and action not in used:
+            continue
         end = action.frame_range[1]
         late = max(late, int(end))
     if late > last:
@@ -214,6 +242,8 @@ def check(job: dict) -> dict:
         if obj.type == "MESH":
             triangles += sum(max(1, len(p.vertices) - 2) for p in obj.data.polygons)
 
+    if job.get("kind") == "cartoon":
+        triangles = sum(len(f.drawing.strokes) for o in scene.objects if o.type == "GREASEPENCIL" for l in o.data.layers for f in l.frames if f.drawing)
     anchors = {}
     cue_frames = [(c["id"], int(c["startFrame"])) for c in data["cues"]] or [("start", 0)]
     for name, at in studio._anchors.items():
@@ -303,6 +333,14 @@ def main() -> None:
             answer(render(job))
         elif mode == "export-glb":
             answer(export_glb(job))
+        elif mode == "gp-inspect":
+            from cartoon import inspect_file
+
+            answer(inspect_file(job["file"]))
+        elif mode == "gp-sheet":
+            from cartoon import render_sheet
+
+            answer(render_sheet(job))
         else:
             answer({"ok": False, "problems": [f'Unknown mode "{mode}"']})
     except Exception as err:  # noqa: BLE001

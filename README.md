@@ -342,6 +342,25 @@ A character that appears in more than one scene is a shared part of its own kind
 
 A scene can only place the character: where it stands, how tall it is, which pose and expression, which way it faces, and whether it is talking. It cannot stretch it, recolour it or invent a pose, and the scene's check refuses a pose or an expression the character does not have. That is what keeps one character the same in every scene, built in parallel by different runs.
 
+### Story mode: cartoons from your Grease Pencil drawings
+
+The studio has two modes, and the switch between them is at the top of every page: **Explainers** and **Stories**. Everything above describes an explainer. Story mode makes a cartoon from drawings you made yourself in Blender's Grease Pencil, and it has its own lists, its own form for a new story, and its own names for the steps. An explainer is not changed by any of it.
+
+What you bring is `.blend` files: one for each character, set or prop works best. Blender 4.3 files and later open as they are; older Grease Pencil files are converted when they are read. To try the mode before your own drawings are ready, `npm run studio -- sample-cast <folder>` draws two characters and a meadow.
+
+A story goes through these steps, each waiting for your approval like an explainer's:
+
+1. **Cast.** Drop the files under *Cast and assets*. The studio opens each one in Blender, lists its layers, drawings and saved animations, and draws a sheet: the whole figure, and every drawing of every layer that has more than one. Each file gets a **card**: its name in the story, whether it is a character, a set or a prop, who speaks for it, which drawings are its mouth shapes and its open and shut eyes, its **looks** (a named pose or expression: which drawing to show on which layer), and its **animations** (saved actions in the file, by name). The studio guesses what it can from layer names such as "Mouth" and "Eyes"; Claude looks at the sheet and fills in the rest at the Cast stage; you can edit every field.
+2. **Story outline** and **story bible.** Claude writes for the cast there is: a story that needs a dragon when there is no dragon says so under "Needs drawing" and works without. The guide it follows is [story.md](packages/lib/guides/story.md).
+3. **Cast approval.** Nothing goes on a stage until its card is approved. Approving the stage approves every card, and changing what a card says a member is or does takes its approval back. This is what keeps a character the same in every shot: a shot can ask only for the looks and animations on the card, and cannot redraw, recolour or stretch anything.
+4. **Screenplay.** Every line and who says it, as `Name: words`, with what is seen in round brackets. Each character's lines are recorded in the voice on its card, and the narrator's in the video's voice.
+5. **Shot list**, then **shots.** Chapters are sequences and scenes are shots. A shot is a scene of the type `cartoon`: a short Python file that puts the set up, places the cast, plays looks and animations at the moments the lines call for, and frames the camera (wide, full, medium, close, cuts and slow moves). What a shot can do is in [CARTOON.md](python/blender/CARTOON.md). Mouths follow each character's own words and characters blink without being asked.
+6. **Video**, Shorts, export and everything after are the same as for an explainer.
+
+What it needs: Blender, installed with `npm run setup:blender`, and a graphics card Blender's Eevee can draw with. Grease Pencil is not drawn by Cycles, so a computer where Eevee does not work cannot build cartoon shots, and the mode says so.
+
+What it does not do yet: lip-sync is worked out from the spelling and timing of the words, which is right for a cartoon mouth of up to nine shapes but is not a phoneme-accurate track; a walk needs a walk animation saved in the file, otherwise a move slides the figure; and there is no channel outro of its own.
+
 ### Design guide
 
 **Changing a shared part after it is approved.** On the **Shared parts** tab, every built part has "Ask for a change". Claude saves a new version of that one part, keeping its name and props. Every scene that draws it, approved ones included, is rendered again with the new version and comes back under "Needs your review", so you judge the change where it shows: in the scenes. Shorts that use the video's look get the new version the same way. A finished video goes back to waiting for a new render. Approving the new version of the part is one button and holds nothing back.
@@ -604,6 +623,16 @@ It names the device Chrome draws with (your card, or a software renderer such as
 
 If renders are still slow with the card in use, the processor is the limit. `render.concurrency` (frames drawn at once in one render) and `studio.lanes.renders` (scenes rendered at once) are the two settings to raise, as far as memory allows. Manim scenes are always drawn on the processor.
 
+### What a video used
+
+`npm run studio -- usage <project>` lists what the video's Claude runs cost, by stage and by scene, most expensive first. The same table is under the video's Settings, on the Claude tab. The figures are what Claude Code reports at API prices: on a subscription nothing is charged per run, and they measure how much of your plan a run used. Use it to judge a change, such as building scenes on Sonnet: build one video each way and compare. The script checks and other one-off questions are not counted.
+
+Three things keep scene building, where most usage goes, from using more than it needs:
+
+- A scene run is handed its scene, the bible, the design guide and the guide for its scene type with its task, so it does not spend a step fetching each.
+- A scene run gets one look at its still frames and `studio.maxFixRounds` more. After that it hands the scene over and says what is still not right, and your review notes start a new run with its own looks.
+- Runs get the studio's prompt in place of Claude Code's own (`studio.basePrompt`).
+
 ### When Claude's usage limit is reached
 
 A long video can use more of your Claude plan than one limit window allows. When Claude Code reports that the limit was reached, nothing fails:
@@ -633,6 +662,8 @@ npm run studio -- new "How GPS finds where you are" --minutes 7 --seconds 30   #
 npm run studio -- length "How GPS finds where you are"   # ask Claude how long it should be, before you start
 npm run studio -- gpu                       # what the graphics card is used for on this machine
 npm run studio -- status <project>          # where it stands and what it waits on
+npm run studio -- new "Pip loses a kite and Bo helps to find it" --story --minutes 2   # a story told with your Grease Pencil drawings
+npm run studio -- sample-cast ./cast                  # two sample characters and a set, to try story mode
 npm run studio -- approve <project>         # approve the current stage and start the next
 npm run studio -- start <project> --notes "Open with the hum on a plane"   # ask for changes to the current stage
 npm run studio -- scenes <project>
@@ -647,6 +678,7 @@ npm run studio -- compare <project> 1.3 1 2           # what differs between ver
 npm run studio -- rollback <project> 1.3 1            # version 1 is current again; its clip is reused
 npm run studio -- export <project> --format shorts    # landscape, shorts or square; --chapter 2, --zoom 1.25
 npm run studio -- exports <project>
+npm run studio -- usage <project>
 npm run studio -- thumbnail <project>                 # Claude designs a thumbnail; --notes to ask for changes
 npm run studio -- youtube <project>                   # title, description and tags for the upload
 npm run studio -- reopen-outline <project>            # go back to the outline while no scene is built
@@ -756,6 +788,8 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `studio.lanes.light` | `1` | Short jobs, such as recording narration and joining clips |
 | `studio.usageLimit.retryMinutes` | `15` | How long to wait before trying again when Claude's usage limit is reached and Claude does not say when it lifts. Doubles after each try that fails, up to an hour |
 | `studio.usageLimit.maxTries` | `8` | Tries one run gets at a usage limit before it is marked failed |
+| `studio.maxFixRounds` | `3` | Looks at its still frames a scene run gets after the first. When they are used up, no more frames are rendered and the run hands the scene over, saying what is still not right |
+| `studio.basePrompt` | `slim` | `slim` gives Claude Code the studio's prompt in place of its own long one, which saves tokens on every step. `claude-code` keeps Claude Code's prompt and adds the studio's |
 | `studio.modelTriangleBudget` | `300000` | A 3D model with more triangles than this gets a warning when added: it renders, but slowly |
 | `render.gpu` | `auto` | The graphics card. `auto` draws frames and encodes video on it where that works and falls back to the processor. `on` stops with an error instead of falling back. `off` never uses it. Also `STUDIO_GPU` |
 | `render.gl` | empty | Pins how Chrome draws. Empty follows `render.gpu`: the graphics card (`angle`), with software (`swangle`) as the fallback for 3D scenes. Also `REMOTION_GL` |

@@ -134,8 +134,20 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
           </div>
         )}
 
-        <h4>Narration {version?.durationSec ? <span className="muted small">· {duration(version.durationSec)}</span> : null}</h4>
-        <p className="narration">{scene.narration}</p>
+        <h4>{scene.lines.length ? "Lines" : "Narration"} {version?.durationSec ? <span className="muted small">· {duration(version.durationSec)}</span> : null}</h4>
+        {scene.lines.length ? (
+          <ul className="lines">
+            {scene.lines.map((line, i) => (
+              <li key={i}>
+                <strong>{line.speaker}</strong>
+                {line.mood ? <span className="muted small"> ({line.mood})</span> : null}
+                <span className="narration">{line.text}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="narration">{scene.narration}</p>
+        )}
         {scene.visualIdea && (
           <>
             <h4>What the viewer sees</h4>

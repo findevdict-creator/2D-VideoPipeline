@@ -85,6 +85,9 @@ export async function recommendLength(studio: Studio, description: string, signa
   return parseLengthAdvice(await askClaude(studio, `${PROMPT}${text}\n---\n`, signal));
 }
 
+/** Plain words only: on Windows it passes through a command shell. */
+export const HELPER_PROMPT = "You answer one question for a video studio. Answer in exactly the form the question asks for and add nothing before or after it.";
+
 /** One question to Claude Code, answered in text. `failed` starts the error when no answer comes, such as "Claude could not recommend a length". */
 export function askClaude(
   studio: Studio,
@@ -96,7 +99,9 @@ export function askClaude(
   as: { stage: ClaudeStage; projectId?: string } = { stage: "helpers" },
 ): Promise<string> {
   const bin = studio.config.claudeBin;
-  const args = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", ...claudeArgs(claudeFor(studio, as.stage, { projectId: as.projectId }))];
+  // A question with no tools needs none of Claude Code's own prompt, which is far longer than most of these questions.
+  const slim = studio.config.studio.basePrompt === "slim" ? ["--system-prompt", HELPER_PROMPT] : [];
+  const args = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", ...slim, ...claudeArgs(claudeFor(studio, as.stage, { projectId: as.projectId }))];
   return new Promise((resolve, reject) => {
     const windows = process.platform === "win32";
     const child = windows

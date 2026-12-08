@@ -10,7 +10,7 @@ import { ASSET_KINDS } from "../model/asset.js";
 import { ThemeSchema } from "../model/project.js";
 import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from "../model/scene.js";
 import { availableSceneTypes } from "../renderers/registry.js";
-import { allowedSceneTypes } from "../settings.js";
+import { sceneTypesFor } from "../settings.js";
 import { renderSharedPreview, typecheckScene } from "../renderers/remotion.js";
 import { checkScene, renderSceneStills } from "../scenes/render.js";
 import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
@@ -22,7 +22,7 @@ import { latestDocument, listDocuments, readDocument, saveDocument } from "../st
 import { getProject, projectPaths } from "../store/projects.js";
 import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, thumbnailSize } from "../thumbnail.js";
 import { packaging } from "../retention.js";
-import type { RunKind } from "../store/runs.js";
+import { countLook, looksTaken, type RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
 import {
   currentVersion,
@@ -33,6 +33,7 @@ import {
   proposeScenes,
   saveSpec,
   sceneLabel,
+  sceneLines,
   sceneNarration,
   setTheme,
   updateVersion,
@@ -46,6 +47,12 @@ import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../ima
 import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } from "../photos.js";
 import { videoMaterial } from "../material.js";
 import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
+import { CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
+import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
+import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
+import { screenplayLines, screenplaySpoken } from "../script.js";
+import { pushSharedDetails } from "../store/groups.js";
+import { VOICES } from "../voices.js";
 import { defineTool, ToolRefusal, type ToolContext, type ToolDef } from "./types.js";
 
 export { ToolRefusal, type ToolContext, type ToolDef, type ToolOutput } from "./types.js";
@@ -58,6 +65,7 @@ export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
   manim: "Mathematical animation written in Python with Manim: equations, graphs, number lines and geometry that are drawn and transform step by step. For maths; anything else is easier as remotion-2d.",
   illustration: "One or more of the project's images with a slow camera move, labels and arrows on top. Needs an image asset.",
   footage: "A video clip from the project's assets, fitted to the narration, with labels on top. Needs a video asset.",
+  cartoon: "A cartoon shot staged from the person's Grease Pencil drawings: a set, characters that are placed, posed and moved, a 2D camera, and mouths that follow the spoken lines. Uses only the cast cast_list gives.",
 };
 
 /** What a scene builder needs to know to use a 3D model: its parts by name, its animations, and its size. */
@@ -157,7 +165,7 @@ const tools: ToolDef<any>[] = [
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
       const assets = new Map(listAssets(studio, project.id).map((a) => [a.id, a]));
-      const types = allowedSceneTypes(studio, project);
+      const types = sceneTypesFor(studio, project);
       const material = videoMaterial(studio, project.id);
       return {
         title: project.title,
@@ -166,6 +174,11 @@ const tools: ToolDef<any>[] = [
         ...(project.notes ? { notes: project.notes } : {}),
         targetDurationSec: project.targetDurationSec,
         frame: { aspect: project.aspect, width: project.width, height: project.height, fps: project.fps },
+        /** "story": a cartoon acted by the person's Grease Pencil cast. "explainer": every other video. */
+        mode: project.mode,
+        ...(listCast(studio, project.id).length
+          ? { cast: { members: listCast(studio, project.id).map((m) => ({ name: m.card.name, role: m.card.role, approved: m.card.approved })), howToUse: "The person's own Grease Pencil drawings: characters, sets and props. cast_list says what each can do; asset_view shows it. A cartoon shot puts them on a stage." } }
+          : {}),
         stage: project.stage,
         tone: project.settings.tone,
         audience: project.settings.audience,
@@ -247,6 +260,7 @@ const tools: ToolDef<any>[] = [
         type: s.type,
         status: s.status,
         narration: sceneNarration(ctx.studio, s),
+        ...(sceneLines(ctx.studio, s).some((l) => !isNarrator(l.speaker)) ? { lines: sceneLines(ctx.studio, s) } : {}),
       })),
     }),
   }),
@@ -264,7 +278,7 @@ const tools: ToolDef<any>[] = [
       const fps = project.fps;
       const all = listScenes(studio, project.id);
       const at = all.findIndex((s) => s.id === scene.id);
-      const neighbour = (s?: Scene) => (s ? { title: s.title, narration: sceneNarration(studio, s) } : null);
+      const neighbour = (s?: Scene) => (s ? { title: s.title, narration: sceneNarration(studio, s), ...(s.type === "cartoon" ? { lines: sceneLines(studio, s), whatTheViewerSees: currentVersion(studio, s)?.spec.visual.description ?? s.plan.visualIdea } : {}) } : null);
       const paths = version ? versionPaths(studio, project, version) : undefined;
       const cues = version ? cueFrames(version.spec.cues, track, fps, await loadPronunciations(studio.config)) : [];
       return {
@@ -289,6 +303,9 @@ const tools: ToolDef<any>[] = [
           durationSec: track.durationSec,
           durationFrames: Math.max(1, Math.round(track.durationSec * fps)),
           words: track.words.map((w) => ({ text: w.text, startSec: w.startSec })),
+          ...(scene.type === "cartoon" || sceneLines(studio, scene).length > 1
+            ? { lines: lineTimes(sceneLines(studio, scene), track.words as LineWord[], track).map((l, i) => ({ line: i, speaker: l.speaker, text: l.text, ...(l.mood ? { mood: l.mood } : {}), startFrame: Math.round(l.startSec * fps), endFrame: Math.round(l.endSec * fps) })) }
+            : {}),
           cues: cues.map((c) => ({ id: c.id, phrase: c.phrase, startSec: Math.round(c.startSec * 100) / 100, startFrame: c.startFrame, match: c.match })),
         },
         references: listSceneReferences(studio, scene.id).map((r) => {
@@ -302,6 +319,14 @@ const tools: ToolDef<any>[] = [
           builtIn: SOUND_GUIDE,
           ofTheProject: listAssets(studio, project.id, "audio_sfx").map((a) => ({ assetId: a.id, label: a.label, durationSec: a.durationSec })),
         },
+        ...(scene.type === "cartoon"
+          ? {
+              stageGuide: CARTOON_README,
+              exampleShot: CARTOON_EXAMPLE,
+              cast: listCast(studio, project.id).filter((m) => m.card.approved).map(castSummary),
+              castNote: `Everyone and everything this shot may show. Name the ones you use under "cast" in the spec. A line's speaker is a character by name, or "${NARRATOR}".`,
+            }
+          : {}),
         previous: neighbour(all[at - 1]),
         next: neighbour(all[at + 1]),
         sharedAssets: listShared(studio, project.id)
@@ -333,7 +358,44 @@ const tools: ToolDef<any>[] = [
           ...((a.kind === "image" || a.kind === "video") && !lookOnly(a) ? { showAsItIs: "Show this file as it is: no credit, source line, watermark or \"AI-generated\" tag on it, and no filter or recolouring." } : {}),
           reference: refs.get(a.id) ? { role: refs.get(a.id)!.role, note: refs.get(a.id)!.note } : null,
           ...(a.meta.model ? { model: modelSummary(a.meta.model as ModelInfo) } : {}),
+          ...(a.kind === "drawing" ? { greasePencil: cardOf(a) ? { castName: cardOf(a)!.name, role: cardOf(a)!.role, approved: cardOf(a)!.approved } : true, note: "One of the person's Grease Pencil drawings, for cartoon shots. cast_list says what it can do." } : {}),
         })),
+      };
+    },
+  }),
+  defineTool({
+    name: "cast_list",
+    description:
+      "A story's cast: the person's Grease Pencil drawings as characters, sets and props, each with the name shots use and what it can do. In a foundation run it also gives each file's layers, the drawings on each layer by frame number and its saved animations, which is what a card is written from.",
+    input: z.object({}),
+    handler: (ctx) => {
+      const building = ctx.run?.targetKind === "foundation";
+      const cast = listCast(ctx.studio, ctx.projectId);
+      return {
+        cast: cast.map((m) => {
+          const obj = mainObject(m.info, m.card.object);
+          return {
+            ...castSummary(m),
+            file: m.label,
+            ...(building
+              ? {
+                  card: m.card,
+                  inTheFile: {
+                    object: obj?.name,
+                    otherObjects: m.info.objects.filter((o) => o.name !== obj?.name).map((o) => o.name),
+                    layers: obj?.layers.map((l) => ({ name: l.name, drawingsOnFrames: l.frames, ...(l.group ? { group: l.group } : {}), ...(l.hidden ? { hidden: true } : {}) })),
+                    savedAnimations: m.info.actions.map((a) => ({ name: a.name, frames: a.frames, moves: a.moves })),
+                    bones: m.info.armatures.flatMap((a) => a.bones).slice(0, 60),
+                    spots: m.info.spots,
+                    sizeM: obj?.size,
+                    warnings: m.info.warnings,
+                  },
+                }
+              : {}),
+          };
+        }),
+        ...(cast.length ? {} : { note: "This video has no Grease Pencil files yet, so there is no cast. The person adds .blend files under Assets." }),
+        ...(building ? { mouthShapes: MOUTH_GUIDE, voices: { note: "A character's voice is a Kokoro voice or one the person cloned (clone.<name>). Empty means the narrator's.", kokoro: VOICES.map((v) => v.id) } } : {}),
       };
     },
   }),
@@ -411,6 +473,18 @@ const tools: ToolDef<any>[] = [
       const asset = listAssets(ctx.studio, ctx.projectId).find((a) => a.id === assetId);
       if (!asset) throw new ToolRefusal(`There is no asset with the id "${assetId}" in this project. Use asset_list to see what exists.`);
       if (asset.kind === "document") throw new ToolRefusal(`"${asset.label}" is a document. Read it with source_read, and look at a page of it with source_page_view.`);
+      if (asset.kind === "drawing") {
+        const info = drawingInfo(asset);
+        const card = cardOf(asset);
+        return {
+          label: asset.label,
+          kind: asset.kind,
+          ...(card ? { castName: card.name, role: card.role } : {}),
+          ...(info?.warnings.length ? { warnings: info.warnings } : {}),
+          note: "The first picture is the whole drawing. Each one after it is a layer that swaps between drawings, shown close up; its caption gives the frame number of each drawing, in order.",
+          images: await castSheetStrips(ctx.studio, assetId),
+        };
+      }
       const previews = await assetPreview(ctx.studio, assetId, { frames });
       return {
         label: asset.label,
@@ -493,9 +567,35 @@ const tools: ToolDef<any>[] = [
       // Each scene list is cut from its chapter's section, so a script that does not line up with the chapters is no use.
       const chapters = listChapters(ctx.studio, ctx.projectId);
       const problems = scriptProblems(markdown, chapters);
+      const story = getProject(ctx.studio, ctx.projectId).mode === "story";
+      if (story && !problems.length) {
+        // A screenplay's lines are said by the cast, by name. A name nobody has would have no voice and no mouth.
+        const characters = listCast(ctx.studio, ctx.projectId).filter((m) => m.card.role === "character");
+        const unknown = new Set<string>();
+        for (const section of scriptSections(markdown)) {
+          for (const line of screenplayLines(section.text)) {
+            if (line.kind === "line" && !isNarrator(line.speaker!) && !characters.some((m) => m.card.name.toLowerCase() === line.speaker!.toLowerCase())) unknown.add(line.speaker!);
+          }
+        }
+        if (unknown.size) problems.push(`These speakers are not characters of the cast: ${[...unknown].join(", ")}. A line is said by ${characters.map((m) => m.card.name).join(", ") || "(no characters yet)"} or by "${NARRATOR}". Write each spoken line as "Name: the words" and each action in parentheses.`);
+      }
       if (problems.length) return { saved: false, problems };
       const doc = saveDocument(ctx.studio, ctx.projectId, kind, markdown, { createdBy: run.agent });
-      const sections = scriptSections(markdown);
+      // Only what is said takes time to say: a screenplay's names and actions are not counted.
+      const sections = story ? scriptSections(markdown).map((s) => ({ ...s, text: screenplaySpoken(s.text) })) : scriptSections(markdown);
+      if (story) {
+        const perMin = 110;
+        const sec = (text: string) => Math.round((text.split(/\s+/).filter(Boolean).length / perMin) * 60);
+        return {
+          saved: true,
+          kind,
+          version: doc.version,
+          chapters: chapters.map((c, i) => ({ sequence: c.position, title: c.title, estimatedSec: sec(sections[i]!.text), targetSec: c.targetDurationSec })),
+          estimatedSec: sec(sections.map((s) => s.text).join(" ")),
+          videoTargetSec: getProject(ctx.studio, ctx.projectId).targetDurationSec,
+          note: "Lengths are estimated at about 110 spoken words a minute, which leaves room for pauses and actions. Where a sequence is far from its target, adjust it and save the whole screenplay again.",
+        };
+      }
       return {
         saved: true,
         kind,
@@ -771,7 +871,7 @@ const tools: ToolDef<any>[] = [
       const { studio } = ctx;
       const project = getProject(studio, ctx.projectId);
       const chapter = getChapter(studio, run.targetId!);
-      const allowed = allowedSceneTypes(studio, project);
+      const allowed = sceneTypesFor(studio, project);
       const problems: string[] = [];
       scenes.forEach((s, i) => {
         if (!allowed.includes(s.type)) problems.push(`scenes.${i}: type "${s.type}" is not available in this project. Choose from: ${allowed.join(", ")}.`);
@@ -781,12 +881,24 @@ const tools: ToolDef<any>[] = [
         if (titles.indexOf(t) !== i) problems.push(`scenes.${i}: the title "${scenes[i]!.title}" is used twice. Titles must differ.`);
       });
       // The same thing said twice is the commonest fault of a scene list: within the chapter, or again in a later chapter.
-      scenes.forEach((s, i) => {
+      const story = project.mode === "story";
+      if (story) {
+        const characters = listCast(studio, project.id).filter((m) => m.card.role === "character");
+        scenes.forEach((s, i) => {
+          if (s.lines?.length && linesText(s.lines).replace(/\s+/g, " ").trim() !== s.narration.replace(/\s+/g, " ").trim()) problems.push(`scenes.${i}: "narration" must be the lines' words one after another, exactly.`);
+          for (const line of s.lines ?? []) {
+            if (!isNarrator(line.speaker) && !characters.some((m) => m.card.name.toLowerCase() === line.speaker.toLowerCase())) problems.push(`scenes.${i}: "${line.speaker}" is not a character of the cast. A line is said by ${characters.map((m) => m.card.name).join(", ") || "(no characters yet)"} or by "${NARRATOR}".`);
+          }
+          if (s.type === "cartoon" && !s.lines?.length) problems.push(`scenes.${i}: a cartoon shot gives its "lines", each with who says it.`);
+        });
+      }
+      // In a story a short line may well be said twice; in an explainer the same thing said twice is the commonest fault.
+      if (!story) scenes.forEach((s, i) => {
         const twin = scenes.findIndex((other, j) => j < i && sayTheSame(other.narration, s.narration));
         if (twin >= 0) problems.push(`scenes.${i}: "${s.title}" says the same as scenes.${twin}, "${scenes[twin]!.title}". Each scene must tell the viewer something new. Remove one, or make it a different point.`);
       });
       const elsewhere = listScenes(studio, project.id).filter((s) => s.chapterId !== chapter.id);
-      scenes.forEach((s, i) => {
+      if (!story) scenes.forEach((s, i) => {
         const twin = elsewhere.find((other) => sayTheSame(sceneNarration(studio, other), s.narration));
         if (twin) problems.push(`scenes.${i}: "${s.title}" says the same as scene ${sceneLabel(studio, twin)}, "${twin.title}", in another chapter. Do not repeat it: leave it out, or say what is new here.`);
       });
@@ -794,7 +906,7 @@ const tools: ToolDef<any>[] = [
       // With an approved script, the list is that script cut into scenes. Notes from the person may change the wording; nothing else does.
       const script = run.payload.notes ? undefined : chapterScript(studio, chapter);
       if (script) {
-        const kept = scriptKept(script, scenes.map((s) => s.narration).join(" "));
+        const kept = scriptKept(story ? screenplaySpoken(script) : script, scenes.map((s) => s.narration).join(" "));
         if (kept < SCRIPT_KEPT_MIN) {
           problems.push(`The narration of these scenes keeps only ${Math.round(kept * 100)}% of this chapter's approved script. The person approved that wording: cut it into scenes sentence by sentence, in order, without adding, dropping or rewriting sentences. Read it under "yourChapter" with document_read (kind "script").`);
         }
@@ -805,6 +917,8 @@ const tools: ToolDef<any>[] = [
       if (problems.length) return { saved: false, problems };
       const saved = proposeScenes(studio, chapter.id, scenes, { sameWords: script !== undefined });
       const words = scenes.reduce((n, s) => n + s.narration.split(/\s+/).filter(Boolean).length, 0);
+      // A shot's length is its sound: the words, and the breath between two speakers.
+      if (story) return { saved: true, scenes: saved.map((s) => ({ id: s.id, label: sceneLabel(studio, s), title: s.title, type: s.type })), estimatedSec: Math.round((words / 150) * 60 + scenes.reduce((n, s) => n + 0.6 + Math.max(0, (s.lines?.length ?? 1) - 1) * 0.28, 0)), chapterTargetSec: chapter.targetDurationSec };
       return {
         saved: true,
         scenes: saved.map((s) => ({ id: s.id, label: sceneLabel(studio, s), title: s.title, type: s.type })),
@@ -812,6 +926,26 @@ const tools: ToolDef<any>[] = [
         estimatedSec: Math.round((words / 150) * 60),
         chapterTargetSec: chapter.targetDurationSec,
       };
+    },
+  }),
+
+  // ---------- A story's cast ----------
+  defineTool({
+    name: "cast_save",
+    description: `Save the card of one of the story's cast: one of the person's Grease Pencil files, by its asset id. The card gives its name, its role, which drawing is which mouth shape, its blink, and the looks and animations shots may ask for. The mouth shapes: ${Object.entries(MOUTH_GUIDE).map(([k, v]) => `${k}: ${v}`).join("; ")}. A drawing is named by its layer and the frame number it is on. Saving a changed card takes the person's approval of it back.`,
+    writers: ["foundation"],
+    input: z.object({ assetId: z.string(), card: CastCardSchema.omit({ approved: true }) }),
+    handler: (ctx, { assetId, card }) => {
+      scopeOf(ctx, ["foundation"]);
+      const asset = listAssets(ctx.studio, ctx.projectId, "drawing").find((a) => a.id === assetId);
+      if (!asset) throw new ToolRefusal(`There is no Grease Pencil file with the id "${assetId}" in this video. cast_list gives the ids.`);
+      const before = cardOf(asset);
+      // The person chooses voices; a run may fill in an empty one and nothing more.
+      const voice = before?.voice || card.voice;
+      const saved = saveCard(ctx.studio, assetId, { ...card, voice });
+      if (!saved.ok) return { saved: false, problems: saved.problems };
+      pushSharedDetails(ctx.studio, assetId);
+      return { saved: true, name: saved.card.name, role: saved.card.role, looks: Object.keys(saved.card.looks), animations: Object.keys(saved.card.moves), mouthShapes: saved.card.mouth ? Object.keys(saved.card.mouth.shapes) : [], note: "The person looks at the sheet and approves the card." };
     },
   }),
 
@@ -855,6 +989,10 @@ const tools: ToolDef<any>[] = [
         if (run.task !== "revise" && s.narration.trim() !== approved.trim()) {
           problems.push("narration: the person approved this scene's narration. Use it word for word; do not rewrite it.");
         }
+        const planned = scene.plan.lines;
+        if (run.task !== "revise" && planned?.length && JSON.stringify((s.lines ?? []).map((l) => [l.speaker.toLowerCase(), l.text])) !== JSON.stringify(planned.map((l) => [l.speaker.toLowerCase(), l.text]))) {
+          problems.push('lines: keep the plan\'s lines as they are: the same speakers saying the same words, in the same order. Copy "lines" from the plan.');
+        }
         for (const use of s.uses) {
           const shared = findShared(studio, ctx.projectId, use.name);
           if (!shared || !shared.currentVersion) problems.push(`uses: there is no shared component called "${use.name}". Use shared_list to see what exists.`);
@@ -894,24 +1032,37 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "scene_stills",
     description:
-      "Render still frames of your scene and look at them. Without arguments you get a moment after each cue and the end of the scene. Look for overlap, text that is cut off or too small, things outside the frame, and motion that has not happened by its cue.",
+      "Render still frames of your scene and look at them. Without arguments you get a moment after each cue and the end of the scene. A run gets a limited number of looks, and each answer says how many are left under \"looksLeft\". Look for overlap, text that is cut off or too small, things outside the frame, and motion that has not happened by its cue.",
     writers: ["scene"],
     input: z.object({
       frames: z.array(z.number().int().min(0)).max(8).optional(),
       cues: z.array(z.string()).max(8).optional().describe("Cue ids: a frame shortly after each"),
     }),
     handler: async (ctx, input) => {
-      scopeOf(ctx, ["scene"]);
+      const run = scopeOf(ctx, ["scene"]);
       const { studio } = ctx;
       const scene = sceneOf(ctx, undefined, true);
       if (!scene.currentVersionId) throw new ToolRefusal("Save a spec with scene_save_spec first.");
+      // The first look is part of building; each one after it is a fix round, and those are limited.
+      const allowed = 1 + studio.config.studio.maxFixRounds;
+      if (looksTaken(studio, run) >= allowed) {
+        ctx.log(`The scene has had its ${allowed} looks at still frames, so no more are rendered in this run.`);
+        return {
+          rendered: false,
+          looksLeft: 0,
+          note: `You have looked at this scene ${allowed} times, which is every look a run gets. No more frames are rendered. Make only the fixes you are sure of, run scene_check, and hand the scene over with scene_submit. If something is still not right, say what in the summary so the person knows.`,
+        };
+      }
       const problems = await checkScene(studio, scene.id, ctx.log);
-      if (problems.length) return { rendered: false, problems, note: "Fix these first; a scene that fails its check cannot be drawn." };
+      if (problems.length) return { rendered: false, problems, note: "Fix these first; a scene that fails its check cannot be drawn. This did not use up a look." };
       const stills = await renderSceneStills(studio, scene.id, { frames: input.frames, cues: input.cues }, ctx.log);
       const p = projectPaths(studio, getProject(studio, ctx.projectId));
       const fps = getProject(studio, ctx.projectId).fps;
+      const looksLeft = allowed - countLook(studio, run);
       return {
         rendered: true,
+        looksLeft,
+        ...(looksLeft === 0 ? { note: "This was your last look. Fix what you see here, run scene_check, and hand over with scene_submit without looking again." } : {}),
         images: stills.map((s) => ({ file: p.abs(s.file), caption: `frame ${s.frame} (${(s.frame / fps).toFixed(1)}s)` })),
       };
     },

@@ -71,7 +71,17 @@ export async function importAsset(studio: Studio, projectId: string, file: strin
   let model: ModelInfo | undefined;
   // A .blend file is Blender's own. Blender scenes load it as it is; three.js scenes and the previews read a .glb copy made here.
   let glbCopy: string | undefined;
-  if ((opts.kind ?? guess.kind) === "model") {
+  // A .blend file with Grease Pencil drawings is story mode's: a character, a set or a prop. It is read by Blender and kept as it is.
+  let drawing: { info: unknown; card: unknown } | undefined;
+  if (ext === ".blend" && ["model", "drawing"].includes(opts.kind ?? guess.kind)) {
+    const { inspectBlend, suggestCard } = await import("../cartoon.js");
+    const info = await inspectBlend(studio.config, file).catch((err: Error) => {
+      throw new Error(`"${name}" cannot be used as it is: ${err.message}`);
+    });
+    if (info.objects.length) drawing = { info, card: suggestCard(info, opts.label ?? name.replace(/\.[^.]+$/, "")) };
+    else if (opts.kind === "drawing") throw new Error(`"${name}" has no Grease Pencil objects, so it cannot be a character, a set or a prop.`);
+  }
+  if (!drawing && (opts.kind ?? guess.kind) === "model") {
     if (ext === ".blend") {
       const { blendToGlb } = await import("../renderers/blender.js");
       glbCopy = path.join(p.work, "blend-import", `${sha256.slice(0, 24)}.glb`);
@@ -99,7 +109,7 @@ export async function importAsset(studio: Studio, projectId: string, file: strin
     glb = p.rel(kept);
   }
 
-  let kind = opts.kind ?? guess.kind;
+  let kind = drawing ? "drawing" : (opts.kind ?? guess.kind);
   let info: Awaited<ReturnType<typeof probe>> | undefined;
   if (["image", "video", "audio_sfx", "audio_music"].includes(kind) && ext !== ".svg") {
     try {
@@ -130,7 +140,7 @@ export async function importAsset(studio: Studio, projectId: string, file: strin
       w: info?.width ?? null,
       h: info?.height ?? null,
       dur: kind === "image" ? null : (info?.durationSec ?? null),
-      meta: JSON.stringify(model ? { model, ...(glb ? { glb } : {}) } : document ? { document } : info ? { fps: info.fps, hasAudio: info.hasAudio, codec: info.codec } : {}),
+      meta: JSON.stringify(drawing ? { drawing: drawing.info, ...(drawing.card ? { card: drawing.card } : {}) } : model ? { model, ...(glb ? { glb } : {}) } : document ? { document } : info ? { fps: info.fps, hasAudio: info.hasAudio, codec: info.codec } : {}),
       label: opts.label ?? name.replace(/\.[^.]+$/, ""),
       note: opts.sourceNote ?? "",
       stamp: nowIso(),

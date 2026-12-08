@@ -67,7 +67,7 @@ a { color: var(--accent); }
 .grow-end { margin-left: auto; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-.topbar { display: flex; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+.topbar { display: flex; align-items: center; gap: 10px; height: var(--top); padding: 0 16px 0 10px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 6; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-text); font-size: 12px; }
 
@@ -156,7 +156,7 @@ label input, label select, label textarea { font-weight: 400; font-size: 15px; }
 .waiting { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 
 /* The tabs stay in reach while a long tab is scrolled. */
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 20px 0 18px; overflow-x: auto; position: sticky; top: 51px; z-index: 3; background: var(--bg); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 20px 0 18px; overflow-x: auto; position: sticky; top: calc(var(--top) + var(--bar)); z-index: 3; background: var(--bg); }
 .tab { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; white-space: nowrap; display: flex; align-items: center; }
 .tab:hover { color: var(--text); }
 .tab-on { color: var(--text); border-bottom-color: var(--accent); }
@@ -188,7 +188,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 /* Scenes */
 .chapter { margin-bottom: 26px; }
 .chapter > .row { margin-bottom: 10px; flex-wrap: wrap; }
-.chapter { scroll-margin-top: 110px; }
+.chapter { scroll-margin-top: calc(var(--top) + var(--bar) + 56px); }
 .chapter-actions:empty { display: none; }
 .chapter .player { max-width: 720px; margin-bottom: 12px; }
 .fold { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 4px; }
@@ -213,7 +213,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 .drop p { margin: 2px auto 10px; max-width: 70ch; }
 
 /* Scene drawer */
-.drawer { position: fixed; top: 51px; right: 0; bottom: 0; width: min(600px, 50vw); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 4; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08); }
+.drawer { position: fixed; top: calc(var(--top) + var(--bar)); right: 0; bottom: 0; width: min(600px, 50vw); background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 4; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08); }
 @media (max-width: 900px) { .drawer { width: 100vw; } }
 .drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .drawer-head > div { flex: 1; min-width: 0; }
@@ -415,7 +415,7 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .btn-small { padding: 4px 10px; font-size: 13px; }
 
 /* Settings: global, then what a project, a video or a scene sets for itself */
-.topbar-link { color: var(--muted); text-decoration: none; font-size: 14px; padding: 4px 10px; border-radius: 6px; }
+.topbar-link { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; padding: 5px 10px; border-radius: 7px; }
 .topbar-link:hover, .topbar-on { color: var(--text); background: var(--panel-2); }
 .notice-good { background: var(--good-bg); color: var(--good); }
 .settings { display: grid; gap: 10px; }
@@ -426,6 +426,9 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .settings-tab-on { color: var(--text); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .settings-panel { margin: 0; padding: 4px 16px 8px; }
 .settings-own { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; }
+.usage { margin: 10px 0 14px; }
+.usage > summary { cursor: pointer; font-size: 14px; }
+.usage .table { margin: 8px 0 12px; }
 .settings-section > h3 { margin: 18px 0 8px; font-size: 15px; }
 .settings-section:first-of-type > .setting:first-child { border-top: 0; }
 .settings-own + .settings-section > .setting:first-child { border-top: 1px solid var(--line); }
@@ -512,3 +515,92 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .research-dismissed { margin-top: 12px; }
 .research-note p { margin: 4px 0; }
 .brief-head { margin-bottom: 12px; }
+
+/* ---------- Story mode ---------- */
+.mode-switch { display: inline-flex; gap: 2px; padding: 3px; flex: none; background: var(--panel-2); border-radius: 9px; }
+.mode-btn { font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.mode-btn:hover { color: var(--text); }
+.mode-on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.cast-list { display: grid; gap: 14px; }
+.cast-list > .card { margin: 0; }
+.cast-top { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.cast-picture { flex: 0 0 200px; }
+.cast-picture img, .cast-picture .thumb { width: 200px; height: 200px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.cast-facts { flex: 1 1 320px; display: grid; gap: 8px; min-width: 0; }
+.cast-facts h3 { margin: 0; }
+.cast-facts p { margin: 0; }
+.cast-can { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 14px; }
+.cast-can strong { display: inline-block; min-width: 92px; color: var(--muted); font-weight: 600; }
+.cast-sheet { display: grid; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cast-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.cast-tile { margin: 0; width: 104px; font-size: 12px; color: var(--muted); }
+.cast-tile img { width: 104px; height: 104px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; display: block; }
+.cast-tile figcaption { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin-top: 3px; }
+.cast-editor { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.cast-editor fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 12px; display: grid; gap: 10px; min-width: 0; }
+.cast-editor legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
+.mouth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
+.frame-pick { display: inline-flex; align-items: center; gap: 6px; }
+.frame-pick img { width: 40px; height: 40px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 5px; }
+.lines { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.lines li { display: grid; gap: 1px; }
+.lines .narration { margin: 0; }
+
+/* ---------- The frame: a top bar, a sidebar, and a bar for the page ---------- */
+:root { --top: 50px; --bar: 56px; --side: 252px; }
+.icon { flex: none; display: block; }
+.icon-btn { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.icon-btn:hover { background: var(--panel-2); color: var(--text); }
+.brand { flex: none; padding-right: 14px; margin-right: 4px; border-right: 1px solid var(--line); }
+.topbar .crumbs { flex: 1; min-width: 0; margin: 0; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; font-size: 14px; }
+.topbar .crumbs > * { flex: none; }
+.topbar .crumbs > :last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 600; }
+
+.shell { display: flex; align-items: flex-start; }
+.shell-main { flex: 1; min-width: 0; }
+.side { position: sticky; top: var(--top); height: calc(100vh - var(--top)); width: var(--side); flex: none; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
+.side[hidden] { display: none; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 10px 16px; display: flex; flex-direction: column; gap: 2px; }
+.side-link { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+.side-link:hover { background: var(--panel-2); color: var(--text); }
+.side-on, .side-on:hover { background: var(--busy-bg); color: var(--accent); }
+.side-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-link .count { margin-left: 0; flex: none; }
+.side-heading, .side-kicker, .side-group-name { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.side-heading { padding: 16px 10px 4px; }
+.side-empty { padding: 0 10px; }
+.side-open { margin: 10px 0 0; padding: 10px 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.side-kicker { padding: 0 6px; color: var(--accent); }
+.side-open-title { padding: 0 6px 4px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-group { display: flex; flex-direction: column; gap: 1px; }
+.side-group-name { padding: 8px 6px 2px; font-size: 10px; }
+.side-open .side-link { padding: 5px 8px 5px 14px; font-weight: 500; }
+.side-open .side-on { font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.side-foot { padding: 10px 16px; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pagebar { position: sticky; top: var(--top); z-index: 4; height: var(--bar); display: flex; align-items: center; gap: 14px; padding: 0 24px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.pagebar:empty { display: none; }
+.pagebar-title { font-size: 19px; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pagebar-title .chip { vertical-align: 2px; }
+.pagebar-meta { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pagebar .grow { flex: 1 0 0; min-width: 0; }
+.pagebar .move { flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
+.pagebar .move select { width: auto; max-width: 180px; }
+.pagebar .video-remove { align-self: center; flex: none; }
+.pagebar .btn { padding: 6px 12px; }
+
+/* With the sidebar showing, it lists the sections, so the row of tabs is left out. */
+.shell-open .tabs { display: none; }
+.shell-closed .tabs { margin-top: 0; }
+.page > .lead:first-child { margin-top: 0; }
+
+@media (max-width: 900px) {
+  .side { position: fixed; left: 0; bottom: 0; z-index: 9; height: auto; width: min(var(--side), 86vw); box-shadow: 8px 0 24px rgba(0, 0, 0, 0.18); }
+  .side-shade { position: fixed; inset: var(--top) 0 0 0; z-index: 8; background: rgba(10, 14, 22, 0.45); }
+  /* The sidebar lies over the page here, so the tabs stay. */
+  .shell-open .tabs { display: flex; margin-top: 0; }
+  .pagebar { padding: 0 16px; }
+  .pagebar-meta, .pagebar .move { display: none; }
+  .brand-name, .topbar-link-name { display: none; }
+  .brand { padding-right: 10px; }
+}

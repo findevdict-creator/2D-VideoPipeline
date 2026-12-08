@@ -88,6 +88,12 @@ export const ThemeSchema = z.object({
 export type Theme = z.infer<typeof ThemeSchema>;
 
 export const ASPECTS = ["16:9", "9:16", "1:1"] as const;
+/**
+ * What kind of video this is. An "explainer" is planned around a promise and narrated; a
+ * "story" is a cartoon with a cast, a screenplay and shots, staged from Grease Pencil drawings.
+ */
+export const VIDEO_MODES = ["explainer", "story"] as const;
+export type VideoMode = (typeof VIDEO_MODES)[number];
 export const MAX_DURATION_SEC = 3600;
 /** The shortest video a project can be for. */
 export const MIN_DURATION_SEC = 10;
@@ -320,6 +326,7 @@ export const NewProjectSchema = z.object({
   title: z.string().min(2).max(120).optional(),
   description: z.string().min(10, "Describe the video in at least a sentence"),
   aspect: z.enum(ASPECTS).default("16:9"),
+  mode: z.enum(VIDEO_MODES).default("explainer"),
   targetDurationSec: z.number().int().min(MIN_DURATION_SEC, `A video is at least ${MIN_DURATION_SEC} seconds long`).max(MAX_DURATION_SEC, `A video is at most ${MAX_DURATION_SEC / 60} minutes long`).default(180),
   fps: z.number().int().min(12).max(60).optional(),
   /** Settings this video sets for itself. Any part may be given; what is left out is inherited. */

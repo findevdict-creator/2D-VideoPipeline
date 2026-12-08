@@ -1,4 +1,4 @@
-import type { assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
+import type { assetKeyframes, castSheetView, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
 
 export type Snapshot = ReturnType<typeof projectSnapshot>;
 export type SceneCard = Snapshot["scenes"][number];
@@ -15,6 +15,8 @@ export interface NewVideo {
   title?: string;
   targetDurationSec: number;
   aspect: string;
+  /** "story" for a cartoon told with the person's Grease Pencil drawings. Left out, an explainer. */
+  mode?: "explainer" | "story";
   /** The project to put it in. */
   groupId?: string;
   /** False creates the video without writing its outline, so files can be added first. */
@@ -33,10 +35,14 @@ export interface BacklogEntry {
   aspect?: string;
   targetDate?: string;
   groupId?: string;
+  mode?: "explainer" | "story";
 }
 export type ResearchItem = NonNullable<Snapshot["research"]["found"]>["items"][number];
 export type Run = Snapshot["runs"][number];
 export type Asset = Snapshot["assets"][number];
+export type Drawing = NonNullable<Asset["drawing"]>;
+export type CastCard = NonNullable<Drawing["card"]>;
+export type CastSheet = Awaited<ReturnType<typeof castSheetView>>;
 export type PhotoSearch = Awaited<ReturnType<typeof import("../../core/src/studio/photos").searchPhotos>>;
 export type Photo = PhotoSearch["results"][number];
 export type Stage = Snapshot["project"]["stage"];
@@ -96,6 +102,10 @@ export const api = {
   setLookOnly: (assetId: string, lookOnly: boolean) => request("POST", `/api/assets/${assetId}/look-only`, { lookOnly }),
   /** Where the script is downloaded from, as Markdown. */
   scriptUrl: (slug: string) => `/api/projects/${encodeURIComponent(slug)}/script.md`,
+  /** The pictures a cast member is approved from. Drawn the first time they are asked for. */
+  castSheet: (assetId: string) => request<CastSheet>("GET", `/api/assets/${assetId}/sheet`),
+  saveCard: (assetId: string, card: unknown, approve = false) => request<{ card: CastCard }>("PUT", `/api/assets/${assetId}/card`, { card, approve }),
+  approveCard: (assetId: string, approved = true) => request<{ card: CastCard }>("POST", `/api/assets/${assetId}/card/approve`, { approved }),
   project: (slug: string) => request<Snapshot>("GET", `/api/projects/${encodeURIComponent(slug)}`),
   chooseColours: (slug: string, choice: { scheme?: string; palette?: Record<string, string>; fontFamily?: string; locked?: boolean }) =>
     request<{ scenesNowStale: number; warnings: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/colours`, choice),
@@ -167,6 +177,11 @@ export type { SettingsView, SettingValue } from "../../core/src/studio/settings"
 import type { ChangeResult, SettingsView } from "../../core/src/studio/settings";
 export type SettingsLevel = SettingsView["level"];
 const settingsUrl = (level: SettingsLevel, id?: string) => (level === "studio" ? "/api/settings/studio" : `/api/settings/${level}/${encodeURIComponent(id ?? "")}`);
+export type { UsageReport } from "../../core/src/studio/usage";
+import type { UsageReport } from "../../core/src/studio/usage";
+/** What a video's Claude runs cost, by stage and by scene. */
+export const usageApi = { get: (videoId: string) => request<UsageReport>("GET", `/api/projects/${encodeURIComponent(videoId)}/usage`) };
+
 /** Settings at one level: the studio, a project, a video or a scene. */
 export const settingsApi = {
   get: (level: SettingsLevel, id?: string) => request<SettingsView>("GET", settingsUrl(level, id)),

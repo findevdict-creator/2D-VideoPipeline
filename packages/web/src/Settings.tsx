@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { listen, settingsApi, type SettingsLevel, type SettingsView, type SettingValue } from "./api";
 import { Chip, Link, useAction, useToast } from "./ui";
+import { UsageTable } from "./Usage";
 
 const LEVEL_NAME: Record<string, string> = { studio: "the global settings", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
 const HERE: Record<SettingsLevel, string> = { studio: "Set globally", project: "Set for this project", video: "Set for this video", scene: "Set for this scene" };
@@ -137,6 +138,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
                 )}
               </p>
             )}
+            {section === "Claude" && level === "video" && id && <UsageTable videoId={id} />}
             {section === "3D scenes" && <BlenderStatus view={view} chosen={blenderChosen} onChecked={load} />}
             {view.settings
               .filter((s) => s.section === section)

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { getProject } from "../store/projects.js";
 import { listShared } from "../store/shared.js";
 import type { Studio } from "../studio.js";
+import { screenplayLines } from "../script.js";
 import { callTool, type ToolContext } from "../tools/index.js";
 import type { StudioRunner, StudioRunRequest, StudioRunResult } from "./runner.js";
 
@@ -78,6 +79,108 @@ export class MockStudioRunner implements StudioRunner {
   /** Called before every tool call. Throw a UsageLimitError from it to stand in for Claude's usage limit. */
   beforeTool?: (req: StudioRunRequest, tool: string) => void;
 
+  /**
+   * A story's stages, the way the stand-in makes them: a fixed little story for whatever
+   * cast the video has. It writes real cards, a real screenplay and real shots, so the whole
+   * flow can be tried without Claude.
+   */
+  private async story(studio: Studio, req: StudioRunRequest, call: (tool: string, input?: unknown) => Promise<any>, info: any): Promise<string> {
+    const project = getProject(studio, req.run.projectId);
+    const notes = req.run.payload.notes;
+    const cast = (await call("cast_list")).cast as { name: string; role: string; assetId: string; looks?: string[]; animations?: Record<string, string>; spots?: { name: string }[]; card?: Record<string, unknown> }[];
+    const characters = cast.filter((c) => c.role === "character");
+    const set = cast.find((c) => c.role === "set");
+    const [a, b] = [characters[0]?.name, characters[1]?.name ?? characters[0]?.name];
+    switch (req.run.targetKind) {
+      case "outline": {
+        const count = project.targetDurationSec >= 60 ? 2 : 1;
+        const each = Math.round(project.targetDurationSec / count);
+        const chapters = Array.from({ length: count }, (_, i) => ({
+          title: i === 0 ? "Something is missing" : "Looking up",
+          goal: i === 0 ? "We learn what was lost and who is looking for it" : "It is found, with help",
+          targetDurationSec: i === count - 1 ? project.targetDurationSec - each * (count - 1) : each,
+        }));
+        await call("document_save", {
+          kind: "outline",
+          markdown: `# ${project.title}\n\n## Promise\n\nViewer: Anyone who likes a small story.\nQuestion: Will the kite be found?\nWorking title: ${project.title}\nThumbnail idea: ${a ?? "The hero"} looking up into a tree.\nKey visual: A red kite caught in the branches.\nOpening line: I left it right here.\nStakes: Without the kite the afternoon is over.\n\n## Story\n\n${project.description}\n\nWants: the kite back.\nIn the way: nobody thought to look up.\nEnds: found, with a friend's help.\n\n## Cast\n\n${cast.map((c) => `- ${c.name}, ${c.role}`).join("\n") || "- Nobody yet"}\n\n## Needs drawing\n\nA kite and a climbing pose would help. The story works without them.\n\n${chapters.map((c) => `## ${c.title}\n\n${c.goal}.`).join("\n\n")}${notes ? `\n\n_Revised: ${notes}_` : ""}`,
+        });
+        await call("chapters_propose", { chapters });
+        return `Wrote the story's outline with ${count} sequence(s).`;
+      }
+      case "bible": {
+        await call("document_read", { kind: "outline" });
+        await call("theme_set", { theme: { visualStyle: "The person's own drawings, flat colour, clear outlines", palette: { background: "#BAE6FD", surface: "#FFFFFF", primary: "#2563EB", secondary: "#16A34A", accent: "#DC2626", text: "#1F2937" }, fontFamily: "Inter", iconStyle: "Rounded, hand-made" } });
+        await call("document_save", {
+          kind: "bible",
+          markdown: `# Bible\n\n## Characters\n\n${characters.map((c, i) => `- ${c.name}: ${i === 0 ? "earnest and a little anxious. Says exactly what they mean." : "dry and unhurried. Answers a question with a better one."}`).join("\n") || "- None yet."}\n\n## World\n\nOne afternoon, outdoors${set ? `, on the set ${set.name}` : ""}.\n\n## Tone\n\nGentle and funny. Never cruel.\n\n## Staging\n\n${a ?? "The first character"} keeps to the left and ${b ?? "the second"} to the right. A wide shot opens each sequence; a line and its reaction get a shot each.\n\n## Sound\n\nA sound only where something lands or is found.\n\n## Glossary\n\n${cast.map((c) => `- ${c.name}`).join("\n")}${notes ? `\n\n_Revised: ${notes}_` : ""}`,
+        });
+        return "Wrote the story's bible and set the theme.";
+      }
+      case "foundation": {
+        for (const member of cast) {
+          await call("asset_view", { assetId: member.assetId }).catch(() => undefined);
+          const { approved: _approved, ...card } = member.card as Record<string, unknown>;
+          await call("cast_save", { assetId: member.assetId, card: { ...card, description: (card.description as string) || `A sample card for ${member.name} from the stand-in runner.` } });
+        }
+        return `Wrote the cards of ${cast.length} cast member(s).`;
+      }
+      case "script": {
+        const chapters = info.chapters as { title: string; position: number }[];
+        const per = Math.max(1, Math.min(2, this.scenesPerChapter));
+        let n = 0;
+        const sections = chapters.map((c) => {
+          const pairs = Array.from({ length: per }, () => STORY_LINES[n++ % STORY_LINES.length]!);
+          const body = pairs.flatMap(([first, second]) => (a ? [`${a}: ${first}`, `${b}: ${second}`] : [`Narrator: ${first}`, `Narrator: ${second}`]));
+          return `## ${c.title}\n\n(${set ? `${set.name}. ` : ""}${a ?? "Nobody"} stands at the left${b && b !== a ? `, ${b} at the right` : ""}.)\n\n${body.join("\n\n")}`;
+        });
+        const saved = await call("document_save", { kind: "script", markdown: `# ${project.title}\n\n${sections.join("\n\n")}${notes ? `\n\nNarrator: And one thing more, as you asked: ${notes}` : ""}` });
+        return `Wrote the screenplay for ${chapters.length} sequence(s), version ${saved.version}.`;
+      }
+      case "chapter": {
+        const chapter = (info.chapters as { id: string; title: string; position: number }[]).find((c) => c.id === req.run.targetId)!;
+        await call("scene_list");
+        const script = (await call("document_read", { kind: "script" })).yourChapter as string | undefined;
+        const said = script ? screenplayLines(script).filter((l) => l.kind === "line") : STORY_LINES.slice(0, 2).flatMap(([x, y]) => [{ speaker: a ?? "Narrator", text: x }, { speaker: b ?? "Narrator", text: y }]);
+        const type = Object.keys(info.sceneTypes as Record<string, string>).includes("cartoon") && characters.length ? "cartoon" : "remotion-2d";
+        // A line and the answer to it make one shot.
+        const scenes = [];
+        for (let i = 0; i < said.length; i += 2) {
+          const lines = said.slice(i, i + 2).map((l) => ({ speaker: l.speaker!, text: l.text }));
+          scenes.push({ title: `${chapter.title}: shot ${i / 2 + 1}`, type, purpose: "Move the story on", narration: lines.map((l) => l.text).join(" "), lines, visualIdea: `${set ? `${set.name}. ` : ""}${i === 0 ? "Wide" : "Medium"} on ${[...new Set(lines.map((l) => l.speaker))].join(" and ")}.` });
+        }
+        await call("scenes_propose", { scenes });
+        return `Cut "${chapter.title}" into ${scenes.length} shot(s).`;
+      }
+      default: {
+        const scene = await call("scene_get");
+        await call("document_read", { kind: "bible" });
+        const lines = (scene.spec?.lines ?? scene.plan.lines ?? [{ speaker: "Narrator", text: scene.plan.narration }]) as { speaker: string; text: string }[];
+        const narration: string = scene.spec?.narration ?? scene.plan.narration;
+        const words = narration.split(/\s+/).filter(Boolean);
+        const cues = [{ id: "first", phrase: words.slice(0, 3).join(" "), action: "the first speaker reacts" }];
+        const base = { type: scene.type, title: scene.plan.title, purpose: scene.plan.purpose ?? "", narration, lines, visual: { description: scene.plan.visualIdea || "Two characters talk" }, cues, sfx: this.sfx ? [{ sound: "pop", at: { cue: "first" } }] : [] };
+        if (scene.type !== "cartoon") {
+          const saved = await call("scene_save_spec", { spec: base });
+          fs.writeFileSync(saved.codeFile, sceneCode(base.title, notes, false, false, undefined));
+        } else {
+          const here = scene.cast as { name: string; role: string; looks?: string[]; animations?: Record<string, string> }[];
+          const people = here.filter((c) => c.role === "character");
+          const backdrop = here.find((c) => c.role === "set");
+          const speakers = [...new Set(lines.map((l) => l.speaker))].filter((s) => people.some((c) => c.name === s));
+          const onStage = people.filter((c) => speakers.includes(c.name)).length ? people.filter((c) => speakers.includes(c.name) || people.length <= 2) : people.slice(0, 2);
+          const saved = await call("scene_save_spec", { spec: { ...base, cast: [...(backdrop ? [backdrop.name] : []), ...onStage.map((c) => c.name)] } });
+          const turn = Number(String(scene.label).split(".").pop()) || 1;
+          fs.writeFileSync(saved.codeFile, cartoonCode(backdrop?.name, onStage, speakers, turn, notes));
+          req.onLog("tool", "Write scene.py");
+        }
+        await call("scene_check");
+        if (this.stills ?? Boolean(studio.config.render.browserExecutable)) await call("scene_stills");
+        await call("scene_submit", { summary: notes ? `Changed as asked: ${notes}` : `Staged "${base.title}" with ${lines.length} line(s).` });
+        return notes ? "Revised the shot as asked." : "Staged the shot and handed it over.";
+      }
+    }
+  }
+
   async run(studio: Studio, req: StudioRunRequest): Promise<StudioRunResult> {
     const ctx: ToolContext = { studio, projectId: req.run.projectId, run: req.run, log: (m) => req.onLog("info", m) };
     const sessionId = req.resumeSessionId ?? `mock-session-${req.run.id}`;
@@ -100,6 +203,12 @@ export class MockStudioRunner implements StudioRunner {
     const notes = req.run.payload.notes;
     const info = await call("project_get");
     let text = "";
+
+    if (project.mode === "story" && ["outline", "bible", "foundation", "script", "chapter", "scene"].includes(req.run.targetKind)) {
+      text = await this.story(studio, req, call, info);
+      req.onLog("text", text);
+      return { text, sessionId, costUsd: 0, durationMs: this.delayMs };
+    }
 
     switch (req.run.targetKind) {
       case "outline": {
@@ -281,10 +390,40 @@ export class MockStudioRunner implements StudioRunner {
   }
 }
 
+/** What two sample characters say to each other, a pair of lines for each shot. */
+const STORY_LINES: [string, string][] = [
+  ["I left it right here, under the tree.", "Left what?"],
+  ["My kite. The red one with the long tail.", "Maybe the wind took it for a walk."],
+  ["Kites do not go for walks by themselves.", "This one might. Look up."],
+  ["It is stuck in the branches!", "Then we climb. You first."],
+  ["Got it. Thank you for looking up.", "Next time, tie it to something heavier than a daisy."],
+];
+
 const sentence = (text: string) => {
   const first = text.split(/(?<=[.!?])\s/)[0]!.trim();
   return /[.!?]$/.test(first) ? first : `${first}.`;
 };
+
+/** A sample cartoon shot: the cast in their places, a look and an animation each where they have one, and a cut to whoever speaks second. */
+function cartoonCode(set: string | undefined, people: { name: string; looks?: string[]; animations?: Record<string, string> }[], speakers: string[], turn: number, notes?: string): string {
+  const places = ["left", "right", "centre"];
+  const id = (i: number) => `p${i}`;
+  const out = ["def build(s):"];
+  if (notes) out.push(`    # Revised: ${notes.replace(/\n/g, " ")}`);
+  if (set) out.push(`    s.set(${JSON.stringify(set)})`);
+  people.forEach((c, i) => {
+    out.push(`    ${id(i)} = s.actor(${JSON.stringify(c.name)}, at=${JSON.stringify(places[i % 3])}, facing=${JSON.stringify(i % 2 ? "left" : "right")})`);
+    const look = c.looks?.[(turn + i) % (c.looks.length || 1)];
+    if (look) out.push(`    ${id(i)}.look(${JSON.stringify(look)}, at="first")`);
+    const move = Object.keys(c.animations ?? {})[(turn + i) % (Object.keys(c.animations ?? {}).length || 1)];
+    if (move && i === 0) out.push(`    ${id(i)}.play(${JSON.stringify(move)}, at="first")`);
+  });
+  out.push(`    s.view(0, size="wide")`);
+  const second = people.findIndex((c) => c.name === speakers[1]);
+  if (second >= 0 && speakers.length > 1) out.push(`    s.cut(s.line(1), on=${id(second)}, size="medium")`);
+  if (people[0]) out.push(`    s.anchor("speaker", ${id(0)})`);
+  return out.join("\n") + "\n";
+}
 
 const badgeCode = (name: string, notes?: string) => `import React from "react";
 import { useTheme } from "@pipeline/lib";
