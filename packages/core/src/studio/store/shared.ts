@@ -25,6 +25,10 @@ export interface SharedAsset {
   currentVersion: number;
   approvedVersion: number | null;
   status: SharedStatus;
+  /** In a Short that uses its long video's look: the component there that this one is a copy of. Null for one built here. */
+  fromAssetId: string | null;
+  /** The version of it that was copied. */
+  fromVersion: number | null;
 }
 
 export interface SharedAssetVersion {
@@ -148,6 +152,12 @@ export function characterInfo(code: string | undefined): { poses: string[]; expr
     return [...found.matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!);
   };
   return { poses: list("poses"), expressions: list("expressions") };
+}
+
+/** The code of one version, as it was saved. */
+export function readSharedVersion(studio: Studio, projectId: string, version: SharedAssetVersion): string | undefined {
+  const file = projectPaths(studio, getProject(studio, projectId)).abs(version.path);
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
 }
 
 export function setSharedPreview(studio: Studio, versionId: string, previewPath: string) {
