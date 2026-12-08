@@ -22,7 +22,7 @@ import { latestDocument, listDocuments, readDocument, saveDocument } from "../st
 import { getProject, projectPaths } from "../store/projects.js";
 import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, thumbnailSize } from "../thumbnail.js";
 import { packaging } from "../retention.js";
-import type { RunKind } from "../store/runs.js";
+import { countLook, looksTaken, type RunKind } from "../store/runs.js";
 import { chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
 import {
   currentVersion,
@@ -894,24 +894,37 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "scene_stills",
     description:
-      "Render still frames of your scene and look at them. Without arguments you get a moment after each cue and the end of the scene. Look for overlap, text that is cut off or too small, things outside the frame, and motion that has not happened by its cue.",
+      "Render still frames of your scene and look at them. Without arguments you get a moment after each cue and the end of the scene. A run gets a limited number of looks, and each answer says how many are left under \"looksLeft\". Look for overlap, text that is cut off or too small, things outside the frame, and motion that has not happened by its cue.",
     writers: ["scene"],
     input: z.object({
       frames: z.array(z.number().int().min(0)).max(8).optional(),
       cues: z.array(z.string()).max(8).optional().describe("Cue ids: a frame shortly after each"),
     }),
     handler: async (ctx, input) => {
-      scopeOf(ctx, ["scene"]);
+      const run = scopeOf(ctx, ["scene"]);
       const { studio } = ctx;
       const scene = sceneOf(ctx, undefined, true);
       if (!scene.currentVersionId) throw new ToolRefusal("Save a spec with scene_save_spec first.");
+      // The first look is part of building; each one after it is a fix round, and those are limited.
+      const allowed = 1 + studio.config.studio.maxFixRounds;
+      if (looksTaken(studio, run) >= allowed) {
+        ctx.log(`The scene has had its ${allowed} looks at still frames, so no more are rendered in this run.`);
+        return {
+          rendered: false,
+          looksLeft: 0,
+          note: `You have looked at this scene ${allowed} times, which is every look a run gets. No more frames are rendered. Make only the fixes you are sure of, run scene_check, and hand the scene over with scene_submit. If something is still not right, say what in the summary so the person knows.`,
+        };
+      }
       const problems = await checkScene(studio, scene.id, ctx.log);
-      if (problems.length) return { rendered: false, problems, note: "Fix these first; a scene that fails its check cannot be drawn." };
+      if (problems.length) return { rendered: false, problems, note: "Fix these first; a scene that fails its check cannot be drawn. This did not use up a look." };
       const stills = await renderSceneStills(studio, scene.id, { frames: input.frames, cues: input.cues }, ctx.log);
       const p = projectPaths(studio, getProject(studio, ctx.projectId));
       const fps = getProject(studio, ctx.projectId).fps;
+      const looksLeft = allowed - countLook(studio, run);
       return {
         rendered: true,
+        looksLeft,
+        ...(looksLeft === 0 ? { note: "This was your last look. Fix what you see here, run scene_check, and hand over with scene_submit without looking again." } : {}),
         images: stills.map((s) => ({ file: p.abs(s.file), caption: `frame ${s.frame} (${(s.frame / fps).toFixed(1)}s)` })),
       };
     },

@@ -160,6 +160,11 @@ export type { SettingsView, SettingValue } from "../../core/src/studio/settings"
 import type { ChangeResult, SettingsView } from "../../core/src/studio/settings";
 export type SettingsLevel = SettingsView["level"];
 const settingsUrl = (level: SettingsLevel, id?: string) => (level === "studio" ? "/api/settings/studio" : `/api/settings/${level}/${encodeURIComponent(id ?? "")}`);
+export type { UsageReport } from "../../core/src/studio/usage";
+import type { UsageReport } from "../../core/src/studio/usage";
+/** What a video's Claude runs cost, by stage and by scene. */
+export const usageApi = { get: (videoId: string) => request<UsageReport>("GET", `/api/projects/${encodeURIComponent(videoId)}/usage`) };
+
 /** Settings at one level: the studio, a project, a video or a scene. */
 export const settingsApi = {
   get: (level: SettingsLevel, id?: string) => request<SettingsView>("GET", settingsUrl(level, id)),

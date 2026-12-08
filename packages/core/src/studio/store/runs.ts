@@ -112,6 +112,31 @@ export function appendRunLog(studio: Studio, run: Pick<AgentRun, "projectId" | "
   fs.appendFileSync(file, JSON.stringify(line) + "\n");
 }
 
+const looksInMemory = new Map<string, number>();
+/** Kept beside the run's log, because the tools of one run may be served by more than one process. */
+const looksFile = (studio: Studio, run: Pick<AgentRun, "projectId" | "logPath">) => runLogFile(studio, run)?.replace(/\.jsonl$/, "") + ".looks";
+
+/** How many times a run has rendered still frames to look at them. */
+export function looksTaken(studio: Studio, run: Pick<AgentRun, "id" | "projectId" | "logPath">): number {
+  if (!run.logPath) return looksInMemory.get(run.id) ?? 0;
+  try {
+    return Number(fs.readFileSync(looksFile(studio, run), "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Count one more look, and return how many that makes. */
+export function countLook(studio: Studio, run: Pick<AgentRun, "id" | "projectId" | "logPath">): number {
+  const taken = looksTaken(studio, run) + 1;
+  if (!run.logPath) looksInMemory.set(run.id, taken);
+  else {
+    fs.mkdirSync(path.dirname(looksFile(studio, run)), { recursive: true });
+    fs.writeFileSync(looksFile(studio, run), String(taken));
+  }
+  return taken;
+}
+
 /** Log lines from `after` on, so a viewer can keep asking for what is new. */
 export function readRunLog(studio: Studio, runId: string, after = 0): { lines: RunLogLine[]; next: number } {
   const file = runLogFile(studio, getRun(studio, runId));

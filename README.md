@@ -598,6 +598,16 @@ It names the device Chrome draws with (your card, or a software renderer such as
 
 If renders are still slow with the card in use, the processor is the limit. `render.concurrency` (frames drawn at once in one render) and `studio.lanes.renders` (scenes rendered at once) are the two settings to raise, as far as memory allows. Manim scenes are always drawn on the processor.
 
+### What a video used
+
+`npm run studio -- usage <project>` lists what the video's Claude runs cost, by stage and by scene, most expensive first. The same table is under the video's Settings, on the Claude tab. The figures are what Claude Code reports at API prices: on a subscription nothing is charged per run, and they measure how much of your plan a run used. Use it to judge a change, such as building scenes on Sonnet: build one video each way and compare. The script checks and other one-off questions are not counted.
+
+Three things keep scene building, where most usage goes, from using more than it needs:
+
+- A scene run is handed its scene, the bible, the design guide and the guide for its scene type with its task, so it does not spend a step fetching each.
+- A scene run gets one look at its still frames and `studio.maxFixRounds` more. After that it hands the scene over and says what is still not right, and your review notes start a new run with its own looks.
+- Runs get the studio's prompt in place of Claude Code's own (`studio.basePrompt`).
+
 ### When Claude's usage limit is reached
 
 A long video can use more of your Claude plan than one limit window allows. When Claude Code reports that the limit was reached, nothing fails:
@@ -641,6 +651,7 @@ npm run studio -- compare <project> 1.3 1 2           # what differs between ver
 npm run studio -- rollback <project> 1.3 1            # version 1 is current again; its clip is reused
 npm run studio -- export <project> --format shorts    # landscape, shorts or square; --chapter 2, --zoom 1.25
 npm run studio -- exports <project>
+npm run studio -- usage <project>
 npm run studio -- thumbnail <project>                 # Claude designs a thumbnail; --notes to ask for changes
 npm run studio -- youtube <project>                   # title, description and tags for the upload
 npm run studio -- reopen-outline <project>            # go back to the outline while no scene is built
@@ -750,6 +761,8 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `studio.lanes.light` | `1` | Short jobs, such as recording narration and joining clips |
 | `studio.usageLimit.retryMinutes` | `15` | How long to wait before trying again when Claude's usage limit is reached and Claude does not say when it lifts. Doubles after each try that fails, up to an hour |
 | `studio.usageLimit.maxTries` | `8` | Tries one run gets at a usage limit before it is marked failed |
+| `studio.maxFixRounds` | `3` | Looks at its still frames a scene run gets after the first. When they are used up, no more frames are rendered and the run hands the scene over, saying what is still not right |
+| `studio.basePrompt` | `slim` | `slim` gives Claude Code the studio's prompt in place of its own long one, which saves tokens on every step. `claude-code` keeps Claude Code's prompt and adds the studio's |
 | `studio.modelTriangleBudget` | `300000` | A 3D model with more triangles than this gets a warning when added: it renders, but slowly |
 | `render.gpu` | `auto` | The graphics card. `auto` draws frames and encodes video on it where that works and falls back to the processor. `on` stops with an error instead of falling back. `off` never uses it. Also `STUDIO_GPU` |
 | `render.gl` | empty | Pins how Chrome draws. Empty follows `render.gpu`: the graphics card (`angle`), with software (`swangle`) as the fallback for 3D scenes. Also `REMOTION_GL` |
