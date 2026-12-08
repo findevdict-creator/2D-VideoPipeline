@@ -125,7 +125,7 @@ export async function copyAsset(studio: Studio, sourceAssetId: string, targetPro
   let copy = await importAsset(studio, target.id, file, { originalName: source.originalName || undefined, label: source.label, kind: source.kind, sourceNote: source.sourceNote });
   // A file the video already had keeps what the person said about it there.
   if (!before.has(copy.id)) {
-    copy = updateAsset(studio, copy.id, { meta: { ...source.meta, ...copy.meta, ...keep(source.meta, ["use", "link", "generated"]) } });
+    copy = updateAsset(studio, copy.id, { meta: { ...source.meta, ...copy.meta, ...keep(source.meta, ["use", "link", "generated", "card"]) } });
     const reference = listProjectReferences(studio, from.id).find((r) => r.assetId === source.id);
     if (reference) setProjectReference(studio, target.id, { ...reference, assetId: copy.id });
   }
@@ -233,7 +233,7 @@ export function pushSharedDetails(studio: Studio, sourceAssetId: string): void {
   if (getProject(studio, source.projectId).kind !== "library") return;
   const reference = listProjectReferences(studio, source.projectId).find((r) => r.assetId === source.id);
   for (const copy of copiesOf(studio, source.id)) {
-    updateAsset(studio, copy.id, { label: source.label, sourceNote: source.sourceNote, meta: keep(source.meta, ["use"]) });
+    updateAsset(studio, copy.id, { label: source.label, sourceNote: source.sourceNote, meta: keep(source.meta, ["use", "card"]) });
     setProjectReference(studio, copy.projectId, reference ? { ...reference, assetId: copy.id } : { assetId: copy.id, role: null });
   }
 }

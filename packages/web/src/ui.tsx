@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { Stage } from "./api";
+import { listen, type Stage } from "./api";
 
 // ---------- Words for states ----------
 
@@ -12,6 +12,92 @@ export const STAGES: { stage: Stage; name: string }[] = [
   { stage: "scenes", name: "Scenes" },
   { stage: "assembly", name: "Video" },
 ];
+
+/** The same stages as a story names them. */
+export const STORY_STAGES: { stage: Stage; name: string }[] = [
+  { stage: "outline", name: "Story outline" },
+  { stage: "bible", name: "Story bible" },
+  { stage: "foundation", name: "Cast" },
+  { stage: "script", name: "Screenplay" },
+  { stage: "chapters", name: "Shot list" },
+  { stage: "scenes", name: "Shots" },
+  { stage: "assembly", name: "Video" },
+];
+export type Mode = "explainer" | "story";
+export const stagesOf = (mode: string | undefined) => (mode === "story" ? STORY_STAGES : STAGES);
+
+/** What a video's parts are called: scenes and chapters in an explainer, shots and sequences in a story. */
+export function wordsOf(mode: string | undefined) {
+  const story = mode === "story";
+  return {
+    story,
+    video: story ? "story" : "video",
+    Video: story ? "Story" : "Video",
+    scene: story ? "shot" : "scene",
+    scenes: story ? "shots" : "scenes",
+    Scene: story ? "Shot" : "Scene",
+    Scenes: story ? "Shots" : "Scenes",
+    chapter: story ? "sequence" : "chapter",
+    chapters: story ? "sequences" : "chapters",
+    Chapter: story ? "Sequence" : "Chapter",
+    Chapters: story ? "Sequences" : "Chapters",
+    script: story ? "screenplay" : "script",
+    Script: story ? "Screenplay" : "Script",
+    bible: story ? "story bible" : "bible",
+    Bible: story ? "Story bible" : "Bible",
+    outline: story ? "story outline" : "outline",
+    Outline: story ? "Story outline" : "Outline",
+    sceneList: story ? "shot list" : "scene list",
+  };
+}
+
+const MODE_KEY = "studio.mode";
+const MODE_EVENT = "studio-mode";
+const keptMode = (): Mode => {
+  try {
+    return localStorage.getItem(MODE_KEY) === "story" ? "story" : "explainer";
+  } catch {
+    return "explainer";
+  }
+};
+
+/** Which of the studio's two modes the lists show: explainer videos, or stories. Kept on this computer. */
+export function useMode(): [Mode, (mode: Mode) => void] {
+  const [mode, setMode] = useState<Mode>(keptMode);
+  useEffect(() => {
+    const on = () => setMode(keptMode());
+    window.addEventListener(MODE_EVENT, on);
+    return () => window.removeEventListener(MODE_EVENT, on);
+  }, []);
+  return [mode, chooseMode];
+}
+
+export function chooseMode(mode: Mode) {
+  try {
+    if (keptMode() === mode) return;
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Kept for this visit only.
+  }
+  window.dispatchEvent(new Event(MODE_EVENT));
+}
+
+export function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+  return (
+    <div className="mode-switch" role="group" aria-label="What the studio makes">
+      {(
+        [
+          ["explainer", "Explainers"],
+          ["story", "Stories"],
+        ] as const
+      ).map(([m, name]) => (
+        <button key={m} className={`mode-btn ${mode === m ? "mode-on" : ""}`} aria-pressed={mode === m} onClick={() => onChange(m)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export const SCENE_STATUS: Record<string, { label: string; tone: string }> = {
   planned: { label: "Planned", tone: "quiet" },
@@ -107,6 +193,7 @@ export const TYPE_NAME: Record<string, string> = {
   manim: "Manim",
   illustration: "Image",
   footage: "Video clip",
+  cartoon: "Cartoon",
 };
 
 export function Chip({ tone = "quiet", children }: { tone?: string; children: React.ReactNode }) {
@@ -239,4 +326,28 @@ export function NotesBox({ label, placeholder, busy, onSend, onCancel }: { label
       </div>
     </div>
   );
+}
+
+/** Load something, and load it again a moment after the studio says anything changed. */
+export function useLive<T>(load: () => Promise<T>): [T | undefined, string | undefined, () => void] {
+  const [data, setData] = useState<T>();
+  const [missing, setMissing] = useState<string>();
+  const refresh = useCallback(() => {
+    load().then(setData, (err) => setMissing(err instanceof Error ? err.message : String(err)));
+  }, [load]);
+  useEffect(() => {
+    refresh();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = listen(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        refresh();
+      }, 800);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [refresh]);
+  return [data, missing, refresh];
 }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { listRenders, scenesChangedSince } from "@studio/core/studio/assemble";
 import type { Studio } from "@studio/core/studio/studio";
 import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
-import { findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
+import { type Asset, findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
 import { reopenInfo } from "@studio/core/studio/reopen";
@@ -26,7 +26,7 @@ import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/s
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, longVideoOf, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
-import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
+import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneLines, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions } from "@studio/core/studio/store/shared";
@@ -34,6 +34,7 @@ import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
 import { LANGUAGES } from "@studio/core/studio/model/language";
 import { listTranslations, textHash } from "@studio/core/studio/translations";
+import { cardOf, cardProblems, castSheet, drawingInfo, MOUTH_GUIDE } from "@studio/core/studio/cartoon";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { modelThumbnail } from "@studio/core/studio/renderers/modelPreview";
 import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/renderers/registry";
@@ -82,6 +83,8 @@ export function sceneCard(studio: Studio, project: Project, scene: Scene) {
     status: scene.status,
     reason: scene.staleReason,
     narration: sceneNarration(studio, scene),
+    /** For a shot of a story: who says what, in order. */
+    lines: sceneLines(studio, scene),
     visualIdea: scene.plan.visualIdea ?? "",
     purpose: scene.plan.purpose ?? "",
     /** The pages of the project's documents this scene's facts come from. */
@@ -96,6 +99,33 @@ export function sceneCard(studio: Studio, project: Project, scene: Scene) {
     approvedVersion: versions.find((v) => v.id === scene.approvedVersionId)?.version ?? null,
     current: current ? versionView(studio, project, current) : null,
   };
+}
+
+/** A Grease Pencil file as the GUI shows it: its objects and layers, what its card says, and what is wrong with the card. */
+export function drawingView(asset: Asset) {
+  const info = drawingInfo(asset);
+  if (!info) return null;
+  const card = cardOf(asset) ?? null;
+  return {
+    blender: info.savedWith,
+    converted: info.converted,
+    fps: info.fps,
+    objects: info.objects.map((o) => ({ name: o.name, layers: o.layers.map((l) => ({ name: l.name, frames: l.frames })), swaps: o.swaps, size: o.size })),
+    actions: info.actions,
+    spots: info.spots,
+    warnings: info.warnings,
+    card,
+    problems: card ? cardProblems(card, info) : ["This file has no Grease Pencil object to put on a stage."],
+  };
+}
+
+/** The pictures a cast member is approved from, each with an address the GUI can show. */
+export async function castSheetView(studio: Studio, assetId: string) {
+  const asset = listAssetsById(studio, assetId);
+  const project = getProject(studio, asset.projectId);
+  const p = projectPaths(studio, project);
+  const pictures = await castSheet(studio, assetId);
+  return { pictures: pictures.map((pic) => ({ url: fileUrl(studio, project, p.rel(pic.file)), caption: pic.caption, layer: pic.layer ?? null, frame: pic.frame ?? null })), mouthGuide: MOUTH_GUIDE };
 }
 
 /** The frames of a reference video worth looking at, as the GUI loads them. */
@@ -185,6 +215,8 @@ function summaryOf(studio: Studio, p: Project) {
     title: p.title,
     description: p.description,
     stage: p.stage,
+    /** "story" for a cartoon told with the person's drawings, "explainer" for every other video. */
+    mode: p.mode,
     aspect: p.aspect,
     targetDurationSec: p.targetDurationSec,
     updatedAt: p.updatedAt,
@@ -377,6 +409,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
         /** A picture of a 3D model, once it has been drawn. */
         previewUrl: thumb ? fileUrl(studio, project, projectPaths(studio, project).rel(thumb)) : null,
         model: (a.meta.model as ModelInfo | undefined) ?? null,
+        /** For a Grease Pencil file: what is in it, and its cast card. */
+        drawing: drawingView(a),
         reference: refs.get(a.id) ?? null,
         /** True for a copy of one of the project's shared assets. */
         fromShared: shared.has(a.id),

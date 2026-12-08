@@ -1,0 +1,221 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { api } from "./api";
+import { Link, ModeSwitch, useLive, useMode, useRoute, type Mode } from "./ui";
+
+/**
+ * The frame every page sits in. A top bar says where you are and holds what applies to the
+ * whole studio. A sidebar on the left leads to every project, to the videos waiting for a
+ * review, and to the sections of the video or project that is open. A second bar under the
+ * top one names the page and holds its own actions.
+ *
+ * A page fills the frame from the inside: what it puts in <Crumbs>, <PageBar> and
+ * <SideSection> is shown in the top bar, the page bar and the sidebar.
+ */
+interface Slots {
+  crumbs: HTMLElement | null;
+  bar: HTMLElement | null;
+  side: HTMLElement | null;
+}
+const SlotContext = createContext<Slots>({ crumbs: null, bar: null, side: null });
+
+function Into({ slot, children }: { slot: keyof Slots; children: React.ReactNode }) {
+  const node = useContext(SlotContext)[slot];
+  return node ? createPortal(children, node) : null;
+}
+
+/** Where the page is, shown in the top bar. */
+export function Crumbs({ children }: { children: React.ReactNode }) {
+  return <Into slot="crumbs">{children}</Into>;
+}
+
+/** The page's name, a line about it, and its own actions, on the bar that stays in reach under the top bar. */
+export function PageBar({ title, meta, children }: { title: React.ReactNode; meta?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <Into slot="bar">
+      <h1 className="pagebar-title">{title}</h1>
+      {meta && <span className="pagebar-meta muted small">{meta}</span>}
+      <span className="grow" />
+      {children}
+    </Into>
+  );
+}
+
+export interface SideItem {
+  to: string;
+  name: string;
+  on?: boolean;
+  count?: number;
+  /** A quiet count says how many there are. A loud one says how many wait for the person. */
+  quiet?: boolean;
+}
+
+/** The sections of what is open, a video or a project, listed in the sidebar. */
+export function SideSection({ kicker, title, groups }: { kicker: string; title: string; groups: { name?: string; items: SideItem[] }[] }) {
+  return (
+    <Into slot="side">
+      <div className="side-open">
+        <div className="side-kicker">{kicker}</div>
+        <div className="side-open-title" title={title}>
+          {title}
+        </div>
+        {groups.map((g, i) => (
+          <div key={g.name ?? i} className="side-group">
+            {g.name && <div className="side-group-name">{g.name}</div>}
+            {g.items.map((item) => (
+              <SideLink key={item.to} {...item} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </Into>
+  );
+}
+
+function SideLink({ to, name, on, count, quiet, icon }: SideItem & { icon?: IconName }) {
+  return (
+    <Link to={to} className={`side-link ${on ? "side-on" : ""}`}>
+      {icon && <Icon name={icon} />}
+      <span className="side-name">{name}</span>
+      {count ? <span className={`count ${quiet ? "count-quiet" : ""}`}>{count}</span> : null}
+    </Link>
+  );
+}
+
+const ICONS = {
+  menu: "M3 5h14M3 10h14M3 15h14",
+  home: "M3 9.5 10 3l7 6.5M5 8.5V16h3.5v-4h3v4H15V8.5",
+  folder: "M2.5 6V15a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V7.5a1 1 0 0 0-1-1H10L8.3 4.5H3.5a1 1 0 0 0-1 1Z",
+  film: "M3.5 4h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.5 7.5v5l4-2.5Z",
+  gear: "M10 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
+} as const;
+type IconName = keyof typeof ICONS;
+
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg className="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+const NAV_KEY = "studio.nav";
+const NARROW = "(max-width: 900px)";
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => matchMedia(NARROW).matches);
+  useEffect(() => {
+    const query = matchMedia(NARROW);
+    const on = () => setNarrow(query.matches);
+    query.addEventListener("change", on);
+    return () => query.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const { path, go } = useRoute();
+  const [mode, setMode] = useMode();
+  const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const [side, setSide] = useState<HTMLElement | null>(null);
+
+  // On a wide window the sidebar stays as it was left. On a narrow one it slides over the page and closes again.
+  const narrow = useNarrow();
+  const [kept, setKept] = useState(() => {
+    try {
+      return localStorage.getItem(NAV_KEY) !== "closed";
+    } catch {
+      return true;
+    }
+  });
+  const [over, setOver] = useState(false);
+  const open = narrow ? over : kept;
+  const toggle = () => {
+    if (narrow) return setOver(!over);
+    setKept(!kept);
+    try {
+      localStorage.setItem(NAV_KEY, kept ? "closed" : "open");
+    } catch {
+      // Kept for this visit only.
+    }
+  };
+  useEffect(() => setOver(false), [path]);
+
+  // Inside a video the switch leads back to the lists, which then show the other kind.
+  const choose = (next: Mode) => {
+    setMode(next);
+    if (path.startsWith("/p/") || path === "/settings") go("/");
+  };
+
+  return (
+    <SlotContext.Provider value={{ crumbs, bar, side }}>
+      <header className="topbar">
+        <button className="icon-btn" aria-label={open ? "Hide the sidebar" : "Show the sidebar"} aria-expanded={open} title={open ? "Hide the sidebar" : "Show the sidebar"} onClick={toggle}>
+          <Icon name="menu" />
+        </button>
+        <Link to="/" className="brand">
+          <span className="brand-mark">▶</span> <span className="brand-name">Scene Studio</span>
+        </Link>
+        <nav className="crumbs" aria-label="Where you are" ref={setCrumbs} />
+        <ModeSwitch mode={mode} onChange={choose} />
+        <Link to="/settings" className={`topbar-link ${path === "/settings" ? "topbar-on" : ""}`}>
+          <Icon name="gear" /> <span className="topbar-link-name">Global settings</span>
+        </Link>
+      </header>
+      <div className={`shell ${open ? "shell-open" : "shell-closed"}`}>
+        {open && narrow && <div className="side-shade" onClick={() => setOver(false)} />}
+        <Sidebar hidden={!open} slot={setSide} />
+        <div className="shell-main">
+          <div className="pagebar" ref={setBar} />
+          {children}
+        </div>
+      </div>
+    </SlotContext.Provider>
+  );
+}
+
+/** Every project, the videos waiting for a review, and the sections of what is open. */
+function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement | null) => void }) {
+  const { path } = useRoute();
+  const [mode] = useMode();
+  const load = useCallback(() => api.projects(), []);
+  const [data] = useLive(load);
+  const story = mode === "story";
+
+  // Shorts live inside their long video, and wait for reviews of their own.
+  const videos = new Map((data?.projects ?? []).flatMap((p) => [p, ...p.shortList]).map((v) => [v.id, v]));
+  const waiting = [...videos.values()].filter((v) => v.toReview > 0);
+  const openVideo = /^\/p\/([^/]+)/.exec(path);
+  const openGroup = /^\/g\/([^/]+)/.exec(path);
+  const openSlug = openVideo ? decodeURIComponent(openVideo[1]!) : undefined;
+  // A video that is open marks the project it belongs to.
+  const groupOfVideo = openSlug ? [...videos.values()].find((v) => v.slug === openSlug)?.groupId : undefined;
+
+  return (
+    <aside className="side" hidden={hidden} aria-label="The studio">
+      <div className="side-scroll">
+        <SideLink to="/" name={story ? "All stories" : "All projects"} on={path === "/"} icon="home" />
+        <div ref={slot} />
+        <div className="side-heading">Projects</div>
+        {data?.groups.map((g) => (
+          <SideLink key={g.id} to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={(openGroup ? decodeURIComponent(openGroup[1]!) === g.slug : false) || groupOfVideo === g.id} />
+        ))}
+        {data && !data.groups.length && <p className="side-empty muted small">No project yet. Make one on the home page.</p>}
+        {waiting.length > 0 && (
+          <>
+            <div className="side-heading">Needs your review</div>
+            {waiting.map((v) => (
+              <SideLink key={v.id} to={`/p/${encodeURIComponent(v.slug)}/scenes`} name={v.title} icon="film" count={v.toReview} on={v.slug === openSlug} />
+            ))}
+          </>
+        )}
+      </div>
+      {data && (
+        <div className="side-foot muted small" title={data.workspace}>
+          Kept in {data.workspace}
+        </div>
+      )}
+    </aside>
+  );
+}

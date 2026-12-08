@@ -8,8 +8,10 @@ import { Lanes } from "./runs/lanes.js";
 import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
 import { claudeFor, describeUse } from "./runs/claudeOptions.js";
+import { sceneBriefing } from "./runs/briefing.js";
 import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
 import { answerGate } from "./answer.js";
+import { approveCard, cardProblems, listCast } from "./cartoon.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
 import { hasOwnScript, ownScriptCut } from "./ownScript.js";
@@ -82,6 +84,31 @@ const ABOUT: Record<Project["stage"], string> = {
   assembly: "The video: every approved scene joined together.",
   done: "The video is finished.",
 };
+
+/** The same stages as a story's page names them. */
+const ABOUT_STORY: Record<Project["stage"], string> = {
+  outline: "The story outline: who wants what, what is in the way, and its sequences.",
+  bible: "The story bible: the characters, the world and the tone.",
+  foundation: "The cast: your drawings, and what Claude noted each one is and can do. Look at each card, then approve.",
+  script: "The screenplay: every line and who says it, written as one piece before any shot is planned.",
+  chapters: "The shot list: every shot's lines and what it shows.",
+  scenes: "The shots: each one staged, drawn and reviewed on its own.",
+  assembly: "The video: every approved shot joined together.",
+  done: "The story is finished.",
+};
+
+/** What a stage waits on, said in a story's words. */
+export const storyWords = (text: string): string =>
+  text
+    .replace(/\bscene lists\b/g, "shot lists")
+    .replace(/\bscene list\b/g, "shot list")
+    .replace(/\bscenes\b/g, "shots")
+    .replace(/\bscene\b/g, "shot")
+    .replace(/\bChapter\b/g, "Sequence")
+    .replace(/\bchapters\b/g, "sequences")
+    .replace(/\bchapter\b/g, "sequence")
+    .replace(/\bThe script\b/g, "The screenplay")
+    .replace(/\bThe bible\b/g, "The story bible");
 
 /**
  * Starts and follows the work: Claude runs, renders and assembly, each in a lane that
@@ -230,14 +257,16 @@ export class Orchestrator {
     // A video built from the person's own script: the runs that plan are told so, and keep its words.
     const own = hasOwnScript(studio, project.id);
     const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(own ? { ownScript: true } : {}) });
+    // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
+    const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
     const use = claudeFor(studio, run.targetKind, run.targetKind === "scene" ? { sceneId: run.targetId! } : { projectId: project.id });
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind, { fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own }),
+      systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story" }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
-      prompt: (run.payload.continued ? AFTER_CLOSE : "") + task,
+      prompt: (run.payload.continued ? AFTER_CLOSE : "") + task + briefing,
       cwd,
       writesFiles: run.targetKind === "scene",
       webAccess: run.targetKind === "research",
@@ -404,6 +433,11 @@ export class Orchestrator {
         else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The bible has not been written again from the new outline yet.");
         break;
       case "foundation":
+        if (project.mode === "story") {
+          const cast = listCast(studio, projectId);
+          if (!cast.length) waitingOn.push("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast, or under the project's Shared assets.");
+          for (const member of cast) for (const problem of cardProblems(member.card, member.info)) waitingOn.push(`${member.card.name}: ${problem}`);
+        }
         for (const s of listShared(studio, projectId)) {
           if (!s.currentVersion) waitingOn.push(`${s.name} has not been built yet.`);
           // Put back on the build list when a reopened outline was approved.
@@ -451,6 +485,7 @@ export class Orchestrator {
     if (planning.length && project.stage !== "scenes") waitingOn.unshift(`${planning.length} run(s) still working.`);
     // While scene lists are being written, the scenes of chapters already approved are built alongside; those runs belong to the next stage.
     const running = project.stage === "chapters" ? planning.length : stageWork.length;
+    if (project.mode === "story") return { stage: project.stage, about: ABOUT_STORY[project.stage], running, waitingOn: waitingOn.map(storyWords) };
     return { stage: project.stage, about: ABOUT[project.stage], running, waitingOn };
   }
 
@@ -495,6 +530,7 @@ export class Orchestrator {
         review("bible");
         return [this.startRun({ projectId, kind: "bible", notes })];
       case "foundation":
+        if (getProject(studio, projectId).mode === "story") return listCast(studio, projectId).length ? [this.startRun({ projectId, kind: "foundation", notes })] : [];
         return listShared(studio, projectId).length ? [this.startRun({ projectId, kind: "foundation", notes })] : [];
       case "script": {
         const doc = latestDocument(studio, projectId, "script");
@@ -646,7 +682,8 @@ export class Orchestrator {
   private readForCoherence(projectId: string) {
     const { studio } = this;
     const project = getProject(studio, projectId);
-    if (!project.settings.checks.coherence || this.stopped) return;
+    // The check reads an explainer's narration for how its chapters hang together; a story is not read that way.
+    if (!project.settings.checks.coherence || this.stopped || project.mode === "story") return;
     const chapters = listChapters(studio, projectId);
     const scenes = listScenes(studio, projectId);
     if (chapters.length < 2 || chapters.some((c) => !scenes.some((s) => s.chapterId === c.id))) return;
@@ -742,9 +779,15 @@ export class Orchestrator {
       case "bible":
         approveDocument(studio, latestDocument(studio, projectId, "bible")!.id, notes);
         // With nothing to build, the foundation stage would only be a button to press.
-        next(listShared(studio, projectId).length ? "foundation" : writing());
+        // A story always stops at its cast: the person approves who is in it before anything is written for them.
+        next(listShared(studio, projectId).length || getProject(studio, projectId).mode === "story" ? "foundation" : writing());
         break;
       case "foundation":
+        if (getProject(studio, projectId).mode === "story") {
+          const cast = listCast(studio, projectId);
+          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Assets first.");
+          for (const member of cast) if (!member.card.approved) approveCard(studio, member.assetId);
+        }
         for (const s of listShared(studio, projectId)) approveShared(studio, projectId, s.name, notes);
         next(writing());
         break;

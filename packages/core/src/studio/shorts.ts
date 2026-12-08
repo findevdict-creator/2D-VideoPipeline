@@ -126,6 +126,7 @@ export async function createShorts(studio: Studio, projectId: string, request: S
         title: idea.title.length >= 2 ? idea.title : undefined,
         description: shortDescription(idea, lengthSec, of),
         aspect: "9:16",
+        mode: of.mode,
         targetDurationSec: lengthSec,
         fps: of.fps,
         // The look is carried over only when the person chose it; otherwise each Short's bible chooses for a vertical frame.

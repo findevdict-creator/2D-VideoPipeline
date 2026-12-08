@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, settingsApi, type GroupSummary, type ProjectSummary } from "./api";
 import { ScriptBox, ScriptFormat, scriptEstimate } from "./OwnScript";
-import { ago, Chip, duration, Link, STAGES, useAction, useRoute, useToast, useView, ViewToggle } from "./ui";
+import { ago, Chip, duration, Link, stagesOf, useAction, useRoute, useToast, useView, ViewToggle } from "./ui";
 
 /** Lengths offered by name. Any other length, from 10 seconds to 60 minutes, is typed in. */
 export const LENGTHS = [30, 60, 120, 180, 300, 600, 1200, 1800, 2700, 3600];
@@ -61,13 +61,14 @@ export const shortsOk = (s: { count: number; lengthSec: number }, limits: ShortL
  * for its files, and Shorts can be planned with it: next to the full video, or first, with
  * the full video held at its outline until it is asked for.
  */
-export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { groups: GroupSummary[]; group?: string; runner?: string; onGroupsChanged?: () => void }) {
+export function NewVideoForm({ groups, group, runner, mode = "explainer", onGroupsChanged }: { groups: GroupSummary[]; group?: string; runner?: string; mode?: "explainer" | "story"; onGroupsChanged?: () => void }) {
+  const story = mode === "story";
   const { go } = useRoute();
   const toast = useToast();
   const [busy, act] = useAction();
   const [description, setDescription] = useState("");
   const [title, setTitle] = useState("");
-  const [length, setLength] = useState(180);
+  const [length, setLength] = useState(story ? 120 : 180);
   /** True while the length is typed in as minutes and seconds, not picked from the list. */
   const [custom, setCustom] = useState(false);
   const [advice, setAdvice] = useState<{ seconds: number; reason: string; for: string }>();
@@ -82,7 +83,9 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
   const [shorts, setShorts] = useState({ count: 3, lengthSec: 45 });
   const [working, setWorking] = useState<string>();
   /** The person brings the script: Claude plans and builds around it. */
-  const [ownScript, setOwnScript] = useState(false);
+  const [ownScriptOn, setOwnScript] = useState(false);
+  // A story is written in the studio from its cast, so only an explainer takes a script.
+  const ownScript = ownScriptOn && !story;
   const [script, setScript] = useState("");
   /** With a script, the video is as long as the script unless the person picks a length to compare it with. */
   const [scriptLength, setScriptLength] = useState(true);
@@ -131,21 +134,12 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
           groupId = (await api.createGroup({ name: newGroup.trim() })).slug;
           onGroupsChanged?.();
         }
-        const made = await api.createProject({
-          description: description.trim(),
-          title: title.trim() || undefined,
-          targetDurationSec: length,
-          aspect,
-          groupId,
-          start,
-          shorts: withShorts ? shorts : undefined,
-          shortFirst: shortFirst || undefined,
-          ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}),
-        });
-        if (made.shortsError) toast(`The video was created, but its Shorts were not: ${made.shortsError} You can plan them again on the video's Plan tab.`);
+        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
+        if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again on the video's Plan tab.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Plan → Shorts.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
-        go(`/p/${encodeURIComponent(made.slug)}`);
+        // A story that is set up first opens on its cast, which is what it needs before anything is written.
+        go(`/p/${encodeURIComponent(made.slug)}${story && !start ? "/assets" : ""}`);
       } finally {
         setWorking(undefined);
       }
@@ -153,18 +147,28 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
 
   return (
     <section className="card new-project">
-      <h2>New video</h2>
-      <p className="muted">Describe the video. Claude drafts an outline first, and nothing is built until you have approved the plan.</p>
+      <h2>{story ? "New story" : "New video"}</h2>
+      <p className="muted">
+        {story
+          ? "Describe the story: who it is about, what they want and what happens. You add your Grease Pencil drawings as the cast, Claude writes the story for them, and nothing is built until you have approved the plan."
+          : "Describe the video. Claude drafts an outline first, and nothing is built until you have approved the plan."}
+      </p>
       <textarea
         rows={4}
         value={description}
-        placeholder="For example: How noise-cancelling headphones work. Start with the airplane hum everyone knows, then show how a second sound wave can cancel the first. For curious adults, no maths."
+        placeholder={
+          story
+            ? "For example: Pip's kite is stuck at the top of the tallest tree in the meadow. Bo, who is twice as tall and never in a hurry, has three ideas for getting it down, and each one makes things worse. Gentle and funny, for children of five to eight."
+            : "For example: How noise-cancelling headphones work. Start with the airplane hum everyone knows, then show how a second sound wave can cancel the first. For curious adults, no maths."
+        }
         onChange={(e) => setDescription(e.target.value)}
       />
-      <label className="check">
-        <input type="checkbox" checked={ownScript} onChange={(e) => setOwnScript(e.target.checked)} />
-        <span>I already have the script</span>
-      </label>
+      {!story && (
+        <label className="check">
+          <input type="checkbox" checked={ownScript} onChange={(e) => setOwnScript(e.target.checked)} />
+          <span>I already have the script</span>
+        </label>
+      )}
       {ownScript && (
         <div className="own-script">
           <p className="muted small">Paste the whole script, from ChatGPT or your own hand. Your narration is kept word for word. Claude cuts it into chapters and scenes, and draws the shared parts and every scene from it. The description above is then optional.</p>
@@ -250,7 +254,7 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
       {ownScript && !scriptLength && <p className="muted small">The video still runs as long as your script, because the narration is kept. Picking a length here only has the studio tell you how far the script is from it.</p>}
       {(!lengthOk || advice) && !(ownScript && scriptLength) && (
         <div className="length-advice">
-          {!lengthOk && <span className="warn small">A video is between 10 seconds and 60 minutes long.</span>}
+          {!lengthOk && <span className="warn small">A {story ? "story" : "video"} is between 10 seconds and 60 minutes long.</span>}
           {advice && lengthOk && (
             <span className="small">
               <strong>Claude recommends {duration(advice.seconds)}.</strong> {advice.reason}{" "}
@@ -268,8 +272,8 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
             <strong>Make</strong>
             {(
               [
-                ["", "The full video"],
-                ["with", "The full video and Shorts"],
+                ["", story ? "The full story" : "The full video"],
+                ["with", story ? "The full story and Shorts" : "The full video and Shorts"],
                 ["first", "Shorts first"],
               ] as const
             ).map(([value, name]) => (
@@ -299,13 +303,31 @@ export function NewVideoForm({ groups, group, runner, onGroupsChanged }: { group
         </div>
       )}
       <div className="row wrap centred new-actions">
-        <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(true)}>
-          {working ?? "Start with the outline"}
-        </button>
-        <button className="btn" disabled={busy || !ready} onClick={() => create(false)} title="Creates the video and opens its setup steps. The outline is written when you press Start there.">
-          Set up first
-        </button>
-        <span className="muted small grow">“Set up first” creates the video and waits: choose its settings, let Claude research it, add documents, images, clips and links, then start the outline so Claude plans from them.</span>
+        {story ? (
+          <>
+            <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(false)}>
+              {working ?? "Create it and add the cast"}
+            </button>
+            {group && (
+              <button className="btn" disabled={busy || !ready} onClick={() => create(true)} title="For a project whose shared assets already hold the cast. The outline is written straight away.">
+                Start with the outline
+              </button>
+            )}
+            <span className="muted small grow">
+              The story is created and opens on its Cast step: add your .blend files there, then start the outline. {group ? "“Start with the outline” is for a project whose shared cast is already in place." : ""}
+            </span>
+          </>
+        ) : (
+          <>
+            <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(true)}>
+              {working ?? "Start with the outline"}
+            </button>
+            <button className="btn" disabled={busy || !ready} onClick={() => create(false)} title="Creates the video and opens its setup steps. The outline is written when you press Start there.">
+              Set up first
+            </button>
+            <span className="muted small grow">“Set up first” creates the video and waits: choose its settings, let Claude research it, add documents, images, clips and links, then start the outline so Claude plans from them.</span>
+          </>
+        )}
       </div>
       {runner === "mock" && <p className="notice">The studio is running with the stand-in runner, which writes a fixed sample plan instead of calling Claude.</p>}
     </section>
@@ -316,7 +338,7 @@ export const SHAPE: Record<string, string> = { "16:9": "Wide", "9:16": "Tall", "
 
 /** One video in a list. */
 export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: ProjectSummary }) {
-  const stage = video.stage === "done" ? "Finished" : !video.started ? "Not started" : (STAGES.find((s) => s.stage === video.stage)?.name ?? video.stage);
+  const stage = video.stage === "done" ? "Finished" : !video.started ? "Not started" : (stagesOf(video.mode).find((s) => s.stage === video.stage)?.name ?? video.stage);
   return (
     <Link to={`/p/${encodeURIComponent(video.slug)}`} className={`card project-card ${parent ? "project-card-short" : ""}`}>
       <div className="row">
@@ -332,7 +354,7 @@ export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: P
         {video.toReview > 0 && <Chip tone="warn">{video.toReview} to review</Chip>}
         <span className="muted small">
           {duration(video.targetDurationSec)} · {SHAPE[video.aspect] ?? video.aspect}
-          {video.scenes ? ` · ${video.approved} of ${video.scenes} scenes approved` : ""} · {ago(video.updatedAt)}
+          {video.scenes ? ` · ${video.approved} of ${video.scenes} ${video.mode === "story" ? "shots" : "scenes"} approved` : ""} · {ago(video.updatedAt)}
         </span>
       </div>
     </Link>
@@ -347,7 +369,7 @@ export function VideoGrid({ videos, all, name = "videos", tools }: { videos: Pro
   const inside = (v: ProjectSummary) => (v.shortList ?? []).map((s) => ({ ...s, shortList: [] }) as ProjectSummary);
   const ordered = videos.flatMap((v) => [v, ...inside(v)]);
   const parentOf = (v: ProjectSummary) => (v.shortOf ? (videos.find((p) => p.id === v.shortOf) ?? known.find((p) => p.id === v.shortOf)) : undefined);
-  const stage = (v: ProjectSummary) => (v.stage === "done" ? "Finished" : !v.started ? "Not started" : (STAGES.find((s) => s.stage === v.stage)?.name ?? v.stage));
+  const stage = (v: ProjectSummary) => (v.stage === "done" ? "Finished" : !v.started ? "Not started" : (stagesOf(v.mode).find((s) => s.stage === v.stage)?.name ?? v.stage));
   return (
     <>
       <div className="row wrap centred list-tools">
