@@ -10,6 +10,7 @@ import { ShortsFields, shortsOk, VideoCard } from "./NewVideo";
 import { SettingsForm } from "./Settings";
 import { RunLog } from "./RunLog";
 import { SceneDrawer } from "./SceneDrawer";
+import { Crumbs, PageBar, SideSection } from "./Shell";
 import { CloneVoice } from "./VoiceClone";
 import { ago, CHAPTER_STATUS, Chip, closedMidRun, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, chooseMode, stagesOf, TYPE_NAME, useAction, useRoute, useToast, wordsOf } from "./ui";
 
@@ -38,6 +39,12 @@ const SETUP: { id: Tab; name: string; about: string }[] = [
   { id: "assets", name: "Assets", about: "Add your own documents, images, clips and links. Claude reads them before it plans." },
 ];
 type Tab = (typeof TABS)[number]["id"];
+/** The same tabs as the sidebar lists them: what is decided first, what is made, and what comes out. */
+const SIDE_GROUPS: { name: string; tabs: Tab[] }[] = [
+  { name: "Set up", tabs: ["brief", "settings", "research", "assets"] },
+  { name: "Make", tabs: ["plan", "shared", "scenes", "checks"] },
+  { name: "Finish", tabs: ["video", "activity"] },
+];
 /** A story's page: the same places under a story's names, without the tabs an explainer alone has. */
 const STORY_TAB_NAMES: Partial<Record<Tab, string>> = { assets: "Cast and assets", plan: "Story", scenes: "Shots" };
 const STORY_HIDDEN: Tab[] = ["research", "checks"];
@@ -115,7 +122,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
 
   return (
     <main className={`page ${openScene ? "with-drawer" : ""}`}>
-      <nav className="crumbs">
+      <Crumbs>
         <Link to="/">Projects</Link> <span>›</span> {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span>{" "}
         {snap.shortOf && (
           <>
@@ -123,13 +130,15 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
           </>
         )}
         <span>{snap.project.title}</span>
-      </nav>
-      <div className="project-head row">
-        <div className="grow">
-          <h1>
+      </Crumbs>
+      <PageBar
+        title={
+          <>
             {snap.project.title} {w.story && <Chip tone="busy">Story</Chip>} {snap.shortOf && <Chip tone="busy">Short</Chip>}
-          </h1>
-          <p className="muted">
+          </>
+        }
+        meta={
+          <>
             {duration(snap.project.targetDurationSec)} · {snap.project.aspect} · {snap.scenes.length ? `${snap.scenes.length} ${w.scenes}` : `no ${w.scenes} yet`}
             {snap.shortOf && (
               <>
@@ -137,11 +146,17 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
                 <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link>
               </>
             )}
-          </p>
-        </div>
+          </>
+        }
+      >
         {!snap.shortOf && <MoveVideo snap={snap} onMoved={load} />}
         <RemoveVideo snap={snap} onChanged={load} />
-      </div>
+      </PageBar>
+      <SideSection
+        kicker={w.story ? "This story" : snap.shortOf ? "This Short" : "This video"}
+        title={snap.project.title}
+        groups={SIDE_GROUPS.map((g) => ({ name: g.name, items: tabs.filter((t) => g.tabs.includes(t.id)).map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: counts[t.id] })) })).filter((g) => g.items.length)}
+      />
       {snap.project.archivedAt && (
         <section className="notice notice-warn usage">
           {snap.shortOf?.archived ? (

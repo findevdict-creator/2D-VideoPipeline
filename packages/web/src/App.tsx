@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { api, listen, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import React, { useCallback, useState } from "react";
+import { api, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
 import { Backlog } from "./Backlog";
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
 import { SettingsForm } from "./Settings";
-import { ago, Link, ModeSwitch, Router, Toasts, useAction, useMode, useRoute, type Mode } from "./ui";
+import { Crumbs, PageBar, Shell, SideSection } from "./Shell";
+import { ago, Link, Router, Toasts, useAction, useLive, useMode, useRoute } from "./ui";
 
 export function App() {
   return (
@@ -21,25 +22,8 @@ function Pages() {
   const { path } = useRoute();
   const video = /^\/p\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   const group = /^\/g\/([^/]+)(?:\/([a-z]+))?/.exec(path);
-  const { go } = useRoute();
-  const [mode, setMode] = useMode();
-  // Inside a video the switch leads back to the lists, which then show the other kind.
-  const choose = (next: Mode) => {
-    setMode(next);
-    if (video || path === "/settings") go("/");
-  };
   return (
-    <>
-      <header className="topbar">
-        <Link to="/" className="brand">
-          <span className="brand-mark">▶</span> Scene Studio
-        </Link>
-        <ModeSwitch mode={mode} onChange={choose} />
-        <span className="grow" />
-        <Link to="/settings" className={`topbar-link ${path === "/settings" ? "topbar-on" : ""}`}>
-          Global settings
-        </Link>
-      </header>
+    <Shell>
       {video ? (
         <ProjectPage key={video[1]} slug={decodeURIComponent(video[1]!)} tab={video[2]} />
       ) : group ? (
@@ -49,32 +33,8 @@ function Pages() {
       ) : (
         <HomePage />
       )}
-    </>
+    </Shell>
   );
-}
-
-/** Load something, and load it again a moment after the studio says anything changed. */
-function useLive<T>(load: () => Promise<T>): [T | undefined, string | undefined, () => void] {
-  const [data, setData] = useState<T>();
-  const [missing, setMissing] = useState<string>();
-  const refresh = useCallback(() => {
-    load().then(setData, (err) => setMissing(err instanceof Error ? err.message : String(err)));
-  }, [load]);
-  useEffect(() => {
-    refresh();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = listen(() => {
-      timer ??= setTimeout(() => {
-        timer = undefined;
-        refresh();
-      }, 800);
-    });
-    return () => {
-      stop();
-      clearTimeout(timer);
-    };
-  }, [refresh]);
-  return [data, missing, refresh];
 }
 
 // ---------- The studio's own settings ----------
@@ -82,10 +42,10 @@ function useLive<T>(load: () => Promise<T>): [T | undefined, string | undefined,
 function StudioSettingsPage() {
   return (
     <main className="page">
-      <nav className="crumbs">
+      <Crumbs>
         <Link to="/">Projects</Link> <span>›</span> <span>Global settings</span>
-      </nav>
-      <h1 className="page-title">Global settings</h1>
+      </Crumbs>
+      <PageBar title="Global settings" meta="What every project and video follows unless it sets its own" />
       <SettingsForm level="studio" />
     </main>
   );
@@ -104,9 +64,13 @@ function HomePage() {
   const [mode] = useMode();
   const story = mode === "story";
   const loose = data?.projects.filter((p) => !p.groupId && p.mode === mode) ?? [];
+  const mine = data?.projects.filter((p) => p.mode === mode && !p.shortOf).length ?? 0;
   return (
     <main className="page">
-      <h1 className="page-title">{story ? "Your stories" : "Your projects"}</h1>
+      <Crumbs>
+        <span>{story ? "Stories" : "Projects"}</span>
+      </Crumbs>
+      <PageBar title={story ? "Your stories" : "Your projects"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
       <p className="muted lead">
         {story
           ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share."
@@ -258,17 +222,38 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   const current = GROUP_TABS.find((t) => t.id === tab)?.id ?? (inWork.length || !waiting.length ? "videos" : "backlog");
   const base = `/g/${encodeURIComponent(slug)}`;
   const asGroups = [{ ...group }];
+  // The same sections in the sidebar and, while it is hidden, as tabs.
+  const tabs = GROUP_TABS.map((t) => ({
+    id: t.id,
+    name: story && t.id === "videos" ? "Stories" : story && t.id === "assets" ? "Shared cast and assets" : t.name,
+    count: t.id === "settings" ? undefined : t.id === "videos" ? inWork.length : t.id === "backlog" ? waiting.length : group.sharedAssets,
+  }));
   const remove = () => {
     if (!confirm(`Remove the project “${group.name}”? Its ${data.videos.length === 1 ? "video is" : `${data.videos.length} videos are`} kept, in no project. Its shared assets are removed; copies already in videos stay.`)) return;
     void act(async () => (await api.deleteGroup(slug), go("/")));
   };
   return (
     <main className="page">
-      <nav className="crumbs">
+      <Crumbs>
         <Link to="/">Projects</Link> <span>›</span> <span>{group.name}</span>
-      </nav>
-      <div className="project-head">
-        {editing ? (
+      </Crumbs>
+      <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${group.videos === 1 ? "1 video" : `${group.videos} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`}`}>
+        {!editing && (
+          <button
+            className="btn btn-quiet"
+            onClick={() => {
+              setName(group.name);
+              setAbout(group.description);
+              setEditing(true);
+            }}
+          >
+            Rename
+          </button>
+        )}
+      </PageBar>
+      <SideSection kicker="This project" title={group.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
+      {editing && (
+        <div className="project-head">
           <div className="form group-edit">
             <label>
               Name
@@ -291,34 +276,13 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
               </button>
             </div>
           </div>
-        ) : (
-          <div className="row">
-            <div className="grow">
-              <h1>{group.name}</h1>
-              <p className="muted">
-                {group.description ? `${group.description} · ` : ""}
-                {group.videos === 1 ? "1 video" : `${group.videos} videos`}
-                {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`}
-              </p>
-            </div>
-            <button
-              className="btn btn-quiet"
-              onClick={() => {
-                setName(group.name);
-                setAbout(group.description);
-                setEditing(true);
-              }}
-            >
-              Rename
-            </button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
       <nav className="tabs">
-        {GROUP_TABS.map((t) => (
+        {tabs.map((t) => (
           <Link key={t.id} to={`${base}/${t.id}`} className={`tab ${t.id === current ? "tab-on" : ""}`}>
-            {story && t.id === "videos" ? "Stories" : story && t.id === "assets" ? "Shared cast and assets" : t.name}
-            {t.id !== "settings" && <span className="count count-quiet">{t.id === "videos" ? inWork.length : t.id === "backlog" ? waiting.length : group.sharedAssets}</span>}
+            {t.name}
+            {t.count !== undefined && <span className="count count-quiet">{t.count}</span>}
           </Link>
         ))}
       </nav>
