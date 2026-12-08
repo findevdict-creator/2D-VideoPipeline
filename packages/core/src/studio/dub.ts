@@ -558,7 +558,7 @@ export async function dubLanguage(studio: Studio, projectId: string, languageCod
       const chapters = target.chapters ?? [];
       const t = await translatedDetails(studio, project, language, details, chapters.map((c) => c.title), opts.signal);
       youtube = path.join(target.folder, `youtube.${language.code}.txt`);
-      const description = fullDescription({ ...details, description: t.description }, chapters.map((c, i) => ({ time: c.time, title: t.chapters[i] ?? c.title })), photoCredits(studio, project.id));
+      const description = fullDescription({ ...details, description: t.description }, chapters.map((c, i) => ({ time: c.time, title: t.chapters[i] ?? c.title })), photoCredits(studio, project.id), project.settings.upload.descriptionFooter);
       fs.writeFileSync(youtube, `TITLE (${language.name})\n${t.title}\n\nDESCRIPTION (${language.name})\n${description}\n`);
     } catch (err) {
       notes.push(`The ${language.name} title and description were not written: ${(err as Error).message.split("\n")[0]}`);

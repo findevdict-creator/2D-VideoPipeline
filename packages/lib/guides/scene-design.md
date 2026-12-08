@@ -28,12 +28,47 @@ says something different, the bible wins.
   - split: the object on one side taking 55 to 60 percent, text on the other;
   - row: two to four equal things side by side, for steps or a comparison;
   - stack: a title at the top, the picture under it, one line of result at the bottom.
-- Put the focal point near a third of the frame or dead centre, never slightly off centre.
+- Put the focal point on a third of the frame or dead centre, never slightly off centre.
+  "Rule of thirds" below says which.
 - Related things sit close together and unrelated things far apart. The gap inside a group
   is at most half the gap between groups.
 - Take every gap from one scale: 8, 16, 24, 40, 64, 96 pixels at 1080p. Do not invent 37.
 - In a vertical frame, stack instead of splitting, and make things larger rather than
   adding more of them.
+
+## Rule of thirds
+
+Cut the frame into a three-by-three grid with two vertical and two horizontal lines. The
+eye rests on those lines and on the four points where they cross, more easily than on the
+dead centre, and a subject on one line leaves the other side open for what explains it.
+
+- When the frame holds a thing and its words (the split composition, a character beside a
+  diagram, a 3D object with a label), the thing's centre sits on one vertical third line
+  and the words on the other. The part the viewer must look at, a face, a point of
+  contact, the number that changes, sits where that line crosses the upper horizontal
+  line.
+- When the frame holds one thing alone (an equation, a single diagram, a row or a stack),
+  it stays centred. Symmetry is a choice too; what is wrong is a little off centre.
+- Leave the open side in front of anything that looks, points or moves: a character looks
+  into the frame, an arrow points into it, a satellite flies into it.
+- A character stands on a vertical third line, with its eyes near the upper horizontal
+  line, and looks or points at the thing on the other line. It never stands in the middle
+  with the picture squeezed around it.
+- A horizon, a ground line, a table edge or an axis that crosses the whole frame lies on
+  the lower or the upper horizontal line, not through the middle.
+- Captions cover the strip at the bottom, under the lower horizontal line. Keep the focal
+  point on or above that line, so the captions never sit on it, and put no label between
+  the lower line and the caption strip.
+- Keep the same side from scene to scene while the subject is the same: a diagram that is
+  on the left third in one scene and on the right in the next reads as a jump.
+- In code, `useTheme().thirds` gives the lines in pixels (`thirds.x`, `thirds.y`). In
+  Manim, `safe.third(column, row)` gives a crossing. In Blender and three.js, aim the
+  camera beside the subject so that it lands on a third; the Blender guide says how.
+- In a Short the frame is upright and the app covers its top, its bottom and its right
+  edge. Stack instead of splitting: the focal point sits on the upper horizontal line of
+  the free middle window and the result or label on the lower one, both centred between
+  the left and right edges. `useTheme().thirds.y` and `safe.third` give those lines for an
+  upright frame. The Shorts guide's "The frame" gives the window.
 
 ## Text
 
@@ -105,3 +140,5 @@ Look at the stills and answer each of these. If one answer is no, fix it.
 5. Is anything on screen that the narration never refers to?
 6. Does nothing overlap, touch the frame's edge, or sit in the caption strip?
 7. Would the frame still read on a phone held at arm's length?
+8. Is the focal point on a third line or dead centre, with the open side in front of
+   whatever looks, points or moves, and clear of the captions?

@@ -100,7 +100,11 @@ it. What sits under them is not seen.
 - Captions are on, large, in the lower middle of the frame and above the bottom fifth, two
   or three words at a time, in step with the voice.
 - One focal point per scene, in the upper middle of the safe window, where the eye rests
-  on a phone.
+  on a phone. By the rule of thirds that is the upper horizontal third line of the window,
+  about 770 pixels down a 1920-pixel frame, with the label or result on the lower one,
+  about 1,150 pixels down, and the captions under it. `useTheme().thirds.y` gives both
+  lines. Left to right, a Short is centred: the vertical third lines are too close to the
+  buttons to carry a subject.
 
 ## The title
 
@@ -125,14 +129,19 @@ from. It is shown on the channel's Shorts tab, on the Shorts shelf of the home p
 search and in the subscriptions feed [2], in a grid beside other covers.
 
 - Vertical, 9:16. A 16:9 picture is shown with black bars or cropped [2]. YouTube
-  recommends 2160 by 3840 pixels for an uploaded cover, and takes JPG or PNG [3].
+  recommends 2160 by 3840 pixels for an uploaded cover, and takes JPG or PNG of up to 50
+  megabytes [3]. The image prompt asks for that size, and a cover drawn in the studio is
+  exported at it.
 - It is uploaded in YouTube Studio on a computer, under Thumbnail, on a verified account
   [3]. Where an account cannot upload one, a frame of the Short is chosen instead, so the
   Short's own first frame should be able to stand as its cover.
 - YouTube's "Test & compare" does not take Shorts [2], so there is one cover and no test.
-- One subject, in the middle of the frame. Zero to three words, huge, centred above the
-  subject. Nothing that matters in the top fifth, the bottom fifth or along the right
-  edge.
+- One subject, centred between the left and right edges. Zero to three words, huge,
+  centred above the subject. Nothing that matters in the top fifth, the bottom fifth or
+  along the right edge.
+- Composed on the rule of thirds, upright: the words on the upper horizontal third line
+  and the part of the subject the eye should land on on the lower one, so that neither
+  sits in the dead centre and the two do not touch.
 - Dark or one solid background, one accent colour used once, hard contrast: the same rules
   as a thumbnail, turned upright.
 - It shows what the Short delivers, at its unfinished moment, and never repeats a word of
@@ -156,7 +165,8 @@ Answer each of these. If one answer is no, fix it.
 9. Is everything that matters inside the middle of the vertical frame?
 10. Is the title under 40 characters where it can be, hook word first, and not the first
     spoken sentence?
-11. Is the cover vertical, one subject in the middle, three words at most?
+11. Is the cover vertical, one subject, three words at most, with the words on the upper
+    third line and the subject's point of interest on the lower one?
 
 ## Sources
 

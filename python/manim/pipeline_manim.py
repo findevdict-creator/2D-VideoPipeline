@@ -146,6 +146,18 @@ class SafeArea:
         """A point inside the safe area from fractions: (0, 0) is its top left, (1, 1) its bottom right."""
         return np.array([self.left + x * self.width, self.top - y * self.height, 0.0])
 
+    def third(self, column: int, row: int) -> np.ndarray:
+        """
+        A crossing of the rule-of-thirds lines: column 1 is the left vertical line and 2 the
+        right one, row 1 the upper horizontal line and 2 the lower one. A focal point belongs
+        on a line or a crossing, not in the dead centre. In an upright frame the horizontal
+        lines are those of the middle window a phone's buttons and labels leave free.
+        """
+        upright = config.frame_height > config.frame_width
+        x = (-1 if column == 1 else 1) * config.frame_width / 6
+        y = (1 if row == 1 else -1) * config.frame_height * (0.1 if upright else 1 / 6)
+        return np.array([x, y, 0.0])
+
     def fit(self, mobject, share: float = 1.0):
         """Scale a mobject down, if it has to be, to fit within a share of the safe area. Returns it."""
         scale = min(1.0, self.width * share / max(mobject.width, 1e-6), self.height * share / max(mobject.height, 1e-6))

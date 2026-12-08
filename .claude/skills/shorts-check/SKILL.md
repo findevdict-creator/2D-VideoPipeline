@@ -86,7 +86,14 @@ npm run studio -- thumbnail <short>
 ```
 
 The first writes five titles to the Shorts rules. The second writes the cover's image
-prompt, vertical, ready to paste into an image model with nothing else.
+prompt, vertical, ready to paste into an image model with nothing else. The prompt asks
+for 9:16 at 2160 by 3840, the size YouTube recommends for a Short's cover, composed on the
+rule of thirds: the words on the upper third line and the subject's point of interest on
+the lower one, inside the middle of the frame.
+
+Scenes of a Short stack the same way: the focal point on the upper third line of the free
+middle window and the label or result on the lower one, centred left to right, with the
+captions under them (`packages/lib/guides/shorts.md`, "The frame").
 
 ## Read numbers from YouTube Studio
 

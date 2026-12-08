@@ -87,10 +87,15 @@ Captions cover a strip at the bottom. `safe` is the part that is free:
 | `safe.center`, `safe.top_center`, `safe.bottom_center`, `safe.left_center`, `safe.right_center` | Points, as Manim coordinates |
 | `safe.left`, `safe.right`, `safe.top`, `safe.bottom`, `safe.width`, `safe.height` | Its edges and size, in Manim units |
 | `safe.point(x, y)` | A point from fractions: `(0, 0)` is the top left of the safe area, `(1, 1)` the bottom right |
+| `safe.third(column, row)` | A crossing of the rule-of-thirds lines: column `1` is the left line and `2` the right, row `1` the upper line and `2` the lower |
 | `safe.fit(mobject, share=1.0)` | Scales a mobject down, if needed, to fit a share of the safe area, and returns it |
 
 Place things with `move_to(safe.point(0.25, 0.5))` rather than `to_edge(DOWN)`, which
-would put them under the captions. Text should be large: `font_size` 36 or more for
+would put them under the captions. When a figure shares the frame with its equation or a
+label, put the figure's centre on one vertical third line and the text on the other
+(`safe.third(1, 1)` and `safe.third(2, 1)`, or `safe.point(0.3, 0.5)` and
+`safe.point(0.7, 0.5)`), as the design guide's "Rule of thirds" says. One equation alone
+stays in the centre. Text should be large: `font_size` 36 or more for
 labels, 60 or more for the equation the scene is about.
 
 ## Equations

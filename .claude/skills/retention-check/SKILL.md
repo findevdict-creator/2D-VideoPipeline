@@ -26,13 +26,41 @@ Titles:
 
 - Five options, each under 60 characters, hook word first.
 - The video fully delivers what the title promises. No hype it cannot back up.
-- Written from the viewer's search or curiosity, not as a summary.
+- Written from the viewer's search or curiosity, not as a summary. One of the five is the
+  plain search title; the other four are for viewers shown the video on Home or Suggested.
+- At most one word in capitals and at most one emoji. A part number goes at the end.
+
+Descriptions:
+
+- The first 150 characters carry the hook and a main word of the title, so search reads
+  the same keyword in both. Never "In this video" or a greeting.
+- Chapter times are added at export. YouTube makes chapters only from three or more times,
+  the first at 0:00 and each at least ten seconds apart; the export notes say when a video
+  falls short.
+- The setting "Ends every description" holds the channel's closing lines and playlist
+  links.
 
 Thumbnails (`packages/lib/guides/thumbnail-design.md`):
 
 - One subject, high contrast, at most three big words, readable at phone size. The picture
   at 160 pixels wide decides.
 - The thumbnail adds curiosity. It never repeats the title.
+- Composed on the rule of thirds: the subject on the right third line with its point of
+  interest on the upper crossing, the words in the open left two thirds, nothing important
+  in the dead centre. A Short's cover stacks: words on the upper third line, subject on
+  the lower.
+- 3840 by 2160 for a video and 2160 by 3840 for a Short, JPG or PNG under 50 MB, as
+  YouTube recommends. The prompt asks for that size and a drawn thumbnail is exported at
+  it.
+- A thumbnail that misleads about the video breaks YouTube's thumbnail policy and can earn
+  a strike.
+
+Scenes (`packages/lib/guides/scene-design.md`, "Rule of thirds"):
+
+- A thing with its words: the thing on one vertical third line, the words on the other.
+  One thing alone stays centred. Never a little off centre.
+- The focal point stays on or above the lower third line, clear of the captions. In a
+  Short it sits on the upper third line of the free middle window.
 - One thumbnail per video, always as a ready-to-paste prompt for an image model such as
   Nano Banana. Drawing it in the studio as well is the setting "Also draw the thumbnail",
   which is off unless the person switches it on.

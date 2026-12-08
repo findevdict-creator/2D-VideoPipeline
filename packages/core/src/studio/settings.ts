@@ -155,6 +155,7 @@ export const SETTINGS: SettingDef[] = [
   choice("languages.format", "Languages", "Audio file", "M4A is small and is what YouTube takes. WAV is uncompressed.", "video", [["m4a", "M4A (AAC)"], ["mp3", "MP3"], ["wav", "WAV"]]),
 
   bool("thumbnail.draw", "Thumbnail", "Also draw the thumbnail", "Every video gets a prompt to paste into an image model such as Nano Banana. Switched on, Claude also draws the thumbnail itself as a picture, which takes a few minutes longer.", "video"),
+  text("upload.descriptionFooter", "Upload", "Ends every description", "Your channel's own closing lines, such as one sentence on what the channel is and links to its playlists. They are added under the chapter times of every description, so each upload points to more of your videos. Empty adds nothing.", "video"),
 
   num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
   num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
@@ -178,7 +179,7 @@ export const SETTING_TABS: { id: string; name: string; sections: string[] }[] = 
   { id: "writing", name: "Writing", sections: ["Writing", "Script", "Checks"] },
   { id: "scenes", name: "Scenes", sections: ["Scenes", "3D scenes"] },
   { id: "languages", name: "Languages", sections: ["Languages"] },
-  { id: "output", name: "Output", sections: ["Quality", "Thumbnail", "Shorts"] },
+  { id: "output", name: "Output", sections: ["Quality", "Thumbnail", "Upload", "Shorts"] },
   { id: "claude", name: "Claude", sections: ["Claude"] },
 ];
 
