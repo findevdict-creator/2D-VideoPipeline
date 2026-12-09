@@ -35,6 +35,7 @@ import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
 import { approveShared, getShared, listShared } from "./store/shared.js";
+import { describeSources, keptSources } from "./fromScenes.js";
 import { holdsLook, shortsSharingLook, takeLook, waitsForLook } from "./shortLook.js";
 import { ensureVoice, getVoiceTrack } from "./voice.js";
 
@@ -265,7 +266,10 @@ export class Orchestrator {
     const own = hasOwnScript(studio, project.id);
     const look = project.sharesLook && holdsLook(studio, project.id) ? longVideoOf(studio, project)?.title : undefined;
     const part = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId)?.name : undefined;
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}) });
+    // A Short built from scenes of its long video: the runs that plan it are told the scenes, and a scene run which one it redraws.
+    const sources = run.targetKind === "outline" || run.targetKind === "chapter" || run.targetKind === "scene" ? keptSources(studio, project.id) : [];
+    const from = run.targetKind === "scene" ? sources.find((s) => s.n === getScene(studio, run.targetId!).plan.from)?.n : undefined;
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.

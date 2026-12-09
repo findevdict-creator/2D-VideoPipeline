@@ -872,6 +872,11 @@ function Shorts({ snap }: { snap: Snapshot }) {
           video's Shorts page.
         </p>
         {snap.project.shortIdea && <p className="muted">Its angle: {snap.project.shortIdea}</p>}
+        {snap.fromScenes.length > 0 && (
+          <p className="muted">
+            Built from {snap.fromScenes.length === 1 ? "this scene" : "these scenes"} of that video, each drawn again for a vertical frame: {snap.fromScenes.map((s) => `${s.title} (${s.label})`).join(", ")}.
+          </p>
+        )}
         <p>
           {snap.project.sharesLook
             ? snap.look.held
@@ -975,6 +980,7 @@ function Shorts({ snap }: { snap: Snapshot }) {
         </div>
         <LookCheck checked={sharesLook} ready={snap.look.ready} parts={parts} onChange={setSharesLook} />
       </section>
+      <ShortFromScenes snap={snap} start={start} />
       {snap.shorts.length > 0 && (
         <div className="grid">
           {snap.shorts.map((v) => (
@@ -983,6 +989,153 @@ function Shorts({ snap }: { snap: Snapshot }) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * A Short built from scenes this video already has. The person types a title, Claude ticks
+ * the scenes that could tell it, and the person settles the pick and its order. The Short's
+ * words are then written new, and each scene is redrawn for a vertical frame from the one picked.
+ */
+function ShortFromScenes({ snap, start }: { snap: Snapshot; start: boolean }) {
+  const [busy, act] = useAction();
+  const { go: navigate } = useRoute();
+  const [title, setTitle] = useState("");
+  const [about, setAbout] = useState("");
+  const [lengthSec, setLengthSec] = useState(Math.min(Math.max(snap.project.settings.shorts.lengthSec, snap.shortLimits.minSec), snap.shortLimits.maxSec));
+  /** The scenes picked, in the order the Short shows them. Undefined until scenes were suggested or the list was opened. */
+  const [picked, setPicked] = useState<string[]>();
+  const [why, setWhy] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const scenes = snap.sceneSources;
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  if (!scenes.length) {
+    return (
+      <section className="card">
+        <h3>Build a Short from this video's scenes</h3>
+        <p className="muted">Once scenes of this video are built, you can pick some of them here and have a Short made from them: the same pictures, drawn again for a vertical frame, with new narration.</p>
+      </section>
+    );
+  }
+  const chosen = (picked ?? []).filter((id) => byId.has(id));
+  const seconds = chosen.reduce((sum, id) => sum + byId.get(id)!.seconds, 0);
+  const toggle = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  const move = (id: string, by: number) => {
+    const at = chosen.indexOf(id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= chosen.length) return;
+    const next = [...chosen];
+    [next[at], next[to]] = [next[to]!, next[at]!];
+    setPicked(next);
+  };
+  const suggest = async () => {
+    setSuggesting(true);
+    await act(async () => {
+      const found = await api.suggestScenes(snap.project.slug, { title, about, lengthSec });
+      setPicked(found.sceneIds);
+      setWhy(found.why);
+    });
+    setSuggesting(false);
+  };
+  const tooMany = chosen.length > snap.fromScenesMax;
+  return (
+    <section className="card">
+      <h3>Build a Short from this video's scenes</h3>
+      <p className="muted">
+        Type the Short's title and Claude suggests which of this video's {scenes.length === 1 ? "built scene" : `${scenes.length} built scenes`} could tell it. You settle the pick. The narration is then written new for the Short, and each scene is drawn
+        again for a vertical frame from the one you picked, so the pictures stay the ones this video has.
+      </p>
+      <div className="row wrap">
+        <label className="grow">
+          Title of the Short
+          <input type="text" maxLength={100} value={title} placeholder="For example: Why the second microphone matters most" onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label>
+          Length
+          <select value={lengthSec} onChange={(e) => setLengthSec(Number(e.target.value))}>
+            {[...new Set([15, 30, 45, 60, 90, 120, 180, lengthSec])]
+              .filter((sec) => sec >= snap.shortLimits.minSec && sec <= snap.shortLimits.maxSec)
+              .sort((a, b) => a - b)
+              .map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec} seconds
+                </option>
+              ))}
+          </select>
+        </label>
+      </div>
+      <textarea rows={2} maxLength={2000} value={about} placeholder="Optional: what it should say or leave out." onChange={(e) => setAbout(e.target.value)} />
+      <div className="row wrap">
+        <button className="btn btn-primary" disabled={busy || title.trim().length < 3} onClick={suggest}>
+          {suggesting ? "Choosing scenes…" : picked ? "Suggest again" : "Suggest scenes"}
+        </button>
+        {!picked && (
+          <button className="btn" disabled={busy} onClick={() => setPicked([])}>
+            Pick the scenes myself
+          </button>
+        )}
+      </div>
+      {picked && (
+        <>
+          {why && <p className="notice">{why}</p>}
+          {chosen.length > 0 && (
+            <>
+              <h4>In the Short, in this order</h4>
+              <ol className="scene-pick-order">
+                {chosen.map((id, i) => (
+                  <li key={id} className="row centred">
+                    <span className="grow">
+                      <strong>{byId.get(id)!.title}</strong> <span className="muted small">· scene {byId.get(id)!.label}</span>
+                    </span>
+                    <button className="btn btn-quiet" disabled={i === 0} aria-label="Earlier" title="Earlier" onClick={() => move(id, -1)}>
+                      ↑
+                    </button>
+                    <button className="btn btn-quiet" disabled={i === chosen.length - 1} aria-label="Later" title="Later" onClick={() => move(id, 1)}>
+                      ↓
+                    </button>
+                    <button className="btn btn-quiet" onClick={() => toggle(id)}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          <h4>This video's scenes</h4>
+          <div className="scene-pick">
+            {scenes.map((s) => (
+              <label key={s.id} className={`scene-pick-item ${chosen.includes(s.id) ? "scene-pick-on" : ""}`}>
+                <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => toggle(s.id)} />
+                {s.stillUrl ? <img src={s.stillUrl} alt="" loading="lazy" /> : <span className="scene-pick-blank muted small">No picture</span>}
+                <span>
+                  <strong>{s.title}</strong> <span className="muted small">· {s.label} · {s.chapter} · about {s.seconds} s there</span>
+                  <span className="muted small scene-pick-words">{s.visualIdea || s.narration}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className={tooMany ? "warn small" : "muted small"}>
+            {chosen.length === 0
+              ? "Tick the scenes the Short is built from."
+              : tooMany
+                ? `A Short is built from at most ${snap.fromScenesMax} scenes. Untick some.`
+                : `${chosen.length === 1 ? "1 scene" : `${chosen.length} scenes`} picked, which run about ${seconds} seconds in this video. In the Short each is cut to the part its new narration needs, to fit ${lengthSec} seconds.`}
+          </p>
+          <button
+            className="btn btn-primary"
+            disabled={busy || !chosen.length || tooMany || title.trim().length < 3}
+            onClick={() =>
+              act(async () => {
+                const made = await api.shortFromScenes(snap.project.slug, { title, about, lengthSec, sceneIds: chosen, start });
+                navigate(`/p/${encodeURIComponent(made.short)}`);
+              }, start ? "Made. Claude is writing its outline around the scenes you picked." : "Made. Start its outline when you are ready.")
+            }
+          >
+            {busy && !suggesting ? "Making the Short…" : "Build this Short"}
+          </button>
+        </>
+      )}
+    </section>
   );
 }
 

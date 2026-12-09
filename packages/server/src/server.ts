@@ -43,6 +43,7 @@ import { getLanguage } from "@studio/core/studio/model/language";
 import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
 import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
+import { createShortFromScenes, suggestScenes } from "@studio/core/studio/fromScenes";
 import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, createShorts } from "@studio/core/studio/shorts";
 import { blenderView, changeSettings, describeSettings, promoteSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
@@ -319,6 +320,15 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       const short = await createShortFromPrompt(studio, getProject(studio, params.project!).id, checkShortFromPrompt(body ?? {}));
       if (body?.start !== false) o.startStage(short.id);
       return { short: short.slug, sharesLook: Boolean(short.sharesLook) };
+    }),
+  );
+  // A Short from scenes the long video already has: Claude suggests which could tell the title, and the person settles the pick.
+  route("POST", "/api/projects/:project/shorts/suggest-scenes", ({ params, body }) => refuse(() => suggestScenes(studio, getProject(studio, params.project!).id, body ?? {})));
+  route("POST", "/api/projects/:project/shorts/from-scenes", ({ params, body }) =>
+    refuse(async () => {
+      const short = await createShortFromScenes(studio, getProject(studio, params.project!).id, body ?? {});
+      if (body?.start !== false) o.startStage(short.id);
+      return { short: short.slug };
     }),
   );
   // Have a Short use its long video's look and shared parts, or get its own after all.

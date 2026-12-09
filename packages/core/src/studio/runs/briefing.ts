@@ -3,6 +3,7 @@
  * these itself spends a step on each, and every step sends the whole conversation so far again.
  * Handed over at the start, the same text is sent once.
  */
+import { sourceBriefing } from "../fromScenes.js";
 import fs from "node:fs";
 import { BLENDER_EXAMPLE, BLENDER_README, DESIGN_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
 import type { AgentRun } from "../store/runs.js";
@@ -56,6 +57,11 @@ export async function sceneBriefing(studio: Studio, run: AgentRun, log: (message
     await tool("document_read", { kind: "bible" }, 'What document_read returns for the bible (kind "bible")');
     file("The design guide", DESIGN_GUIDE);
     for (const f of FILES_BY_TYPE[getScene(studio, run.targetId).type] ?? []) file(f.what, f.file);
+  }
+  // In a Short built from the long video's scenes: the scene this one is redrawn from, with its code.
+  if (!continues) {
+    const source = sourceBriefing(studio, run.projectId, getScene(studio, run.targetId).plan.from);
+    if (source) parts.push(source);
   }
   if (!parts.length) return "";
   const intro = continues

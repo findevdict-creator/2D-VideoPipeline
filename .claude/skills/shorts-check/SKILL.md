@@ -66,7 +66,10 @@ the long video's research and assets, including what is added there later, and g
 through the same stages as a long video. Unless switched off, it is drawn with the long
 video's bible, colours, characters and shared parts, and waits for them if they are not
 approved yet. With "Shorts first" the long video makes its bible and shared parts and is
-then held until "Make the full video" is pressed. Each angle is different:
+then held until "Make the full video" is pressed. A Short can also be built
+from scenes the long video already has: on the Shorts page, a title brings a suggested pick
+of scenes, the person settles it, the narration is written new, and each scene is redrawn
+for the vertical frame from the one picked. Each angle is different:
 a fact, a mistake, a question, a number, a before and after.
 
 ## Check a Short's script
