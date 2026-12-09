@@ -34,9 +34,31 @@ export interface LookTaken {
 /** The parts of a video another can take: approved at least once, and built. One being rebuilt from a new outline is not. */
 const settled = (s: SharedAsset) => s.approvedVersion !== null && s.currentVersion > 0;
 
-/** What a long video has for its Shorts to use: whether its bible is approved, and how many shared parts are. */
+/**
+ * True once a long video has a whole look to give: its bible is approved and so are its
+ * shared components and characters, which is when it has left the stages that make them.
+ * Before that a Short would be written around parts that are not there yet.
+ */
+export function lookReady(studio: Studio, projectId: string): boolean {
+  const { stage } = getProject(studio, projectId);
+  return stage !== "outline" && stage !== "bible" && stage !== "foundation" && latestDocument(studio, projectId, "bible", { approvedOnly: true }) !== undefined;
+}
+
+/** What a long video has for its Shorts to use: whether its look is ready to take, and how many shared parts are approved. */
 export function lookOf(studio: Studio, projectId: string): { ready: boolean; parts: number } {
-  return { ready: latestDocument(studio, projectId, "bible", { approvedOnly: true }) !== undefined, parts: listShared(studio, projectId).filter(settled).length };
+  return { ready: lookReady(studio, projectId), parts: listShared(studio, projectId).filter(settled).length };
+}
+
+/**
+ * True for a Short whose outline is approved and that is set to use its long video's look,
+ * while that video has none to give yet. It writes no bible of its own: it waits, and goes
+ * on by itself when the long video's bible and shared parts are approved.
+ */
+export function waitsForLook(studio: Studio, shortId: string): boolean {
+  const short = getProject(studio, shortId);
+  if (!short.shortOf || !short.sharesLook || short.stage !== "bible" || holdsLook(studio, short.id)) return false;
+  const bible = latestDocument(studio, short.id, "bible");
+  return !bible || bible.status === "superseded";
 }
 
 /** True when the Short's bible is its long video's, so it has no bible or shared parts of its own to make. */
@@ -48,7 +70,7 @@ export function holdsLook(studio: Studio, shortId: string): boolean {
 /**
  * Give a Short that shares its long video's look what that video has now. Safe to call at
  * any time and as often as wanted: it copies only what is missing or has changed, and does
- * nothing for a Short that does not share the look or whose long video has no approved bible yet.
+ * nothing for a Short that does not share the look or whose long video has no look to give yet.
  */
 export function takeLook(studio: Studio, shortId: string): LookTaken {
   const taken: LookTaken = { bible: false, shared: [], staleScenes: [] };
@@ -62,8 +84,10 @@ export function takeLook(studio: Studio, shortId: string): LookTaken {
   const text = readDocument(studio, theirs);
   const mine = latestDocument(studio, short.id, "bible");
   const copied = mine?.createdBy === FROM_LONG_VIDEO;
+  // Taken for the first time only when the long video's shared parts are approved too. A Short that has the look follows it from then on.
+  if (!(copied && mine.status === "approved") && !lookReady(studio, parent.id)) return taken;
   // A bible of its own is only replaced before it counts: while the Short is at its outline and has none, or none any more.
-  const free = short.stage === "outline" && (!mine || mine.status === "superseded" || copied);
+  const free = (short.stage === "outline" || short.stage === "bible") && (!mine || mine.status === "superseded" || copied);
   if ((free || (copied && mine.status === "approved")) && !(copied && mine.status === "approved" && readDocument(studio, mine) === text)) {
     studio.db.run("UPDATE documents SET status = 'superseded' WHERE project_id = ? AND kind = 'bible' AND status <> 'superseded'", [short.id]);
     saveDocument(studio, short.id, "bible", text, { createdBy: FROM_LONG_VIDEO, status: "approved" });

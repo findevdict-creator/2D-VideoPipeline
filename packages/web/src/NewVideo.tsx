@@ -135,8 +135,8 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           onGroupsChanged?.();
         }
         const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
-        if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again on the video's Plan tab.`);
-        else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Plan → Shorts.`, "good");
+        if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again under Shorts in the video's sidebar.`);
+        else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Shorts in the video's sidebar.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
         // A story that is set up first opens on its cast, which is what it needs before anything is written.
         go(`/p/${encodeURIComponent(made.slug)}${story && !start ? "/assets" : ""}`);
@@ -283,11 +283,11 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
               </label>
             ))}
           </div>
-          {shortsPlan === "with" && <p className="muted small">Claude plans each Short around a different angle of this description. They are made alongside the full video and listed inside it, under Plan → Shorts.</p>}
+          {shortsPlan === "with" && <p className="muted small">Claude plans each Short around a different angle of this description. They are made alongside the full video, drawn with its characters and shared parts, and listed inside it under Shorts.</p>}
           {shortsPlan === "first" && (
             <p className="muted small">
-              The outline is written for the full video. Once you approve it, the Shorts are planned from it and only they are made. The full video waits, and “Make the full video” continues it later from the same outline, research and
-              assets.
+              The outline is written for the full video. Once you approve it, the Shorts are planned from it. The full video goes on only as far as its bible and shared parts, so the Shorts are drawn with the same characters and diagrams, and then waits. “Make the full video”
+              continues it later from the same outline, research and assets.
             </p>
           )}
           {withShorts && (
@@ -365,7 +365,7 @@ export function VideoCard({ video, parent }: { video: ProjectSummary; parent?: P
 export function VideoGrid({ videos, all, name = "videos", tools }: { videos: ProjectSummary[]; all?: ProjectSummary[]; name?: string; tools?: React.ReactNode }) {
   const [view, setView] = useView(name);
   const known = all ?? videos;
-  // A list of Shorts alone, as on a video's Plan tab, has nothing nested in it.
+  // A list of Shorts alone, as on a video's Shorts page, has nothing nested in it.
   const inside = (v: ProjectSummary) => (v.shortList ?? []).map((s) => ({ ...s, shortList: [] }) as ProjectSummary);
   const ordered = videos.flatMap((v) => [v, ...inside(v)]);
   const parentOf = (v: ProjectSummary) => (v.shortOf ? (videos.find((p) => p.id === v.shortOf) ?? known.find((p) => p.id === v.shortOf)) : undefined);

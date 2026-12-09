@@ -9,6 +9,7 @@ import { getResearch } from "./research.js";
 import { syncFromLongVideo, syncSharedAssets } from "./store/groups.js";
 import { createProject, getProject, shortsOf, type Project } from "./store/projects.js";
 import { takeLook } from "./shortLook.js";
+import { listShared } from "./store/shared.js";
 import type { Studio } from "./studio.js";
 
 export const SHORTS_MAX_COUNT = 10;
@@ -87,10 +88,10 @@ export function sampleShortIdeas(title: string, count: number): ShortIdea[] {
 }
 
 /** Ask Claude for the angles. One question with no tools; nothing is created here. */
-export async function planShorts(studio: Studio, source: { title: string; description: string; outline?: string; research?: string }, request: ShortsRequest, signal?: AbortSignal, projectId?: string): Promise<ShortIdea[]> {
+export async function planShorts(studio: Studio, source: { title: string; description: string; outline?: string; research?: string; /** The long video's shared components and characters, one line each. */ parts?: string[] }, request: ShortsRequest, signal?: AbortSignal, projectId?: string): Promise<ShortIdea[]> {
   const { count, lengthSec } = checkShortsRequest(request);
   if (studio.config.runner === "mock") return sampleShortIdeas(source.title, count);
-  const material = [`Title: ${source.title}`, `Description:\n${source.description}`, source.outline ? `The long video's outline:\n${source.outline}` : "", source.research ? `What research found for the long video. An angle may rest on a fact from here:\n${source.research}` : ""].filter(Boolean).join("\n\n");
+  const material = [`Title: ${source.title}`, `Description:\n${source.description}`, source.outline ? `The long video's outline:\n${source.outline}` : "", source.research ? `What research found for the long video. An angle may rest on a fact from here:\n${source.research}` : "", source.parts?.length ? `Characters and components already drawn for the long video. The Shorts are drawn with them, so prefer angles that one of them can show:\n${source.parts.join("\n")}` : ""].filter(Boolean).join("\n\n");
   return parseShortIdeas(await askClaude(studio, `${prompt(count, lengthSec)}${material}\n---\n`, signal, "Claude could not plan the Shorts", 180_000, { stage: "helpers", projectId }), count);
 }
 
@@ -115,7 +116,7 @@ export async function createShorts(
   projectId: string,
   request: ShortsRequest,
   signal?: AbortSignal,
-  opts: { /** Each Short uses this video's look and shared components instead of getting its own. */ sharesLook?: boolean } = {},
+  opts: { /** Each Short uses this video's look and shared components instead of getting its own. On unless switched off. */ sharesLook?: boolean } = {},
 ): Promise<Project[]> {
   const { count, lengthSec } = checkShortsRequest(request);
   const of = getProject(studio, projectId);
@@ -123,7 +124,7 @@ export async function createShorts(
   if (of.shortOf) throw new Error("This video is itself a Short. Plan more Shorts from its long video.");
   const outline = latestDocument(studio, of.id, "outline");
   const brief = getResearch(studio, of.id)?.brief.slice(0, RESEARCH_IN_PLAN);
-  const ideas = await planShorts(studio, { title: of.title, description: of.description, outline: outline ? readDocument(studio, outline) : undefined, research: brief || undefined }, { count, lengthSec }, signal, of.id);
+  const ideas = await planShorts(studio, { title: of.title, description: of.description, outline: outline ? readDocument(studio, outline) : undefined, research: brief || undefined, parts: listShared(studio, of.id).filter((s) => opts.sharesLook !== false).map((s) => `- ${s.name} (${s.kind})${s.brief ? `: ${clean(s.brief).slice(0, 200)}` : ""}`) }, { count, lengthSec }, signal, of.id);
   const { voice, theme, tone, audience, captions, sfx, images, sceneTypes } = of.settings;
   const made: Project[] = [];
   for (const idea of ideas) {
@@ -140,7 +141,7 @@ export async function createShorts(
         settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked ? { theme } : {}) },
         groupId: of.groupId ?? undefined,
       },
-      { shortOf: of.id, shortIdea: idea.angle, sharesLook: opts.sharesLook },
+      { shortOf: of.id, shortIdea: idea.angle, sharesLook: opts.sharesLook !== false },
     );
     await syncSharedAssets(studio, short.id);
     await syncFromLongVideo(studio, short.id);
