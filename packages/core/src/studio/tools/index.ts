@@ -10,10 +10,10 @@ import { assetPreview } from "../assets/preview.js";
 import { ASSET_KINDS } from "../model/asset.js";
 import { ThemeSchema } from "../model/project.js";
 import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from "../model/scene.js";
-import { availableSceneTypes } from "../renderers/registry.js";
+import { availableSceneTypes, rendererFor } from "../renderers/registry.js";
 import { sceneTypesFor } from "../settings.js";
 import { renderSharedPreview, typecheckScene } from "../renderers/remotion.js";
-import { checkScene, renderSceneStills } from "../scenes/render.js";
+import { checkScene, renderSceneStills, sceneContext } from "../scenes/render.js";
 import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
 import { SOUND_GUIDE } from "../sound/builtin.js";
 import type { ModelInfo } from "../assets/gltf.js";
@@ -40,6 +40,8 @@ import {
   updateVersion,
   versionPaths,
   type Scene,
+  CONTINUING_TYPES,
+  continuesFrom,
 } from "../store/scenes.js";
 import { characterInfo, findShared, listShared, planShared, readShared, requestShared, saveShared, setSharedPreview, SHARED_KINDS, SHARED_NAME, type SharedAsset } from "../store/shared.js";
 import { cueFrames, ensureVoice } from "../voice.js";
@@ -159,6 +161,42 @@ const sceneId = z.string().optional().describe("Leave out in a scene run: it mea
 /** A scene list cut from the person's own script says its words: nothing but a split sentence's joining word may differ. */
 const OWN_SCRIPT_KEPT_MIN = 0.97;
 
+/** A scene's picture as planned, or as built once it is: what the viewer sees, what its last frame shows, and how it picks up from the scene before. */
+function picturePlan(studio: ToolContext["studio"], s: Scene) {
+  const seen = currentVersion(studio, s)?.spec.visual.description ?? s.plan.visualIdea;
+  return { ...(seen ? { whatTheViewerSees: seen } : {}), ...(s.plan.endsOn ? { endsOn: s.plan.endsOn } : {}), transition: s.plan.transition ?? "cut" };
+}
+
+const TRANSITION_GUIDE: Record<string, string> = {
+  continue:
+    "Your scene carries on in the picture the scene before ended on. Your first frame is its last frame: the same things in the same places, at the same sizes and in the same colours, already there at frame 0 with no entrance. Then go on from there: add, move, highlight or change what your narration talks about, and leave the rest where it is.",
+  match:
+    "Your scene starts on the last frame of the scene before and reshapes it into your own picture. Your first frame is its last frame, already there at frame 0 with no entrance. On your first cue, move, grow, shrink or fade those same things into your picture in one smooth step, so the viewer sees one picture become the other and never an empty frame.",
+};
+
+/** What a scene that continues or matches is told about the scene it starts from. */
+function startsFrom(ctx: ToolContext, scene: Scene) {
+  const { studio } = ctx;
+  const before = continuesFrom(studio, scene);
+  if (!before) return null;
+  const project = getProject(studio, scene.projectId);
+  const version = currentVersion(studio, before);
+  const source = version ? versionPaths(studio, project, version).source : null;
+  const built = Boolean(version && source && fs.existsSync(source));
+  return {
+    transition: scene.plan.transition,
+    scene: `${sceneLabel(studio, before)} ${before.title}`,
+    endsOn: before.plan.endsOn || null,
+    built,
+    ...(built ? { codeFile: source, whatItShows: version!.spec.visual.description, layout: version!.spec.visual.layout, elements: version!.spec.visual.elements } : {}),
+    howToUse: `${TRANSITION_GUIDE[scene.plan.transition] ?? ""} ${
+      built
+        ? "Call scene_previous_frame to see that last frame, and read the code file named here to see how each thing in it is drawn and where: draw the same things the same way, with the positions, sizes and colours its code ends on. Put visual.transitionIn \"cut\" in your spec."
+        : "The scene before is not built, so there is no frame to look at: start from what \"endsOn\" says, and put visual.transitionIn \"cut\" in your spec."
+    }`,
+  };
+}
+
 const tools: ToolDef<any>[] = [
   // ---------- Reading ----------
   defineTool({
@@ -261,13 +299,14 @@ const tools: ToolDef<any>[] = [
         markdown: readDocument(ctx.studio, doc),
         reviewNotes: notes,
         ...(own ? { yourChapter: own } : {}),
-        ...(paragraphs.length ? { yourParagraphs: paragraphs, paragraphsNote: 'The person wrote this script. "yourParagraphs" is your chapter as they wrote it; a "visualNote" is what they want the viewer to see while that paragraph is said.' } : {}),
+        ...(paragraphs.length ? { yourParagraphs: paragraphs, paragraphsNote: 'The person wrote this script. "yourParagraphs" is your chapter as they wrote it; a "visualNote" is what they want the viewer to see while that paragraph is said, an "endsOn" is the last frame they want for it, and a "transition" is how they want its picture to pick up from the paragraph before.' } : {}),
       };
     },
   }),
   defineTool({
     name: "scene_list",
-    description: "Every scene in order, with its narration and status. Use it to see what comes before and after a scene.",
+    description:
+      "Every scene in order, with its narration, its picture and its status: what the viewer sees in it, what its last frame shows (endsOn) and how its picture picks up from the scene before (transition). Use it to see what comes before and after a scene, in words and in pictures.",
     input: z.object({ chapterId: z.string().optional() }),
     handler: (ctx, { chapterId }) => ({
       scenes: listScenes(ctx.studio, ctx.projectId, chapterId).map((s) => ({
@@ -278,13 +317,14 @@ const tools: ToolDef<any>[] = [
         status: s.status,
         narration: sceneNarration(ctx.studio, s),
         ...(sceneLines(ctx.studio, s).some((l) => !isNarrator(l.speaker)) ? { lines: sceneLines(ctx.studio, s) } : {}),
+        ...picturePlan(ctx.studio, s),
       })),
     }),
   }),
   defineTool({
     name: "scene_get",
     description:
-      "Everything about one scene: its plan, its spec, the person's review notes, where its code file is, and the exact timing of the recorded narration (each word, and each cue once the spec has cues).",
+      "Everything about one scene: its plan, its spec, the person's review notes, where its code file is, the exact timing of the recorded narration (each word, and each cue once the spec has cues), the scenes before and after it with their pictures, and under \"startsFrom\" the scene whose last frame yours begins on, when your plan's transition is continue or match.",
     input: z.object({ sceneId }),
     handler: async (ctx, input) => {
       const { studio } = ctx;
@@ -295,7 +335,9 @@ const tools: ToolDef<any>[] = [
       const fps = project.fps;
       const all = listScenes(studio, project.id);
       const at = all.findIndex((s) => s.id === scene.id);
-      const neighbour = (s?: Scene) => (s ? { title: s.title, narration: sceneNarration(studio, s), ...(s.type === "cartoon" ? { lines: sceneLines(studio, s), whatTheViewerSees: currentVersion(studio, s)?.spec.visual.description ?? s.plan.visualIdea } : {}) } : null);
+      const neighbour = (s?: Scene) => (s ? { label: sceneLabel(studio, s), title: s.title, type: s.type, narration: sceneNarration(studio, s), ...(s.type === "cartoon" ? { lines: sceneLines(studio, s) } : {}), ...picturePlan(studio, s) } : null);
+      const after = all[at + 1];
+      const handsOver = after && continuesFrom(studio, after)?.id === scene.id;
       const paths = version ? versionPaths(studio, project, version) : undefined;
       const cues = version ? cueFrames(version.spec.cues, track, fps, await loadPronunciations(studio.config)) : [];
       return {
@@ -345,7 +387,13 @@ const tools: ToolDef<any>[] = [
             }
           : {}),
         previous: neighbour(all[at - 1]),
-        next: neighbour(all[at + 1]),
+        next: neighbour(after),
+        startsFrom: startsFrom(ctx, scene),
+        ...(handsOver
+          ? {
+              handsOver: `The next scene, "${after!.title}", starts from your last frame (transition "${after!.plan.transition}"). End on exactly what your plan's "endsOn" says${scene.plan.endsOn ? "" : ", or where it says nothing, on a finished, settled picture"}: everything in place and still for the last second, nothing fading out or leaving, and the screen not cleared.`,
+            }
+          : {}),
         sharedAssets: listShared(studio, project.id)
           .filter((s) => s.currentVersion > 0)
           .map((s) => sharedSummary(ctx, s)),
@@ -649,7 +697,7 @@ const tools: ToolDef<any>[] = [
   }),
   defineTool({
     name: "own_script_read",
-    description: "The script the person wrote for this video themselves, paragraph by paragraph: each with its number, its narration exactly as it will be said, the person's note on what the viewer should see when they left one, and a heading where they put one.",
+    description: "The script the person wrote for this video themselves, paragraph by paragraph: each with its number, its narration exactly as it will be said, the person's notes on what the viewer should see, on the last frame and on the transition when they left any, and a heading where they put one.",
     input: z.object({}),
     handler: (ctx) => {
       const own = ownScript(ctx.studio, ctx.projectId);
@@ -658,9 +706,9 @@ const tools: ToolDef<any>[] = [
         exists: true,
         words: own.words,
         estimatedSec: own.spokenSec,
-        paragraphs: own.paragraphs.map((p) => ({ n: p.n, ...(p.heading ? { underHeading: p.heading } : {}), narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}) })),
+        paragraphs: own.paragraphs.map((p) => ({ n: p.n, ...(p.heading ? { underHeading: p.heading } : {}), narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}) })),
         howToUse:
-          "The narration is settled: it is said word for word, in this order. A visualNote is the person's own idea of the picture for that paragraph; follow it wherever the studio can draw it, and where it cannot be built as described, plan the nearest picture that can and say so. A heading marks where the person wants a chapter to begin.",
+          "The narration is settled: it is said word for word, in this order. A visualNote is the person's own idea of the picture for that paragraph; follow it wherever the studio can draw it, and where it cannot be built as described, plan the nearest picture that can and say so. An endsOn is the person's note on that picture's last frame, and a transition says how the picture picks up from the paragraph before: \"continue\" for the same picture carrying on, \"match\" for the last frame reshaping into the new picture, \"cut\" for a new picture. A heading marks where the person wants a chapter to begin.",
       };
     },
   }),
@@ -940,7 +988,7 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "scenes_propose",
     description:
-      "Set the scene list of your chapter: each scene's title, type, exact narration and a sentence on what the viewer sees. Replaces the earlier list of this chapter: a scene you leave out is removed, even if it was already built, and a scene you keep (same title, or the same narration under a new title) keeps what was built for it. Two scenes that say the same thing are refused.",
+      "Set the scene list of your chapter: each scene's title, type, exact narration, a sentence on what the viewer sees, what its last frame shows (endsOn) and how its picture picks up from the scene before (transition). Replaces the earlier list of this chapter: a scene you leave out is removed, even if it was already built, and a scene you keep (same title, or the same narration under a new title) keeps what was built for it. Two scenes that say the same thing are refused.",
     writers: ["chapter"],
     input: z.object({ scenes: z.array(ScenePlanSchema).min(1).max(60) }),
     handler: (ctx, { scenes }) => {
@@ -982,6 +1030,17 @@ const tools: ToolDef<any>[] = [
         if (twin) problems.push(`scenes.${i}: "${s.title}" says the same as scene ${sceneLabel(studio, twin)}, "${twin.title}", in another chapter. Do not repeat it: leave it out, or say what is new here.`);
       });
       scenes.forEach((s, i) => problems.push(...checkSourceRefs(studio, project.id, s.sources, `scenes.${i}`)));
+      // A picture can only carry on from one that is there, drawn the same way, and whose last frame is known.
+      const earlier = listScenes(studio, project.id).filter((other) => getChapter(studio, other.chapterId).position < chapter.position).pop();
+      scenes.forEach((s, i) => {
+        if (s.transition === "cut") return;
+        const at = `scenes.${i}: "${s.title}" has transition "${s.transition}"`;
+        const before = i > 0 ? { title: scenes[i - 1]!.title, type: scenes[i - 1]!.type, endsOn: scenes[i - 1]!.endsOn } : earlier ? { title: earlier.title, type: earlier.type, endsOn: undefined } : undefined;
+        if (!before) problems.push(`${at}, but it is the first scene of the video and nothing comes before it. Set its transition to "cut".`);
+        else if (!CONTINUING_TYPES.includes(s.type)) problems.push(`${at}, but a scene of type "${s.type}" always begins on its own picture. Set its transition to "cut", or choose one of the types ${CONTINUING_TYPES.join(", ")}.`);
+        else if (before.type !== s.type) problems.push(`${at}, but its type is "${s.type}" and the scene before it, "${before.title}", is "${before.type}". A picture can only carry on in the type it was drawn in: give both the same type, or set the transition to "cut".`);
+        else if (before.endsOn !== undefined && before.endsOn.trim().length < 10) problems.push(`${at}, so it starts from the last frame of "${before.title}", which gives no "endsOn". Say there what is on screen when that scene ends, and where each thing sits.`);
+      });
       // With an approved script, the list is that script cut into scenes. Notes from the person may change the wording; nothing else does.
       const script = run.payload.notes ? undefined : chapterScript(studio, chapter);
       if (script) {
@@ -1147,6 +1206,33 @@ const tools: ToolDef<any>[] = [
         ...(looksLeft === 0 ? { note: "This was your last look. Fix what you see here, run scene_check, and hand over with scene_submit without looking again." } : {}),
         images: stills.map((s) => ({ file: p.abs(s.file), caption: `frame ${s.frame} (${(s.frame / fps).toFixed(1)}s)` })),
       };
+    },
+  }),
+  defineTool({
+    name: "scene_previous_frame",
+    description:
+      "Look at the last frame of the scene before yours, when your scene continues or matches its picture (scene_get says so under \"startsFrom\"). It is the frame your scene begins on. Does not use up a look.",
+    writers: ["scene"],
+    input: z.object({}),
+    handler: async (ctx) => {
+      scopeOf(ctx, ["scene"]);
+      const { studio } = ctx;
+      const scene = sceneOf(ctx, undefined, true);
+      const from = startsFrom(ctx, scene);
+      const before = continuesFrom(studio, scene);
+      if (!from || !before) return { exists: false, note: "Your scene starts a new picture (transition \"cut\"), so there is no frame to begin on." };
+      if (!from.built) return { exists: false, endsOn: from.endsOn, note: "The scene before yours is not built yet, so there is no frame to look at. Start from what its \"endsOn\" says." };
+      try {
+        const prior = await sceneContext(studio, before.id, ctx.log);
+        const project = getProject(studio, ctx.projectId);
+        const last = prior.data.scenes[0]!.durationInFrames - 1;
+        const out = path.join(projectPaths(studio, project).work, scene.id, "previous-frame");
+        const data = { ...prior.data, assetBase: await studio.assetBase(project.slug) };
+        const files = await rendererFor(prior.version.spec.type).stills({ ...prior, data }, [last], out, project.settings.quality.stillScale);
+        return { exists: true, scene: from.scene, endsOn: from.endsOn, codeFile: from.codeFile, images: [{ file: files[0]!, caption: `The last frame of ${from.scene}: your first frame` }] };
+      } catch (err) {
+        return { exists: false, endsOn: from.endsOn, codeFile: from.codeFile, note: `The last frame of the scene before could not be drawn: ${(err as Error).message.split("\n")[0]} Start from its code and from what "endsOn" says.` };
+      }
     },
   }),
   defineTool({

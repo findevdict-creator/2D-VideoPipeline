@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { api, type Snapshot } from "./api";
+import React, { useEffect, useState } from "react";
+import { api, type ScriptPreview, type Snapshot } from "./api";
 import { Chip, duration, useAction, useToast } from "./ui";
 
 /** What to tell ChatGPT, or anyone, so the script arrives in the form the studio reads. The same text is in packages/lib/guides/own-script.md. */
@@ -20,8 +20,70 @@ Put on noise-cancelling headphones in a plane, and the engine's roar drops to a 
 Nothing blocked that sound. Something was added to it.
 [Visual: A second wave, upside down, slides over the first. Where they meet, a flat line.]`;
 
+/** The request that has ChatGPT answer with a JSON script: every scene with its picture, its last frame and its transition. The same text is in packages/lib/guides/own-script.md. */
+export const JSON_PROMPT = `Write the complete script for this video and output it as JSON only, with nothing before or after it, in exactly this shape:
+
+{
+  "format": "studio-script/1",
+  "title": "The video's title",
+  "chapters": [
+    {
+      "title": "A short chapter title, with no number",
+      "scenes": [
+        {
+          "narration": "Exactly what the narrator says in this scene.",
+          "visual": "What is on screen and what moves while it is said.",
+          "endsOn": "The last frame: each thing on screen and where it sits.",
+          "transition": "cut"
+        }
+      ]
+    }
+  ]
+}
+
+Rules:
+- One scene is one thought with one picture: 15 to 50 words of narration, written for the ear in short sentences. Every word of "narration" is spoken, so put nothing else in it: no labels, no directions, no time codes.
+- "visual": the video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. Call a thing that returns by the same name every time.
+- "endsOn": what the viewer sees in the scene's last frame, naming each thing and where it sits (left, centre, right, top, bottom).
+- "transition" says how the scene's picture starts. "continue": the picture of the scene before stays and this scene adds to it or changes it; use it whenever the narration goes on about the same thing. "match": the last frame of the scene before reshapes into this scene's picture. "cut": a completely new picture. The first scene is "cut". For "continue" and "match", "visual" says only what is added or changed.
+- Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
+- Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
+- Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.`;
+
+const JSON_EXAMPLE = `{
+  "title": "How GPS finds you",
+  "chapters": [
+    {
+      "title": "Three satellites",
+      "scenes": [
+        {
+          "narration": "Three satellites agree on one point, and that point is you.",
+          "visual": "Three satellites top left, a receiver on the right. A ring grows from each until all three meet at the receiver.",
+          "endsOn": "Three satellites top left, three rings crossing at one dot on the receiver, right.",
+          "transition": "cut"
+        },
+        {
+          "narration": "But three are not enough. A fourth is needed.",
+          "visual": "A fourth satellite enters top right and its ring tightens the dot.",
+          "endsOn": "Four satellites along the top, four rings, one sharp dot on the receiver.",
+          "transition": "continue"
+        }
+      ]
+    }
+  ]
+}`;
+
+/** Whether what is in the box is meant as a JSON script. */
+const isJson = (raw: string) => /[{[]/.test(raw) && /["“”'](?:scenes|chapters|narration)["“”']\s*:/.test(raw);
+
 /** A quick count while the person types. The studio reads the script properly when it is saved. */
 export function scriptEstimate(raw: string) {
+  if (isJson(raw)) {
+    // Only what is said counts: the narration fields, whatever else the JSON holds.
+    const said = [...raw.matchAll(/["“”](?:narration|audio|voiceover|text)["“”]\s*:\s*["“”]((?:[^"\\]|\\.)*)/g)].map((m) => m[1]).join(" ");
+    const words = said.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+    return { words, seconds: Math.round((words / 150) * 60), notes: (raw.match(/["“”](?:visual|visuals|video)["“”]\s*:/g) ?? []).length };
+  }
   const notes = (raw.match(/[\[(]\s*\**\s*visuals?\b/gi) ?? []).length;
   const said = raw
     .replace(/[\[(]\s*\**\s*(?:visuals?|on[- ]screen|b-?roll)\b[^\])]*[\])]/gi, " ")
@@ -32,49 +94,133 @@ export function scriptEstimate(raw: string) {
   return { words, seconds: Math.round((words / 150) * 60), notes };
 }
 
-/** How a script is written for the studio, with the request to copy into ChatGPT. */
-export function ScriptFormat() {
+function CopyButton({ text, label }: { text: string; label: string }) {
   const toast = useToast();
   return (
-    <details>
-      <summary>How to write it, and what to ask ChatGPT</summary>
-      <p className="small">
-        Plain text. Paragraphs of narration with an empty line between them: every word is spoken as written. Under a paragraph you may put a line <code>[Visual: …]</code> saying what is on screen while it is said, and a line starting with{" "}
-        <code>## </code> where a chapter begins. Both are optional. Any other line in square brackets, such as <code>[music]</code>, is left out.
-      </p>
-      <pre className="brief small">{EXAMPLE}</pre>
-      <p className="small muted">Scenes are drawn in code, so a visual note works best when it describes a diagram, shapes, a chart, a map or a simple character, names one thing that moves, and calls a returning thing by the same name each time.</p>
-      <p className="small">
-        <strong>To have ChatGPT write it this way</strong>, plan the video with it, then paste this:
-      </p>
-      <pre className="brief small">{SCRIPT_PROMPT}</pre>
-      <button
-        type="button"
-        className="btn"
-        onClick={() =>
-          navigator.clipboard.writeText(SCRIPT_PROMPT).then(
-            () => toast("Copied. Paste it into ChatGPT after the plan.", "good"),
-            () => toast("Could not copy. Select the text and copy it by hand."),
-          )
-        }
-      >
-        Copy the request
-      </button>
-    </details>
+    <button
+      type="button"
+      className="btn"
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => toast("Copied. Paste it into ChatGPT after the plan.", "good"),
+          () => toast("Could not copy. Select the text and copy it by hand."),
+        )
+      }
+    >
+      {label}
+    </button>
   );
+}
+
+/** How a script is written for the studio, with the request to copy into ChatGPT. */
+export function ScriptFormat() {
+  return (
+    <>
+      <details>
+        <summary>With pictures and transitions: the JSON script, and what to ask ChatGPT</summary>
+        <p className="small">
+          The surest way. Each scene names its <code>narration</code>, its <code>visual</code>, what it <code>endsOn</code> and its <code>transition</code>: <code>cut</code> for a new picture, <code>continue</code> when the same picture carries
+          on, <code>match</code> when the last frame reshapes into the next picture. Only these fields are read, so a page number, a header or the chat around the JSON never ends up in a scene. Only <code>narration</code> is required.
+        </p>
+        <pre className="brief small">{JSON_EXAMPLE}</pre>
+        <p className="small">
+          <strong>To have ChatGPT write it this way</strong>, plan the video with it, then paste this:
+        </p>
+        <pre className="brief small">{JSON_PROMPT}</pre>
+        <CopyButton text={JSON_PROMPT} label="Copy the request for a JSON script" />
+      </details>
+      <details>
+        <summary>As plain text</summary>
+        <p className="small">
+          Paragraphs of narration with an empty line between them: every word is spoken as written. Under a paragraph you may put a line <code>[Visual: …]</code> saying what is on screen while it is said, <code>[Ends on: …]</code> for its last
+          frame, <code>[Transition: continue]</code> for how its picture starts, and a line starting with <code>## </code> where a chapter begins. All are optional. Any other line in square brackets, such as <code>[music]</code>, is left out, and
+          so are page numbers and a header repeated down the pages.
+        </p>
+        <pre className="brief small">{EXAMPLE}</pre>
+        <p className="small muted">Scenes are drawn in code, so a visual note works best when it describes a diagram, shapes, a chart, a map or a simple character, names one thing that moves, and calls a returning thing by the same name each time.</p>
+        <pre className="brief small">{SCRIPT_PROMPT}</pre>
+        <CopyButton text={SCRIPT_PROMPT} label="Copy the request for a plain text script" />
+      </details>
+    </>
+  );
+}
+
+const few = (list: string[], most = 4) => (list.length > most ? `${list.slice(0, most).join(" · ")} · and ${list.length - most} more` : list.join(" · "));
+
+/** What the studio reads from the script in the box, asked a moment after the person stops typing. */
+function useScriptPreview(value: string) {
+  const [preview, setPreview] = useState<ScriptPreview>();
+  useEffect(() => {
+    if (!value.trim()) return setPreview(undefined);
+    let stale = false;
+    const timer = setTimeout(() => {
+      api.previewScript(value).then(
+        (p) => !stale && setPreview(p),
+        () => !stale && setPreview(undefined),
+      );
+    }, 400);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [value]);
+  return preview;
 }
 
 /** The script box on the new-video form and on the Brief tab. */
 export function ScriptBox({ value, onChange, rows = 10 }: { value: string; onChange: (value: string) => void; rows?: number }) {
   const est = scriptEstimate(value);
+  const preview = useScriptPreview(value);
+  const toast = useToast();
   return (
     <>
-      <textarea rows={rows} value={value} placeholder={"Paste the whole script here.\n\n" + EXAMPLE} onChange={(e) => onChange(e.target.value)} />
-      {value.trim() && (
+      <textarea rows={rows} value={value} placeholder={"Paste the whole script here: a JSON script, or plain text.\n\n" + EXAMPLE} onChange={(e) => onChange(e.target.value)} />
+      <label className="small muted script-file">
+        Or open a file{" "}
+        <input
+          type="file"
+          accept=".json,.txt,.md,.fountain,application/json,text/plain,text/markdown"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            if (file.size > 400_000) return toast("That file is too large to be a script.");
+            void file.text().then(onChange, () => toast("That file could not be read."));
+          }}
+        />
+      </label>
+      {value.trim() && !preview && (
         <p className="small muted">
-          About {est.words.toLocaleString("en")} words, which is {duration(est.seconds)} when spoken · {est.notes ? `${est.notes} visual ${est.notes === 1 ? "note" : "notes"}` : "no visual notes, so Claude chooses every picture"}
+          About {est.words.toLocaleString("en")} words, which is {duration(est.seconds)} when spoken
           {est.words < 20 ? " · A script needs at least 20 words." : ""}
         </p>
+      )}
+      {value.trim() && preview && (
+        <div className="script-preview small">
+          {preview.problems.map((p) => (
+            <p key={p} className="warn">
+              {p}
+            </p>
+          ))}
+          {!preview.problems.length && (
+            <>
+              <p>
+                <strong>{preview.format === "json" ? "Read as a JSON script." : "Read as plain text."}</strong> {preview.words.toLocaleString("en")} words, about {duration(preview.spokenSec)} when spoken ·{" "}
+                {preview.chapters ? `${preview.chapters} ${preview.chapters === 1 ? "chapter" : "chapters"}` : "Claude chooses the chapters"} · {preview.scenes} {preview.format === "json" ? (preview.scenes === 1 ? "scene" : "scenes") : preview.scenes === 1 ? "paragraph" : "paragraphs"} ·{" "}
+                {preview.notes ? `${preview.notes} with a visual note` : "no visual notes, so Claude chooses every picture"}
+                {preview.transitions ? ` · ${preview.transitions} that carry on from the picture before` : ""}
+              </p>
+              <p className="muted">It begins: “{preview.opening}”</p>
+            </>
+          )}
+          {preview.warnings.map((w) => (
+            <p key={w} className="warn">
+              {w}
+            </p>
+          ))}
+          {preview.ignored.length > 0 && <p className="muted">Fields that are not part of the format and were not read: {few(preview.ignored, 8)}</p>}
+          {preview.leftOut.length > 0 && <p className="muted">Left out, because it is not narration: {few([...new Set(preview.leftOut)])}</p>}
+        </div>
       )}
     </>
   );
@@ -158,7 +304,7 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
       {own && !editing && (
         <>
           <p className="small">
-            This video is built from your script: {own.words.toLocaleString("en")} words, about {duration(own.spokenSec)}, {own.notes ? `${own.notes} visual ${own.notes === 1 ? "note" : "notes"}` : "no visual notes"}. Its length follows the script.
+            This video is built from your script: {own.words.toLocaleString("en")} words, about {duration(own.spokenSec)}, {own.notes ? `${own.notes} visual ${own.notes === 1 ? "note" : "notes"}` : "no visual notes"}{own.transitions ? `, ${own.transitions} ${own.transitions === 1 ? "scene carries" : "scenes carry"} on from the picture before` : ""}. Its length follows the script.
           </p>
           {rewritten && <p className="notice small">The script changed after the outline was written. Start the outline again so it is planned from the script as it is now.</p>}
           {canChange ? (

@@ -21,7 +21,7 @@ import { getChapter } from "@studio/core/studio/store/chapters";
 import { archiveProject, createProject, deleteProject, getProject, orderBacklog, PLAN_STATUSES, setAspect, setShortFirst, shortsOf, updateProject, type PlanStatus } from "@studio/core/studio/store/projects";
 import { dismissResearch, importResearch, keepBrief, researchHome, researchInfo, setLookOnly } from "@studio/core/studio/research";
 import { scriptMarkdown } from "@studio/core/studio/scriptExport";
-import { acceptFlag, describeOwnScript, titleOwnScript, ownScriptProblems, removeOwnScript, setOwnScript } from "@studio/core/studio/ownScript";
+import { acceptFlag, describeOwnScript, titleOwnScript, ownScriptProblems, previewOwnScript, removeOwnScript, setOwnScript } from "@studio/core/studio/ownScript";
 import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
 import { generateImage, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
@@ -523,6 +523,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("POST", "/api/projects/:project/outline/reopen", ({ params }) => refuse(() => ({ stage: o.reopenOutline(getProject(studio, params.project!).id).stage })));
   route("POST", "/api/projects/:project/outline/keep", ({ params }) => refuse(() => ({ stage: o.keepOutline(getProject(studio, params.project!).id).stage })));
   // ---------- The person's own script: given before the outline, kept word for word after it ----------
+  // What a pasted script would become, before a video is made from it. Nothing is saved.
+  route("POST", "/api/own-script/preview", ({ body }) => previewOwnScript(String(body?.script ?? "").slice(0, 400_000)));
   route("PUT", "/api/projects/:project/own-script", ({ params, body }) =>
     refuse(() => {
       const project = setOwnScript(studio, getProject(studio, params.project!).id, String(body?.script ?? ""), body?.wantedSec === undefined ? {} : { wantedSec: wantedLength(body.wantedSec) });
@@ -634,7 +636,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("PATCH", "/api/scenes/:scene/plan", ({ params, body }) => {
     const scene = getScene(studio, params.scene!);
     if (scene.currentVersionId) throw new Refused("This scene has already been built. Ask for changes instead, so the scene is rebuilt to match.");
-    updatePlan(studio, scene.id, { title: body.title, narration: body.narration, visualIdea: body.visualIdea, type: body.type });
+    updatePlan(studio, scene.id, { title: body.title, narration: body.narration, visualIdea: body.visualIdea, type: body.type, endsOn: body.endsOn, transition: body.transition });
     return { ok: true };
   });
   route("PUT", "/api/scenes/:scene/references", ({ params, body }) => {

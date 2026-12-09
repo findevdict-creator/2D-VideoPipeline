@@ -73,6 +73,22 @@ export function listScenes(studio: Studio, projectId: string, chapterId?: string
   );
 }
 
+/** Scene types whose picture can start from the last frame of the scene before. An image, a clip and a cartoon shot begin on their own picture. */
+export const CONTINUING_TYPES: SceneType[] = ["remotion-2d", "r3f", "blender", "manim"];
+
+/**
+ * The scene whose last frame this one starts from: the scene before it in the video, when
+ * this one's plan says its picture continues or matches. Only between two scenes of the same
+ * type, because a picture drawn one way cannot be picked up in another. Undefined for a scene
+ * that starts a new picture.
+ */
+export function continuesFrom(studio: Studio, scene: Scene): Scene | undefined {
+  if ((scene.plan.transition ?? "cut") === "cut" || !CONTINUING_TYPES.includes(scene.type)) return undefined;
+  const all = listScenes(studio, scene.projectId);
+  const before = all[all.findIndex((s) => s.id === scene.id) - 1];
+  return before && before.type === scene.type ? before : undefined;
+}
+
 /** "3.14": chapter 3, scene 14. What people see instead of ids. */
 export function sceneLabel(studio: Studio, scene: Pick<Scene, "chapterId" | "position">): string {
   return `${getChapter(studio, scene.chapterId).position}.${scene.position}`;
