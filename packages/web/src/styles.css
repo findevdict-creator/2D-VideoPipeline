@@ -605,12 +605,14 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   .brand { padding-right: 10px; }
 }
 
-/* The two ways a video starts: described, or from a script the person has. */
-.start-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
-.start-tab { flex: 1 1 220px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
-.start-tab .small { font-weight: 400; }
-.start-tab:hover { border-color: var(--muted); }
-.start-tab-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.script-preview { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; margin: 8px 0; }
-.script-preview p { margin: 4px 0; }
-.script-file { display: block; margin: 6px 0; }
+/* Picking a long video's scenes for a Short. */
+.scene-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin: 8px 0 12px; max-height: 520px; overflow: auto; }
+.scene-pick-item { display: grid; grid-template-columns: auto 96px 1fr; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--panel); }
+.scene-pick-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.scene-pick-item img, .scene-pick-blank { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--panel-2); display: grid; place-items: center; }
+.scene-pick-words { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
+.scene-pick-order { margin: 6px 0 12px; padding-left: 22px; }
+.scene-pick-order li { gap: 6px; padding: 2px 0; }
+.scene-pick-order li.row { display: list-item; }
+.scene-pick-order li > * { vertical-align: middle; }
+.scene-pick-order .grow { display: inline-block; min-width: 50%; }

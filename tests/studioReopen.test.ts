@@ -206,22 +206,27 @@ test("Short first: a held video's outline is reopened, its Shorts stay, and it i
     assert.equal((await call("POST", `/api/projects/${made.slug}/outline/reopen`, {})).status, 400, "still at its outline");
     assert.equal((await ok("POST", `/api/projects/${made.slug}/stage/approve`, {})).shorts.length, 2);
     await o.idle();
+    // Short first, the long video is held once its bible and shared parts are approved.
+    for (const stage of ["foundation", "chapters"]) {
+      assert.equal((await ok("POST", `/api/projects/${made.slug}/stage/approve`, {})).stage, stage);
+      await o.idle();
+    }
     const long = getProject(studio, made.slug);
     const shorts = () => shortsOf(studio, long.id).map((s) => [s.id, s.stage, latestDocument(studio, s.id, "outline")?.version]);
     const before = shorts();
 
-    // Nothing was written after the outline, so nothing is redone; the Shorts are named as staying.
+    // The bible and the shared parts were written from the outline, so they are redone; the Shorts are named as staying.
     let snap = await ok("GET", `/api/projects/${made.slug}`);
-    assert.deepEqual([snap.project.shortFirst, snap.reopen.allowed, snap.reopen.redo, snap.reopen.shorts], ["held", true, [], 2]);
+    assert.deepEqual([snap.project.shortFirst, snap.reopen.allowed, snap.reopen.shorts], ["held", true, 2]);
     assert.equal((await ok("POST", `/api/projects/${made.slug}/outline/reopen`, {})).stage, "outline");
     snap = await ok("GET", `/api/projects/${made.slug}`);
     assert.deepEqual([snap.project.stage, snap.project.shortFirst, snap.documents.outline.status, snap.reopen.canKeep], ["outline", "waiting", "needs_review", true]);
 
     // Kept as it was, the video is on hold again.
-    assert.equal((await ok("POST", `/api/projects/${made.slug}/outline/keep`, {})).stage, "bible");
+    assert.equal((await ok("POST", `/api/projects/${made.slug}/outline/keep`, {})).stage, "chapters");
     assert.equal(getProject(studio, long.id).shortFirst, "held");
 
-    // Changed and approved, it is held again at the new outline. The Shorts are not planned again and are not touched.
+    // Changed and approved, its bible and shared parts are made again and it is then held again. The Shorts are not planned again.
     await ok("POST", `/api/projects/${made.slug}/outline/reopen`, {});
     await ok("POST", `/api/projects/${made.slug}/stage/start`, { notes: "Open on the airplane cabin." });
     await o.idle();
@@ -230,7 +235,12 @@ test("Short first: a held video's outline is reopened, its Shorts stay, and it i
     assert.deepEqual([approved.stage, approved.shorts], ["bible", undefined]);
     await o.idle();
     snap = await ok("GET", `/api/projects/${made.slug}`);
-    assert.deepEqual([snap.project.shortFirst, snap.documents.outline.version, snap.documents.outline.status, snap.documents.bible], ["held", 2, "approved", null]);
+    assert.deepEqual([snap.project.shortFirst, snap.documents.outline.version, snap.documents.outline.status], ["waiting", 2, "approved"]);
+    for (const stage of ["foundation", "chapters"]) {
+      assert.equal((await ok("POST", `/api/projects/${made.slug}/stage/approve`, {})).stage, stage);
+      await o.idle();
+    }
+    assert.equal(getProject(studio, long.id).shortFirst, "held");
     assert.deepEqual(shorts(), before);
   } finally {
     o.stop();

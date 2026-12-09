@@ -41,6 +41,7 @@ import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/
 import { SCENE_TYPE_GUIDE } from "@studio/core/studio/tools/index";
 import type { Orchestrator } from "@studio/core/studio/workflow";
 import { assetSources, getGroup, groupLibrary, groupVideos, listGroups, type Group } from "@studio/core/studio/store/groups";
+import { FROM_SCENES_MAX, keptSources, sourceScenes } from "@studio/core/studio/fromScenes";
 import { FROM_LONG_VIDEO, holdsLook, lookOf } from "@studio/core/studio/shortLook";
 import { SHORT_MAX_SEC, SHORT_MIN_SEC, SHORTS_MAX_COUNT, shortsOf } from "@studio/core/studio/shorts";
 
@@ -352,6 +353,10 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     shorts: shortsOf(studio, project.id).map((p) => videoSummary(studio, p)),
     /** For a long video: what its Shorts can take of its look. For a Short that uses that look: whether it has it yet. */
     look: shortOf ? { ready: lookOf(studio, shortOf.id).ready, parts: lookOf(studio, shortOf.id).parts, held: holdsLook(studio, project.id) } : { ...lookOf(studio, project.id), held: false },
+    /** For a long video: its built scenes, which a Short can be built from. For a Short built that way: the scenes it came from. */
+    sceneSources: shortOf ? [] : sourceScenes(studio, project.id).map((s) => ({ ...s, stillUrl: fileUrl(studio, project, s.still) })),
+    fromScenes: keptSources(studio, project.id).map((s) => ({ n: s.n, label: s.label, title: s.title })),
+    fromScenesMax: FROM_SCENES_MAX,
     shortLimits: { maxCount: SHORTS_MAX_COUNT, minSec: SHORT_MIN_SEC, maxSec: SHORT_MAX_SEC },
     /** False while nothing has been written or asked for yet. */
     started: videoSummary(studio, project).started,

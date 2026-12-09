@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { createShortFromPrompt, createShorts } from "../packages/core/src/studio/shorts.js";
-import { holdsLook, lookOf } from "../packages/core/src/studio/shortLook.js";
+import { holdsLook, lookOf, waitsForLook } from "../packages/core/src/studio/shortLook.js";
 import { latestDocument, readDocument } from "../packages/core/src/studio/store/documents.js";
 import { createProject, getProject } from "../packages/core/src/studio/store/projects.js";
 import { listRuns } from "../packages/core/src/studio/store/runs.js";
@@ -73,24 +73,52 @@ test("a Short written from a prompt uses the long video's bible, colours and sha
   o.stop();
 });
 
-test("a Short planned without the look, or before the long video has one, gets its own", async () => {
+test("a Short planned before the long video has a look waits for it, and takes it once the shared parts are approved", async () => {
   const studio = await tempStudio();
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
   const long = createProject(studio, { description: DESCRIPTION, targetDurationSec: 120 });
-  // Asked to share while the long video has no bible: the Short writes its own.
-  const [early] = await createShorts(studio, long.id, { count: 1, lengthSec: 30 }, undefined, { sharesLook: true });
-  assert.equal(early!.sharesLook, 1);
-  assert.equal(holdsLook(studio, early!.id), false);
-  o.startStage(early!.id);
+  o.startStage(long.id);
   await o.idle();
+  // Planned with nothing said about the look: it uses the long video's.
+  const [early, own] = await createShorts(studio, long.id, { count: 2, lengthSec: 30 });
+  assert.deepEqual([early!.sharesLook, own!.sharesLook, holdsLook(studio, early!.id)], [1, 1, false]);
+  for (const short of [early!, own!]) o.startStage(short.id);
+  await o.idle();
+
+  // Its outline approved first, it writes no bible of its own: it waits, and says for what.
   assert.equal(o.approveStage(early!.id).stage, "bible");
   await o.idle();
-  assert.equal(latestDocument(studio, early!.id, "bible")!.createdBy, "art-director");
+  assert.equal(waitsForLook(studio, early!.id), true);
+  assert.equal(latestDocument(studio, early!.id, "bible"), undefined);
+  assert.deepEqual(kinds(studio, early!.id), ["outline"]);
+  assert.match(o.stageStatus(early!.id).waitingOn.join(" "), /bible and shared parts are not approved yet/);
+  assert.throws(() => o.startStage(early!.id), /waits until that video's bible and shared parts are approved/);
 
-  const [plain] = await createShorts(studio, long.id, { count: 1, lengthSec: 30 });
+  // The long video's bible alone is not a look: its shared parts are still to be built.
+  assert.equal(o.approveStage(long.id).stage, "bible");
+  await o.idle();
+  assert.equal(o.approveStage(long.id).stage, "foundation");
+  await o.idle();
+  assert.deepEqual([lookOf(studio, long.id).ready, waitsForLook(studio, early!.id)], [false, true]);
+
+  // A waiting Short can still be given a look of its own, and then writes its bible straight away.
+  assert.equal(o.approveStage(own!.id).stage, "bible");
+  assert.equal(o.useLongVideoLook(own!.id, false).sharesLook, 0);
+  await o.idle();
+  assert.equal(latestDocument(studio, own!.id, "bible")!.createdBy, "art-director");
+
+  // With the shared parts approved, the waiting Short takes them and goes on by itself.
+  o.approveStage(long.id);
+  await o.idle();
+  assert.deepEqual([lookOf(studio, long.id).ready, holdsLook(studio, early!.id), waitsForLook(studio, early!.id)], [true, true, false]);
+  assert.deepEqual(listShared(studio, early!.id).map((s) => [s.name, s.status]), [["Guide", "approved"], ["TopicBadge", "approved"]]);
+  assert.ok(!kinds(studio, early!.id).includes("bible") && !kinds(studio, early!.id).includes("foundation"), "it made neither a bible nor shared parts of its own");
+  assert.notEqual(getProject(studio, early!.id).stage, "bible");
+  assert.ok(kinds(studio, early!.id).length > 1, "and its words are being written");
+
+  // Switched off when it is planned, a Short gets its own. Past the outline the choice is made by reopening it.
+  const [plain] = await createShorts(studio, long.id, { count: 1, lengthSec: 30 }, undefined, { sharesLook: false });
   assert.equal(plain!.sharesLook, 0);
-
-  // Switched at the outline, either way; not after it.
   assert.throws(() => o.useLongVideoLook(early!.id, false), /Reopen its outline/);
   assert.equal(o.useLongVideoLook(plain!.id, true).sharesLook, 1);
   assert.equal(o.useLongVideoLook(plain!.id, false).sharesLook, 0);
