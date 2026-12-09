@@ -205,7 +205,7 @@ test("a Short made before Shorts took assets this way is caught up when the stud
   }
 });
 
-test("Short first: the outline is approved, only the Shorts are made, and the full video carries on when asked", async () => {
+test("Short first: the long video makes its bible and shared parts for the Shorts, then waits until the full video is asked for", async () => {
   const studio = await tempStudio();
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
   const server = await startServer(studio, { port: 0, orchestrator: o });
@@ -219,25 +219,47 @@ test("Short first: the outline is approved, only the Shorts are made, and the fu
     let snap = await ok("GET", `/api/projects/${made.slug}`);
     assert.deepEqual([snap.project.stage, snap.project.shortFirst, snap.shorts.length, Boolean(snap.documents.outline)], ["outline", "waiting", 0, true]);
 
-    // Approving the outline plans the Shorts from it, starts them, and holds the long video.
+    // Approving the outline plans the Shorts from it and starts them. The long video goes on to its bible and shared parts only.
     const approved = await ok("POST", `/api/projects/${made.slug}/stage/approve`, {});
     assert.equal(approved.shorts.length, 2);
     await o.idle();
     snap = await ok("GET", `/api/projects/${made.slug}`);
-    assert.deepEqual([snap.project.stage, snap.project.shortFirst, snap.documents.outline.status, snap.documents.bible], ["bible", "held", "approved", null]);
-    assert.deepEqual(snap.runs.map((r: any) => r.targetKind), ["outline"], "nothing of the long video is written past its outline");
+    assert.deepEqual([snap.project.stage, snap.project.shortFirst, snap.documents.outline.status, Boolean(snap.documents.bible)], ["bible", "waiting", "approved", true]);
     for (const short of snap.shorts) assert.deepEqual([short.aspect, short.targetDurationSec, short.started], ["9:16", 45, true]);
     assert.deepEqual((await ok("GET", `/api/projects/${approved.shorts[0]}`)).assets.map((a: any) => a.label), ["pool"]);
+
+    // A Short whose outline is approved before then waits for the long video's look instead of drawing its own.
+    assert.equal((await ok("POST", `/api/projects/${approved.shorts[0]}/stage/approve`, {})).stage, "bible");
+    await o.idle();
+    let short = await ok("GET", `/api/projects/${approved.shorts[0]}`);
+    assert.deepEqual([short.project.sharesLook, short.documents.bible, short.look.held], [1, null, false]);
+    assert.match(short.stage.waitingOn.join(" "), /bible and shared parts are not approved yet/);
+
+    // With the bible and the shared parts approved, the long video is on hold and the waiting Short has its look.
+    assert.equal((await ok("POST", `/api/projects/${made.slug}/stage/approve`, {})).stage, "foundation");
+    await o.idle();
+    const settled = await ok("POST", `/api/projects/${made.slug}/stage/approve`, {});
+    assert.equal(settled.shorts, undefined, "the Shorts are not planned a second time");
+    await o.idle();
+    snap = await ok("GET", `/api/projects/${made.slug}`);
+    assert.deepEqual([snap.project.shortFirst, snap.look.ready, snap.shorts.length], ["held", true, 2]);
+    assert.ok(!["outline", "bible", "foundation"].includes(snap.project.stage));
+    assert.deepEqual([...new Set(snap.runs.map((r: any) => r.targetKind))].sort(), ["bible", "foundation", "outline"], "none of the long video's words are written");
+    short = await ok("GET", `/api/projects/${approved.shorts[0]}`);
+    assert.deepEqual([short.look.held, short.documents.bible.status], [true, "approved"]);
+    assert.notEqual(short.project.stage, "bible");
     assert.equal((await ok("GET", "/api/projects")).projects[0].shortFirst, "held");
     const refused = await call("POST", `/api/projects/${made.slug}/stage/start`, {});
     assert.notEqual(refused.status, 200);
     assert.match(refused.data.error, /on hold while its Shorts are made/);
 
-    // Later: the full video is made from the same outline and assets.
+    // Later: the full video carries on from the same outline, bible and assets.
+    const heldAt = snap.project.stage;
     await ok("POST", `/api/projects/${made.slug}/short-first`, { on: false });
     await o.idle();
     snap = await ok("GET", `/api/projects/${made.slug}`);
-    assert.deepEqual([snap.project.stage, snap.project.shortFirst, Boolean(snap.documents.bible), snap.documents.outline.version], ["bible", "", true, 1]);
+    assert.deepEqual([snap.project.stage, snap.project.shortFirst, snap.documents.outline.version], [heldAt, "", 1]);
+    assert.ok(snap.runs.some((r: any) => r.targetKind === "script" || r.targetKind === "chapter"), "its words are being written now");
     assert.deepEqual(snap.assets.map((a: any) => a.label), ["pool"]);
 
     // A video still at its outline can be made Short first from its page, and that can be taken back.

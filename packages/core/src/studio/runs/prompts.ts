@@ -337,6 +337,10 @@ export function taskPrompt(
     part?: string;
     /** For the outline: the person wrote the script themselves. */
     ownScript?: boolean;
+    /** For a Short built from scenes of its long video: those scenes, numbered, one to a line. */
+    fromScenes?: string;
+    /** For a scene of such a Short: the number of the source scene it is redrawn from. */
+    from?: number;
   } = {},
 ): string {
   const notes = run.payload.notes?.trim();
@@ -350,12 +354,22 @@ export function taskPrompt(
         scene: ` This Short uses the characters and shared components of the long video it comes from, "${target.look}". Where the plan shows something shared_list has, import it from there and do not draw it again.`,
       }
     : undefined;
+  // A Short built from scenes the long video already has: the pictures exist, and only the words are new.
+  const built = target.fromScenes
+    ? {
+        outline: `\n\nThis Short is built from scenes the long video already has. The person chose them, and they are listed below in the order chosen, each with what it shows and what was said over it there. Plan the Short around what these pictures show: one idea, usually one chapter, opening on the strongest of them. Its words are written new, so do not plan to repeat the long video's sentences. Do not plan pictures that are not among them, except a hook or a payoff the Short cannot do without.\n\n${target.fromScenes}`,
+        chapter: `\n\nThis Short is built from scenes the long video already has, listed below with their numbers. Write the scene list from them: one scene for each source scene you use, in the order that serves the Short, which need not be the order listed. For each, give "from" the number of its source scene, keep that scene's type, and say in what the viewer sees which part of the source picture is kept, since a Short's scene is shorter than the one it comes from. Write the narration new, for this Short and to its length: the words said over these pictures in the long video are there so you know what each picture was made for, not to be copied. Leave out a source scene the Short does not need. Add a scene with no source only where the Short cannot do without it.\n\n${target.fromScenes}`,
+      }
+    : undefined;
+  const redrawn = target.from
+    ? ` This scene is redrawn from source scene ${target.from} of the long video, which is given below with its spec and its code. Start from that code and do not design a new picture: keep what it draws, its components and its style, show the part your plan names, lay it out again for the vertical frame, and write new cues on this scene's own narration so everything moves on the new words. Write the result to your own code file; the source file is only to read.`
+    : "";
   switch (run.targetKind) {
     case "outline":
       if (target.ownScript) {
         return `${video} The person wrote its script themselves. Write the outline that describes that script, cut the script into chapters, and flag what they should know.${look?.outline ?? ""}${target.material ? ` The person also gave this video ${target.material}. Read and look at all of it: it is material for the pictures.` : ""}${revise}`;
       }
-      return `${video} Write its outline and chapter plan.${look?.outline ?? ""}${project.reopened && !notes ? " The person approved an earlier outline and has reopened it to have it written again. You can read that one with document_read, but do not save it again as it is: plan the video afresh, save the new outline and set the chapter plan again." : ""}${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${revise}`;
+      return `${video} Write its outline and chapter plan.${look?.outline ?? ""}${project.reopened && !notes ? " The person approved an earlier outline and has reopened it to have it written again. You can read that one with document_read, but do not save it again as it is: plan the video afresh, save the new outline and set the chapter plan again." : ""}${target.material ? ` The person gave this video ${target.material}. Read and look at all of it before you plan, and plan the chapters around it.` : " The person gave this video no documents and no files, so plan it from its description."}${built?.outline ?? ""}${revise}`;
     case "bible":
       return `${video} Write its bible, set the theme and plan the shared components.${revise}`;
     case "foundation":
@@ -366,12 +380,12 @@ export function taskPrompt(
     case "script":
       return `${video} Write its script: the whole narration, chapter by chapter, as one piece.${revise}`;
     case "chapter":
-      return `${video} Write the scene list of chapter ${target.label}: "${target.title}". Your chapter's id is ${run.targetId}.${look?.chapter ?? ""}${revise}`;
+      return `${video} Write the scene list of chapter ${target.label}: "${target.title}". Your chapter's id is ${run.targetId}.${look?.chapter ?? ""}${built?.chapter ?? ""}${revise}`;
     case "thumbnail":
       return `${video} Design its thumbnail and write its image prompt.${revise}`;
     case "research":
       return `${video} Search the web for what it could rest on and propose it.${notes ? `\n\nThe person asks you to look for this in particular:\n\n${notes}` : ""}`;
     case "scene":
-      return `${video} Build scene ${target.label}: "${target.title}". Your scene's id is ${run.targetId}.${look?.scene ?? ""}${revise}`;
+      return `${video} Build scene ${target.label}: "${target.title}". Your scene's id is ${run.targetId}.${look?.scene ?? ""}${redrawn}${revise}`;
   }
 }

@@ -185,6 +185,8 @@ export const ScenePlanSchema = z.object({
     .max(6)
     .optional()
     .describe("Where this scene's facts come from: pages of the documents project_get lists"),
+  /** In a Short built from the long video's scenes: the number of the source scene this one is redrawn from. */
+  from: z.number().int().min(1).max(60).optional().describe("Only in a Short built from scenes of its long video: the number of the source scene this scene is redrawn from, as your task lists them"),
 });
 export type ScenePlan = z.infer<typeof ScenePlanSchema>;
 export type ScenePlanInput = z.input<typeof ScenePlanSchema>;

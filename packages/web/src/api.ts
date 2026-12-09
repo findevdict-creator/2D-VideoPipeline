@@ -82,6 +82,10 @@ export const api = {
   moveVideo: (slug: string, group: string | null) => request("POST", `/api/projects/${encodeURIComponent(slug)}/move`, { group }),
   /** One Short from the person's own words, made inside the long video and written around its look and shared parts. */
   writeShort: (slug: string, input: { prompt: string; lengthSec: number; title?: string; sharesLook?: boolean; start?: boolean }) => request<{ short: string; sharesLook: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts/write`, input),
+  /** Which of the long video's built scenes could tell a Short with this title. Nothing is made. */
+  suggestScenes: (slug: string, input: { title: string; about?: string; lengthSec: number }) => request<{ sceneIds: string[]; why: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts/suggest-scenes`, input),
+  /** One Short built from scenes the long video already has, with new narration. */
+  shortFromScenes: (slug: string, input: { title: string; about?: string; lengthSec: number; sceneIds: string[]; start?: boolean }) => request<{ short: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts/from-scenes`, input),
   /** Have a Short use its long video's look and shared parts, or get its own. */
   useLongVideoLook: (slug: string, on: boolean) => request<{ sharesLook: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/look`, { on }),
   /** Change a shared part that is already built. */

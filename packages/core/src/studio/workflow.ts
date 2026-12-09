@@ -35,7 +35,8 @@ import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
 import { approveShared, getShared, listShared } from "./store/shared.js";
-import { holdsLook, shortsSharingLook, takeLook } from "./shortLook.js";
+import { describeSources, keptSources } from "./fromScenes.js";
+import { holdsLook, shortsSharingLook, takeLook, waitsForLook } from "./shortLook.js";
 import { ensureVoice, getVoiceTrack } from "./voice.js";
 
 export interface StageStatus {
@@ -265,7 +266,10 @@ export class Orchestrator {
     const own = hasOwnScript(studio, project.id);
     const look = project.sharesLook && holdsLook(studio, project.id) ? longVideoOf(studio, project)?.title : undefined;
     const part = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId)?.name : undefined;
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}) });
+    // A Short built from scenes of its long video: the runs that plan it are told the scenes, and a scene run which one it redraws.
+    const sources = run.targetKind === "outline" || run.targetKind === "chapter" || run.targetKind === "scene" ? keptSources(studio, project.id) : [];
+    const from = run.targetKind === "scene" ? sources.find((s) => s.n === getScene(studio, run.targetId!).plan.from)?.n : undefined;
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
@@ -438,7 +442,8 @@ export class Orchestrator {
         else if (hasOwnScript(studio, projectId) && !ownScriptCut(studio, projectId)) waitingOn.push("Your script has not been cut into chapters as it stands now. Start the outline again.");
         break;
       case "bible":
-        if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The bible has not been written yet.");
+        if (waitsForLook(studio, projectId)) waitingOn.push(`This Short uses the look of "${longVideoOf(studio, project)?.title}", whose bible and shared parts are not approved yet. It carries on by itself once they are.`);
+        else if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The bible has not been written yet.");
         else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The bible has not been written again from the new outline yet.");
         break;
       case "foundation":
@@ -523,7 +528,12 @@ export class Orchestrator {
   startStage(projectId: string, notes?: string, opts: { /** The person starts the outline without the research they have not decided on. */ skipResearch?: boolean } = {}): AgentRun[] {
     const { studio } = this;
     const project = getProject(studio, projectId);
-    if (project.shortFirst === "held") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on from its outline.");
+    // Held Short first, a video still gets its bible and shared parts, because its Shorts are drawn with them.
+    if (project.shortFirst === "held" && project.stage !== "bible" && project.stage !== "foundation") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on.");
+    if (waitsForLook(studio, projectId)) {
+      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's bible and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own under Plan.`);
+      return this.startStage(projectId, notes, opts);
+    }
     const review = (kind: "outline" | "bible") => {
       const doc = latestDocument(studio, projectId, kind);
       if (notes && doc) addReview(studio, { projectId, targetKind: "document", targetId: doc.id, targetVersion: doc.version, decision: "revise", notes });
@@ -783,18 +793,15 @@ export class Orchestrator {
         if (hasOwnScript(studio, projectId)) approveDocument(studio, latestDocument(studio, projectId, "script")!.id, "The person's own script.");
         next("bible");
         // A Short that uses its long video's look has that video's bible and shared components, so it goes straight on to its words.
-        if (getProject(studio, projectId).sharesLook) {
-          takeLook(studio, projectId);
-          if (holdsLook(studio, projectId)) next(listShared(studio, projectId).some((s) => s.status !== "approved") ? "foundation" : writing());
-        }
-        // Short first: the long video stops here, with its outline approved, and only its Shorts go on.
-        if (getProject(studio, projectId).shortFirst === "waiting") return holdForShorts(studio, projectId);
+        // Until the long video has a look to give, the Short waits for it instead of drawing one of its own.
+        if (getProject(studio, projectId).sharesLook && !this.takeLookAndGoOn(projectId)) return getProject(studio, projectId);
         break;
       case "bible":
         approveDocument(studio, latestDocument(studio, projectId, "bible")!.id, notes);
         // With nothing to build, the foundation stage would only be a button to press.
         // A story always stops at its cast: the person approves who is in it before anything is written for them.
         next(listShared(studio, projectId).length || getProject(studio, projectId).mode === "story" ? "foundation" : writing());
+        if (getProject(studio, projectId).stage !== "foundation" && this.lookSettled(projectId)) return getProject(studio, projectId);
         break;
       case "foundation":
         if (getProject(studio, projectId).mode === "story") {
@@ -804,7 +811,7 @@ export class Orchestrator {
         }
         for (const s of listShared(studio, projectId)) if (s.status !== "approved") approveShared(studio, projectId, s.name, notes);
         next(writing());
-        this.shareLook(projectId);
+        if (this.lookSettled(projectId)) return getProject(studio, projectId);
         break;
       case "script":
         approveDocument(studio, latestDocument(studio, projectId, "script")!.id, notes);
@@ -875,6 +882,42 @@ export class Orchestrator {
     for (const short of this.shareLook(projectId)) refresh(short);
   }
 
+  /**
+   * A Short that uses its long video's look takes it and moves past the bible and shared
+   * parts it has no need to make. False when that video has no look to give yet: the Short
+   * then stays at its bible stage with nothing started, and waits.
+   */
+  private takeLookAndGoOn(shortId: string): boolean {
+    const { studio } = this;
+    takeLook(studio, shortId);
+    if (!holdsLook(studio, shortId)) return false;
+    const short = getProject(studio, shortId);
+    const writing: Project["stage"] = !hasOwnScript(studio, shortId) && scriptFirst(studio, short) ? "script" : "chapters";
+    updateProject(studio, shortId, { stage: listShared(studio, shortId).some((s) => s.status !== "approved") ? "foundation" : writing });
+    return true;
+  }
+
+  /**
+   * A video's bible and shared parts are approved: its Shorts that waited for them take
+   * them and go on, and the others are brought up to date. True when the video was made
+   * Short first, which is where it goes on hold: nothing more of it is started.
+   */
+  private lookSettled(projectId: string): boolean {
+    const { studio } = this;
+    const waiting = shortsSharingLook(studio, projectId).filter((s) => waitsForLook(studio, s.id));
+    this.shareLook(projectId);
+    for (const short of waiting) {
+      try {
+        if (this.takeLookAndGoOn(short.id)) this.startStage(short.id);
+      } catch (err) {
+        studio.emit("notice", { projectId: short.id, data: { level: "error", message: `"${short.title}" could not carry on with the long video's look: ${(err as Error).message}` } });
+      }
+    }
+    const { shortFirst } = getProject(studio, projectId);
+    if (shortFirst === "waiting") holdForShorts(studio, projectId);
+    return shortFirst !== "";
+  }
+
   /** Bring the Shorts that use this video's look up to date with it. Returns the Shorts that changed. */
   private shareLook(projectId: string): string[] {
     const { studio } = this;
@@ -901,6 +944,12 @@ export class Orchestrator {
     const parent = longVideoOf(studio, short);
     if (!parent) throw new Error("Only a Short can use the look of its long video.");
     if (Boolean(short.sharesLook) === on) return short;
+    // Waiting for a look the long video does not have yet, it can still get one of its own: its bible is then written now.
+    if (!on && waitsForLook(studio, short.id)) {
+      setSharesLook(studio, short.id, false);
+      this.startStage(short.id);
+      return getProject(studio, short.id);
+    }
     if (short.stage !== "outline") {
       throw new Error(
         on
@@ -919,15 +968,15 @@ export class Orchestrator {
   }
 
   /**
-   * Carry on with a long video that was held while its Shorts were made: the bible is
-   * written from the outline that was approved then, with the same research and assets.
+   * Carry on with a long video that was held while its Shorts were made: its words are
+   * written from the outline, bible and shared parts approved then, with the same research and assets.
    */
   makeFullVideo(projectId: string): Project {
     const { studio } = this;
     const project = getProject(studio, projectId);
     if (!project.shortFirst) throw new Error("This video is not on hold.");
     setShortFirst(studio, project.id, false);
-    // Still at its outline, it simply goes on as any video does once that is approved.
+    // Not yet held, it simply goes on as any video does.
     if (project.shortFirst === "held") this.startStage(project.id);
     return getProject(studio, project.id);
   }

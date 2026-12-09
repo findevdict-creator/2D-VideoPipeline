@@ -28,6 +28,7 @@ const TABS = [
   { id: "plan", name: "Plan" },
   { id: "shared", name: "Shared parts" },
   { id: "scenes", name: "Scenes" },
+  { id: "shorts", name: "Shorts" },
   { id: "checks", name: "Script checks" },
   { id: "video", name: "Video" },
   { id: "activity", name: "Activity" },
@@ -43,7 +44,7 @@ type Tab = (typeof TABS)[number]["id"];
 /** The same tabs as the sidebar lists them: what is decided first, what is made, and what comes out. */
 const SIDE_GROUPS: { name: string; tabs: Tab[] }[] = [
   { name: "Set up", tabs: ["brief", "settings", "research", "assets"] },
-  { name: "Make", tabs: ["plan", "shared", "scenes", "checks"] },
+  { name: "Make", tabs: ["plan", "shared", "scenes", "shorts", "checks"] },
   { name: "Finish", tabs: ["video", "activity"] },
 ];
 /** A story's page: the same places under a story's names, without the tabs an explainer alone has. */
@@ -54,7 +55,11 @@ const STORY_SETUP: { id: Tab; name: string; about: string }[] = [
   { id: "settings", name: "Settings", about: "Choose how it is made: the narrator's voice, the look, and which model does each stage. What you leave alone follows the global settings." },
   { id: "assets", name: "Cast", about: "Add your Grease Pencil files (.blend): the characters, sets and props. The story is written for the cast you have, so add them before you start the outline." },
 ];
-const tabsOf = (snap: Snapshot) => (snap.project.mode === "story" ? TABS.filter((t) => !STORY_HIDDEN.includes(t.id) && (t.id !== "shared" || snap.shared.length > 0)).map((t) => ({ ...t, name: STORY_TAB_NAMES[t.id] ?? t.name })) : [...TABS]);
+/** In a Short, the place of "Shorts" is where it says which long video it belongs to and whose look it uses. */
+const tabsOf = (snap: Snapshot) =>
+  (snap.project.mode === "story" ? TABS.filter((t) => !STORY_HIDDEN.includes(t.id) && (t.id !== "shared" || snap.shared.length > 0)).map((t) => ({ ...t, name: STORY_TAB_NAMES[t.id] ?? t.name })) : [...TABS]).map((t) =>
+    t.id === "shorts" && snap.shortOf ? { ...t, name: "Long video" } : t,
+  );
 const setupOf = (snap: Snapshot) => (snap.project.mode === "story" ? STORY_SETUP : SETUP);
 
 const HOME_TAB: Record<string, Tab> = { outline: "plan", bible: "plan", foundation: "shared", script: "plan", chapters: "scenes", scenes: "scenes", assembly: "video", done: "video" };
@@ -118,6 +123,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
     shared: snap.sharedRequests.length,
     checks: (snap.answer.needsConfirm ? 1 : 0) + (seams(snap) ? 1 : 0),
     plan: snap.scriptRevision.pending ? 1 : 0,
+    shorts: snap.shorts.length,
     research: snap.research.found?.items.filter((i) => i.status === "proposed").length ?? 0,
   };
 
@@ -127,7 +133,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
         <Link to="/">Projects</Link> <span>›</span> {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span>{" "}
         {snap.shortOf && (
           <>
-            <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link> <span>›</span>{" "}
+            <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/shorts`}>{snap.shortOf.title}</Link> <span>›</span>{" "}
           </>
         )}
         <span>{snap.project.title}</span>
@@ -144,7 +150,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
             {snap.shortOf && (
               <>
                 {" · a Short of "}
-                <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link>
+                <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/shorts`}>{snap.shortOf.title}</Link>
               </>
             )}
           </>
@@ -204,6 +210,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
       {current === "research" && <ResearchTab snap={snap} slug={slug} />}
       {current === "plan" && <PlanTab snap={snap} />}
       {current === "shared" && <SharedTab snap={snap} />}
+      {current === "shorts" && <Shorts snap={snap} />}
       {current === "scenes" && <ScenesTab snap={snap} checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
       {current === "assets" && <AssetsTab snap={snap} slug={slug} />}
       {current === "checks" && <ChecksTab snap={snap} slug={slug} />}
@@ -350,11 +357,10 @@ function ShortFirstHold({ snap, onChanged }: { snap: Snapshot; onChanged: () => 
   return (
     <section className="notice notice-warn usage">
       <div>
-        <strong>On hold, Short first.</strong> The outline is approved and {n === 0 ? "its Shorts are not planned yet" : n === 1 ? "only its Short is being made" : `only its ${n} Shorts are being made`}. When you want the full video, it carries on from this
-        outline, with the same research and assets.
+        <strong>On hold, Short first.</strong> The outline, the bible and the shared parts are approved, and {n === 0 ? "its Shorts are not planned yet" : n === 1 ? "only its Short is being made, drawn with those parts" : `only its ${n} Shorts are being made, drawn with those parts`}. When you want the full video, it carries on from here, with the same research and assets.
       </div>
       <div className="row">
-        <button className="btn" onClick={() => go(`/p/${encodeURIComponent(snap.project.slug)}/plan`)}>
+        <button className="btn" onClick={() => go(`/p/${encodeURIComponent(snap.project.slug)}/shorts`)}>
           {n ? "Open the Shorts" : "Plan the Shorts"}
         </button>
         <button className="btn btn-primary" disabled={busy} onClick={() => act(async () => (await api.shortFirst(snap.project.slug, { on: false }), onChanged()), "The full video is under way.")}>
@@ -371,7 +377,7 @@ function RemoveVideo({ snap, onChanged }: { snap: Snapshot; onChanged: () => voi
   const [busy, act] = useAction();
   const { project } = snap;
   // A Short is left for the long video it lives in.
-  const back = snap.shortOf ? `/p/${encodeURIComponent(snap.shortOf.slug)}/plan` : snap.group ? `/g/${encodeURIComponent(snap.group.slug)}` : "/";
+  const back = snap.shortOf ? `/p/${encodeURIComponent(snap.shortOf.slug)}/shorts` : snap.group ? `/g/${encodeURIComponent(snap.group.slug)}` : "/";
   const shorts = snap.shorts.length ? ` Its ${snap.shorts.length === 1 ? "Short is" : `${snap.shorts.length} Shorts are`} part of it and ${snap.shorts.length === 1 ? "is" : "are"} deleted too: ${snap.shorts.map((v) => `“${v.title}”`).join(", ")}.` : "";
   const remove = () => {
     if (!confirm(`Delete “${project.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer.${shorts} This cannot be undone. To only put it away, use Archive.`)) return;
@@ -441,7 +447,9 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   const ready = !stage.waitingOn.length;
   const failed = snap.runs.find((r) => r.status === "failed" && r.targetKind === STAGE_RUN[stage.stage]);
   const lastOfKind = snap.runs.find((r) => r.targetKind === failed?.targetKind);
-  const stuck = !working && !ready && stage.stage in STAGE_RUN;
+  // A Short waiting for its long video's look has nothing to start: it goes on by itself.
+  const waitsForLook = Boolean(snap.shortOf) && stage.stage === "bible" && Boolean(snap.project.sharesLook) && !snap.look.held && !snap.documents.bible;
+  const stuck = !working && !ready && stage.stage in STAGE_RUN && !waitsForLook;
   // The newest run of this stage was stopped by the studio closing. What it saved is kept, and Continue lets it finish.
   const stageKind = STAGE_RUN[stage.stage];
   const newest = snap.runs.find((r) => r.targetKind === stageKind);
@@ -453,8 +461,8 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   const toast = useToast();
   const approve = async () => {
     const done = await api.approveStage(slug);
-    if (done.shortsError) toast(`The outline is approved and the video is on hold, but its Shorts were not planned: ${done.shortsError} Plan them under Plan → Shorts.`);
-    else if (done.shorts?.length) toast(`${done.shorts.length === 1 ? "1 Short was" : `${done.shorts.length} Shorts were`} planned from the outline and started. The full video is on hold.`, "good");
+    if (done.shortsError) toast(`The outline is approved and the video is on hold, but its Shorts were not planned: ${done.shortsError} Plan them under Shorts in the sidebar.`);
+    else if (done.shorts?.length) toast(`${done.shorts.length === 1 ? "1 Short was" : `${done.shorts.length} Shorts were`} planned from the outline and started. The full video makes its bible and shared parts, which the Shorts are drawn with, and then goes on hold.`, "good");
     onChanged();
   };
   const held = snap.project.shortFirst === "held";
@@ -497,7 +505,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
               {reopen.canKeep ? " The outline below is still the earlier one: “Write it again” has Claude write a new one, and “Ask for changes” has it change this one with your notes. Changed your mind? “Keep it as it was” puts the video back where it stood." : ""}
             </p>
           )}
-          {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts only them. The full video then waits until you ask for it.</p>}
+          {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts them. The full video goes on only as far as its bible and shared parts, which the Shorts are drawn with, and then waits until you ask for it.</p>}
           {waitingToStart && <p>{w.story ? "Nothing has been written yet. Add your Grease Pencil files under Cast, then start the outline. The story is written for the cast you have." : "Nothing has been written yet. Add the files and links the video should be built on under Assets, then start the outline. Claude reads them before it plans."}</p>}
           {held && <p>On hold while the Shorts are made. “Make the full video” above starts this stage.</p>}
           {!working && !ready && !waitingToStart && !held && (
@@ -713,24 +721,23 @@ const PLAN_PARTS = [
   { id: "bible", name: "Bible" },
   { id: "script", name: "Script" },
   { id: "settings", name: "Look, voice and sound" },
-  { id: "shorts", name: "Shorts" },
 ] as const;
 type PlanPart = (typeof PLAN_PARTS)[number]["id"];
 
 /**
- * The plan, a part at a time: the outline with its chapters, the bible, the settings every
- * scene shares, and the Shorts planned from the video. It opens on the part the video's
+ * The plan, a part at a time: the outline with its chapters, the bible, and the settings
+ * every scene shares. It opens on the part the video's
  * stage is about.
  */
 function PlanTab({ snap }: { snap: Snapshot }) {
   const theme = snap.project.settings.theme;
   const [chosen, setChosen] = useState<PlanPart>();
-  const part: PlanPart = chosen ?? (snap.project.shortFirst === "held" ? "shorts" : snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
+  const part: PlanPart = chosen ?? (snap.project.stage === "bible" ? "bible" : snap.project.stage === "script" ? "script" : "outline");
   // A video that skips the script has no such part.
   const w = wordsOf(snap.project.mode);
   const parts = PLAN_PARTS.filter((p) => p.id !== "script" || snap.scriptFirst || snap.documents.script || snap.project.stage === "script" || snap.ownScript).map((p) => ({ ...p, name: p.id === "outline" ? w.Outline : p.id === "bible" ? w.Bible : p.id === "script" ? w.Script : p.name }));
   const state = (doc: Snapshot["documents"]["outline"]) => (!doc || doc.status === "superseded" ? undefined : doc.status === "approved" ? "✓" : "!");
-  const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), script: state(snap.documents.script), shorts: snap.shorts.length ? String(snap.shorts.length) : undefined };
+  const marks: Partial<Record<PlanPart, string>> = { outline: state(snap.documents.outline), bible: state(snap.documents.bible), script: state(snap.documents.script) };
   return (
     <>
       <nav className="subnav" aria-label="Parts of the plan">
@@ -840,7 +847,6 @@ function PlanTab({ snap }: { snap: Snapshot }) {
           </div>
         </div>
       )}
-      {part === "shorts" && <Shorts snap={snap} />}
     </>
   );
 }
@@ -851,8 +857,8 @@ function Shorts({ snap }: { snap: Snapshot }) {
   // Starts from the Shorts settings of the video, which it may inherit from its project or the studio.
   const [want, setWant] = useState({ count: snap.project.settings.shorts.count, lengthSec: snap.project.settings.shorts.lengthSec });
   const [start, setStart] = useState(true);
-  // Offered once the long video has a look to share: an approved bible.
-  const [sharesLook, setSharesLook] = useState(snap.look.ready);
+  // On unless switched off. Before the long video has a look to share, the Shorts wait for it.
+  const [sharesLook, setSharesLook] = useState(true);
   const [prompt, setPrompt] = useState("");
   const [oneLength, setOneLength] = useState(snap.project.settings.shorts.lengthSec);
   const { go: navigate } = useRoute();
@@ -862,19 +868,24 @@ function Shorts({ snap }: { snap: Snapshot }) {
       <section className="card">
         <h3>Shorts</h3>
         <p>
-          This video is itself a Short of <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/plan`}>{snap.shortOf.title}</Link>. It takes that video's research and assets, including what is added there later. Plan more Shorts from that
-          video's Plan tab.
+          This video is itself a Short of <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/shorts`}>{snap.shortOf.title}</Link>. It takes that video's research and assets, including what is added there later. Plan more Shorts from that
+          video's Shorts page.
         </p>
         {snap.project.shortIdea && <p className="muted">Its angle: {snap.project.shortIdea}</p>}
+        {snap.fromScenes.length > 0 && (
+          <p className="muted">
+            Built from {snap.fromScenes.length === 1 ? "this scene" : "these scenes"} of that video, each drawn again for a vertical frame: {snap.fromScenes.map((s) => `${s.title} (${s.label})`).join(", ")}.
+          </p>
+        )}
         <p>
           {snap.project.sharesLook
             ? snap.look.held
               ? "It uses that video's look: its bible, colours, characters and shared parts. It has none of its own to make, and gets every change made to them there."
               : snap.look.ready
                 ? "It will use that video's look: its bible, colours, characters and shared parts are taken when this Short's outline is approved."
-                : "It is set to use that video's look, but that video has no approved bible yet. If it still has none when this Short's outline is approved, this Short gets a look of its own."
+                : "It is set to use that video's look, but that video's bible and shared parts are not approved yet. Once this Short's outline is approved it waits for them, and then carries on by itself."
             : "It has a look of its own: its own bible, colours and shared parts."}{" "}
-          {snap.project.stage === "outline" && (
+          {(snap.project.stage === "outline" || (snap.project.stage === "bible" && Boolean(snap.project.sharesLook) && !snap.look.held)) && (
             <button
               className="link"
               disabled={busy}
@@ -897,7 +908,7 @@ function Shorts({ snap }: { snap: Snapshot }) {
         </p>
         <div className="row wrap">
           <ShortsFields count={want.count} lengthSec={want.lengthSec} limits={snap.shortLimits} onChange={setWant} />
-          <button className="btn btn-primary" disabled={busy || !shortsOk(want, snap.shortLimits)} onClick={() => act(() => api.planShorts(snap.project.slug, { ...want, start, sharesLook: sharesLook && snap.look.ready }), "Planned. They are listed below.")}>
+          <button className="btn btn-primary" disabled={busy || !shortsOk(want, snap.shortLimits)} onClick={() => act(() => api.planShorts(snap.project.slug, { ...want, start, sharesLook }), "Planned. They are listed below.")}>
             {busy ? "Planning the Shorts…" : snap.shorts.length ? "Plan more Shorts" : "Plan the Shorts"}
           </button>
         </div>
@@ -911,16 +922,18 @@ function Shorts({ snap }: { snap: Snapshot }) {
         {snap.project.stage === "outline" && !snap.project.shortFirst && (
           <p className="muted small">
             Want to see how a Short does before making the full video?{" "}
-            <button className="link" disabled={busy} onClick={() => act(() => api.shortFirst(snap.project.slug, { on: true, shorts: shortsOk(want, snap.shortLimits) ? want : undefined }), "Short first: approving the outline will make only the Shorts.")}>
+            <button className="link" disabled={busy} onClick={() => act(() => api.shortFirst(snap.project.slug, { on: true, shorts: shortsOk(want, snap.shortLimits) ? want : undefined }), "Short first: only the Shorts are made past the shared parts.")}>
               Make this video Short first
             </button>
-            . Approving the outline then plans {want.count === 1 ? "the Short" : "the Shorts"} from it and holds the full video.
+            . Approving the outline then plans {want.count === 1 ? "the Short" : "the Shorts"} from it, and holds the full video once its bible and shared parts are approved.
           </p>
         )}
         {snap.project.shortFirst === "waiting" && (
           <p className="muted small">
-            Short first: approving the outline plans {snap.project.settings.shorts.count === 1 ? "1 Short" : `${snap.project.settings.shorts.count} Shorts`} from it and holds the full video.{" "}
-            <button className="link" disabled={busy} onClick={() => act(() => api.shortFirst(snap.project.slug, { on: false }), "The full video will carry on once its outline is approved.")}>
+            {snap.project.stage === "outline"
+              ? `Short first: approving the outline plans ${snap.project.settings.shorts.count === 1 ? "1 Short" : `${snap.project.settings.shorts.count} Shorts`} from it. The full video is held once its bible and shared parts are approved.`
+              : "Short first: the full video is held once its bible and shared parts are approved, and only the Shorts go on."}{" "}
+            <button className="link" disabled={busy} onClick={() => act(() => api.shortFirst(snap.project.slug, { on: false }), "The full video will be made as usual.")}>
               Make the full video as usual
             </button>
           </p>
@@ -956,7 +969,7 @@ function Shorts({ snap }: { snap: Snapshot }) {
             disabled={busy || prompt.trim().length < 10}
             onClick={() =>
               act(async () => {
-                const made = await api.writeShort(snap.project.slug, { prompt, lengthSec: oneLength, sharesLook: sharesLook && snap.look.ready, start });
+                const made = await api.writeShort(snap.project.slug, { prompt, lengthSec: oneLength, sharesLook, start });
                 setPrompt("");
                 navigate(`/p/${encodeURIComponent(made.short)}`);
               }, start ? "Made. Claude is writing its outline from what you asked." : "Made. Start its outline when you are ready.")
@@ -967,6 +980,7 @@ function Shorts({ snap }: { snap: Snapshot }) {
         </div>
         <LookCheck checked={sharesLook} ready={snap.look.ready} parts={parts} onChange={setSharesLook} />
       </section>
+      <ShortFromScenes snap={snap} start={start} />
       {snap.shorts.length > 0 && (
         <div className="grid">
           {snap.shorts.map((v) => (
@@ -978,17 +992,164 @@ function Shorts({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Whether new Shorts use the long video's look and shared parts. Only offered once that video has an approved bible. */
+/**
+ * A Short built from scenes this video already has. The person types a title, Claude ticks
+ * the scenes that could tell it, and the person settles the pick and its order. The Short's
+ * words are then written new, and each scene is redrawn for a vertical frame from the one picked.
+ */
+function ShortFromScenes({ snap, start }: { snap: Snapshot; start: boolean }) {
+  const [busy, act] = useAction();
+  const { go: navigate } = useRoute();
+  const [title, setTitle] = useState("");
+  const [about, setAbout] = useState("");
+  const [lengthSec, setLengthSec] = useState(Math.min(Math.max(snap.project.settings.shorts.lengthSec, snap.shortLimits.minSec), snap.shortLimits.maxSec));
+  /** The scenes picked, in the order the Short shows them. Undefined until scenes were suggested or the list was opened. */
+  const [picked, setPicked] = useState<string[]>();
+  const [why, setWhy] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const scenes = snap.sceneSources;
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  if (!scenes.length) {
+    return (
+      <section className="card">
+        <h3>Build a Short from this video's scenes</h3>
+        <p className="muted">Once scenes of this video are built, you can pick some of them here and have a Short made from them: the same pictures, drawn again for a vertical frame, with new narration.</p>
+      </section>
+    );
+  }
+  const chosen = (picked ?? []).filter((id) => byId.has(id));
+  const seconds = chosen.reduce((sum, id) => sum + byId.get(id)!.seconds, 0);
+  const toggle = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  const move = (id: string, by: number) => {
+    const at = chosen.indexOf(id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= chosen.length) return;
+    const next = [...chosen];
+    [next[at], next[to]] = [next[to]!, next[at]!];
+    setPicked(next);
+  };
+  const suggest = async () => {
+    setSuggesting(true);
+    await act(async () => {
+      const found = await api.suggestScenes(snap.project.slug, { title, about, lengthSec });
+      setPicked(found.sceneIds);
+      setWhy(found.why);
+    });
+    setSuggesting(false);
+  };
+  const tooMany = chosen.length > snap.fromScenesMax;
+  return (
+    <section className="card">
+      <h3>Build a Short from this video's scenes</h3>
+      <p className="muted">
+        Type the Short's title and Claude suggests which of this video's {scenes.length === 1 ? "built scene" : `${scenes.length} built scenes`} could tell it. You settle the pick. The narration is then written new for the Short, and each scene is drawn
+        again for a vertical frame from the one you picked, so the pictures stay the ones this video has.
+      </p>
+      <div className="row wrap">
+        <label className="grow">
+          Title of the Short
+          <input type="text" maxLength={100} value={title} placeholder="For example: Why the second microphone matters most" onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label>
+          Length
+          <select value={lengthSec} onChange={(e) => setLengthSec(Number(e.target.value))}>
+            {[...new Set([15, 30, 45, 60, 90, 120, 180, lengthSec])]
+              .filter((sec) => sec >= snap.shortLimits.minSec && sec <= snap.shortLimits.maxSec)
+              .sort((a, b) => a - b)
+              .map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec} seconds
+                </option>
+              ))}
+          </select>
+        </label>
+      </div>
+      <textarea rows={2} maxLength={2000} value={about} placeholder="Optional: what it should say or leave out." onChange={(e) => setAbout(e.target.value)} />
+      <div className="row wrap">
+        <button className="btn btn-primary" disabled={busy || title.trim().length < 3} onClick={suggest}>
+          {suggesting ? "Choosing scenes…" : picked ? "Suggest again" : "Suggest scenes"}
+        </button>
+        {!picked && (
+          <button className="btn" disabled={busy} onClick={() => setPicked([])}>
+            Pick the scenes myself
+          </button>
+        )}
+      </div>
+      {picked && (
+        <>
+          {why && <p className="notice">{why}</p>}
+          {chosen.length > 0 && (
+            <>
+              <h4>In the Short, in this order</h4>
+              <ol className="scene-pick-order">
+                {chosen.map((id, i) => (
+                  <li key={id} className="row centred">
+                    <span className="grow">
+                      <strong>{byId.get(id)!.title}</strong> <span className="muted small">· scene {byId.get(id)!.label}</span>
+                    </span>
+                    <button className="btn btn-quiet" disabled={i === 0} aria-label="Earlier" title="Earlier" onClick={() => move(id, -1)}>
+                      ↑
+                    </button>
+                    <button className="btn btn-quiet" disabled={i === chosen.length - 1} aria-label="Later" title="Later" onClick={() => move(id, 1)}>
+                      ↓
+                    </button>
+                    <button className="btn btn-quiet" onClick={() => toggle(id)}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          <h4>This video's scenes</h4>
+          <div className="scene-pick">
+            {scenes.map((s) => (
+              <label key={s.id} className={`scene-pick-item ${chosen.includes(s.id) ? "scene-pick-on" : ""}`}>
+                <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => toggle(s.id)} />
+                {s.stillUrl ? <img src={s.stillUrl} alt="" loading="lazy" /> : <span className="scene-pick-blank muted small">No picture</span>}
+                <span>
+                  <strong>{s.title}</strong> <span className="muted small">· {s.label} · {s.chapter} · about {s.seconds} s there</span>
+                  <span className="muted small scene-pick-words">{s.visualIdea || s.narration}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className={tooMany ? "warn small" : "muted small"}>
+            {chosen.length === 0
+              ? "Tick the scenes the Short is built from."
+              : tooMany
+                ? `A Short is built from at most ${snap.fromScenesMax} scenes. Untick some.`
+                : `${chosen.length === 1 ? "1 scene" : `${chosen.length} scenes`} picked, which run about ${seconds} seconds in this video. In the Short each is cut to the part its new narration needs, to fit ${lengthSec} seconds.`}
+          </p>
+          <button
+            className="btn btn-primary"
+            disabled={busy || !chosen.length || tooMany || title.trim().length < 3}
+            onClick={() =>
+              act(async () => {
+                const made = await api.shortFromScenes(snap.project.slug, { title, about, lengthSec, sceneIds: chosen, start });
+                navigate(`/p/${encodeURIComponent(made.short)}`);
+              }, start ? "Made. Claude is writing its outline around the scenes you picked." : "Made. Start its outline when you are ready.")
+            }
+          >
+            {busy && !suggesting ? "Making the Short…" : "Build this Short"}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Whether new Shorts use the long video's look and shared parts. On unless switched off. */
 function LookCheck({ checked, ready, parts, onChange }: { checked: boolean; ready: boolean; parts: string; onChange: (on: boolean) => void }) {
   return (
     <label className="check shorts-start">
-      <input type="checkbox" checked={checked && ready} disabled={!ready} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>
         Use this video's look and shared parts{" "}
         <span className="muted small">
           {ready
             ? `· its bible, colours and ${parts}. The Short skips its own bible and shared parts and follows changes made here. Off: it gets a look of its own`
-            : "· available once this video's bible is approved. Until then a Short gets a look of its own"}
+            : "· its bible and shared parts are not approved yet, so each Short waits for them after its own outline is approved, and then carries on by itself. Off: it gets a look of its own straight away"}
         </span>
       </span>
     </label>
