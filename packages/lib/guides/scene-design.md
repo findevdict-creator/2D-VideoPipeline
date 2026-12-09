@@ -128,6 +128,11 @@ dead centre, and a subject on one line leaves the other side open for what expla
 - Hold the finished picture for at least a second at the end of the scene.
 - Once placed, a thing stays where it is. If the layout must change, move everything in one
   smooth step on a cue.
+- A scene is one stretch of a continuous video. When its plan's transition is "continue" or
+  "match", its first frame is the last frame of the scene before: the same things in the same
+  places, already there at frame 0, with no entrance and no fade. Only what is new enters.
+  With "match", those things then move into the new picture in one smooth step on the first
+  cue. When the next scene starts from yours, end on a settled picture and clear nothing.
 
 ## Before you hand the scene over
 

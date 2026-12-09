@@ -148,32 +148,49 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   return (
     <section className="card new-project">
       <h2>{story ? "New story" : "New video"}</h2>
-      <p className="muted">
-        {story
-          ? "Describe the story: who it is about, what they want and what happens. You add your Grease Pencil drawings as the cast, Claude writes the story for them, and nothing is built until you have approved the plan."
-          : "Describe the video. Claude drafts an outline first, and nothing is built until you have approved the plan."}
-      </p>
-      <textarea
-        rows={4}
-        value={description}
-        placeholder={
-          story
-            ? "For example: Pip's kite is stuck at the top of the tallest tree in the meadow. Bo, who is twice as tall and never in a hurry, has three ideas for getting it down, and each one makes things worse. Gentle and funny, for children of five to eight."
-            : "For example: How noise-cancelling headphones work. Start with the airplane hum everyone knows, then show how a second sound wave can cancel the first. For curious adults, no maths."
-        }
-        onChange={(e) => setDescription(e.target.value)}
-      />
       {!story && (
-        <label className="check">
-          <input type="checkbox" checked={ownScript} onChange={(e) => setOwnScript(e.target.checked)} />
-          <span>I already have the script</span>
-        </label>
+        <div className="start-tabs" role="tablist" aria-label="How the video starts">
+          <button type="button" role="tab" aria-selected={!ownScript} className={`start-tab ${ownScript ? "" : "start-tab-on"}`} onClick={() => setOwnScript(false)}>
+            Describe it
+            <span className="muted small">Claude writes the script</span>
+          </button>
+          <button type="button" role="tab" aria-selected={ownScript} className={`start-tab ${ownScript ? "start-tab-on" : ""}`} onClick={() => setOwnScript(true)}>
+            I have a script
+            <span className="muted small">Paste it, with or without visual notes</span>
+          </button>
+        </div>
+      )}
+      {!ownScript && (
+        <>
+          <p className="muted">
+            {story
+              ? "Describe the story: who it is about, what they want and what happens. You add your Grease Pencil drawings as the cast, Claude writes the story for them, and nothing is built until you have approved the plan."
+              : "Describe the video. Claude drafts an outline first, and nothing is built until you have approved the plan."}
+          </p>
+          <textarea
+            rows={4}
+            value={description}
+            placeholder={
+              story
+                ? "For example: Pip's kite is stuck at the top of the tallest tree in the meadow. Bo, who is twice as tall and never in a hurry, has three ideas for getting it down, and each one makes things worse. Gentle and funny, for children of five to eight."
+                : "For example: How noise-cancelling headphones work. Start with the airplane hum everyone knows, then show how a second sound wave can cancel the first. For curious adults, no maths."
+            }
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </>
       )}
       {ownScript && (
         <div className="own-script">
-          <p className="muted small">Paste the whole script, from ChatGPT or your own hand. Your narration is kept word for word. Claude cuts it into chapters and scenes, and draws the shared parts and every scene from it. The description above is then optional.</p>
-          <ScriptBox value={script} onChange={setScript} />
+          <p className="muted">
+            Paste the whole script, from ChatGPT or your own hand. Your narration is kept word for word, and the video is as long as the script. Claude cuts it into chapters and scenes and draws every scene from it, following your visual notes
+            and transitions where the script has them.
+          </p>
+          <ScriptBox value={script} onChange={setScript} rows={12} />
           <ScriptFormat />
+          <details>
+            <summary>Anything else Claude should know (optional)</summary>
+            <textarea rows={3} value={description} placeholder="Who the video is for, the tone, what to stress. Left empty, Claude goes by the script alone." onChange={(e) => setDescription(e.target.value)} />
+          </details>
         </div>
       )}
       <div className="row wrap">
@@ -205,7 +222,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
         )}
       </div>
       <div className="row wrap">
-        <label>
+        <label style={ownScript ? { display: "none" } : undefined}>
           Length
           <select
             value={ownScript && scriptLength ? "script" : custom ? "custom" : length}

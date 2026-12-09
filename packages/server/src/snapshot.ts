@@ -26,7 +26,7 @@ import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/s
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, longVideoOf, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
-import { getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneLines, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
+import { continuesFrom, getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneLines, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions } from "@studio/core/studio/store/shared";
@@ -72,6 +72,14 @@ function versionView(studio: Studio, project: Project, v: SceneVersion) {
   };
 }
 
+function startsFromView(studio: Studio, scene: Scene) {
+  const before = continuesFrom(studio, scene);
+  if (!before) return null;
+  // Until the scene before is built, this one waits for its last frame.
+  const waiting = (scene.status === "planned" || scene.status === "spec_ready") && (before.status === "planned" || before.status === "spec_ready" || before.status === "in_production");
+  return { id: before.id, label: sceneLabel(studio, before), title: before.title, endsOn: before.plan.endsOn ?? "", waiting };
+}
+
 export function sceneCard(studio: Studio, project: Project, scene: Scene) {
   const versions = listVersions(studio, scene.id);
   const current = versions.find((v) => v.id === scene.currentVersionId);
@@ -87,6 +95,11 @@ export function sceneCard(studio: Studio, project: Project, scene: Scene) {
     /** For a shot of a story: who says what, in order. */
     lines: sceneLines(studio, scene),
     visualIdea: scene.plan.visualIdea ?? "",
+    /** The scene's last frame as planned, and how its picture picks up from the scene before. */
+    endsOn: scene.plan.endsOn ?? "",
+    transition: scene.plan.transition ?? "cut",
+    /** The scene whose last frame this one starts from, when its picture continues or matches. */
+    startsFrom: startsFromView(studio, scene),
     purpose: scene.plan.purpose ?? "",
     /** The pages of the project's documents this scene's facts come from. */
     sources: (scene.plan.sources ?? []).map((ref) => {

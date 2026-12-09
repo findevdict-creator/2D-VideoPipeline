@@ -9,8 +9,15 @@
  *
  * The format is plain text: paragraphs of narration with an empty line between them, an
  * optional "[Visual: ...]" line under a paragraph for what the viewer should see while it is
- * said, and optional "## " headings where the person wants a chapter to begin. It is described
- * for the person in packages/lib/guides/own-script.md.
+ * said, and optional "## " headings where the person wants a chapter to begin. Under a
+ * paragraph there may also be "[Ends on: ...]" for the last frame of its picture, and
+ * "[Transition: continue]" for how its picture picks up from the one before.
+ *
+ * A script may also be pasted as JSON: chapters of scenes, each with its narration, its
+ * visual note, what it ends on and its transition. Only those named fields are read, so
+ * nothing else in the paste (a page number, a header, the chat around it) can become
+ * narration. It is turned into the plain text above, which is what the studio keeps.
+ * Both forms are described for the person in packages/lib/guides/own-script.md.
  *
  * What the checks find in the script is advice. Nothing here stops a stage: every finding is
  * a flag the person fixes in their script or accepts as it is.
@@ -19,6 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { nowIso } from "./ids.js";
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from "./model/project.js";
+import type { Transition } from "./model/scene.js";
 import { measuredFindings, measureScript } from "./retention.js";
 import { scriptProblems, scriptSections, spokenSec } from "./script.js";
 import { proposeChapters, type Chapter } from "./store/chapters.js";
@@ -35,6 +43,10 @@ export interface OwnParagraph {
   visual?: string;
   /** A heading the person put above it: where they want a chapter to begin. */
   heading?: string;
+  /** The person's note on the last frame of its picture. */
+  endsOn?: string;
+  /** How its picture picks up from the paragraph before, when the person said. */
+  transition?: Transition;
 }
 
 export interface ParsedOwnScript {
@@ -43,7 +55,7 @@ export interface ParsedOwnScript {
   spokenSec: number;
   /** How many paragraphs carry a visual note. */
   notes: number;
-  /** Lines in square brackets that are not visual notes, such as "[music]" or a time code. They are not narration and are left out. */
+  /** Lines that are not narration and are left out: directions in square brackets such as "[music]" or a time code, page numbers, and a header or footer repeated down the pages. */
   leftOut: string[];
 }
 
@@ -79,8 +91,8 @@ const norm = (text: string) => wordsOf(text).join(" ");
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 
 const VISUAL_WORDS = "visuals?|visual note|on[- ]screen|b-?roll|animation|graphics?";
-/** "[Visual: a satellite circles the Earth]", anywhere in a line. Round brackets are taken too. */
-const VISUAL_BRACKET = new RegExp(`[\\[(]\\s*\\**\\s*(?:${VISUAL_WORDS})\\s*\\**\\s*[:\\-–—]\\s*\\**\\s*([^\\])]+?)\\s*[\\])]`, "gi");
+/** "[Visual: a satellite circles the Earth]", anywhere in a line. Round brackets are taken too. A note in square brackets may have round ones inside it. */
+const VISUAL_BRACKET = new RegExp(`\\[\\s*\\**\\s*(?:${VISUAL_WORDS})\\s*\\**\\s*[:\\-–—]\\s*\\**\\s*([^\\]]+?)\\s*\\]|\\(\\s*\\**\\s*(?:${VISUAL_WORDS})\\s*\\**\\s*[:\\-–—]\\s*\\**\\s*([^)]+?)\\s*\\)`, "gi");
 /** "Visual: a satellite circles the Earth" or "**Visual:** ..." as a line of its own. */
 const VISUAL_LINE = new RegExp(`^\\s*(?:[-*>]\\s*)?\\**\\s*(?:${VISUAL_WORDS})\\s*\\**\\s*:\\s*\\**\\s*(.+?)\\s*$`, "i");
 /** A whole line in square brackets that is not a visual note: a direction, a time code, a music cue. */
@@ -88,12 +100,213 @@ const DIRECTION = /^\s*\**\s*\[[^\]]*\]\s*\**\s*$/;
 /** "Narrator:" and its like in front of a paragraph. The label is not said. */
 const SPEAKER = /^\s*\**\s*(?:narrator|narration|voice[- ]?over|v\.?o\.?)\s*\**\s*:\s*\**\s*/i;
 const HEADING = /^\s*#{1,6}\s+(.+?)\s*#*\s*$/;
+/** "[Ends on: three rings crossing at one dot]": the last frame of the paragraph's picture. */
+const ENDS_ON = /^\s*[\[(]\s*\**\s*(?:ends? on|end state|last frame)\s*\**\s*[:\-–—]\s*\**\s*(.+?)\s*[\])]\s*$/i;
+/** "[Transition: continue]": how the paragraph's picture picks up from the one before. */
+const TRANSITION = /^\s*[\[(]\s*\**\s*transition(?: in)?\s*\**\s*[:\-–—]\s*\**\s*([^\])]+?)\s*[\])]\s*$/i;
+/** A page number standing by itself: "3", "Page 3", "Page 3 of 12", "3 / 12", "- 3 -". */
+const PAGE_NUMBER = /^\s*(?:[-–—|]\s*)?(?:page\s+)?\d{1,4}(?:\s*(?:\/|of)\s*\d{1,4})?(?:\s*[-–—|])?\s*$/i;
+
+/** The words people and chat models use for each transition. Undefined for a word that is none of them. */
+export function readTransition(word: string): Transition | undefined {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  if (/^(cut|cutto|hardcut|new|newpicture|none)$/.test(w)) return "cut";
+  if (/^(continue|continues|continued|continuous|same|samepicture|carryon|hold)$/.test(w)) return "continue";
+  if (/^(match|matchcut|transform|transforms|morph|morphs|reshape|reshapes)$/.test(w)) return "match";
+  return undefined;
+}
+
+/**
+ * Lines a document carries from page to page and nobody says: a header or footer. A short
+ * line without a full stop that stands on its own line three times or more, page numbers
+ * in it aside, is one.
+ */
+function repeatedLines(text: string): Set<string> {
+  const key = (line: string) => line.trim().toLowerCase().replace(/\d+/g, "#");
+  const counts = new Map<string, number>();
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!t || t.length > 70 || /[.!?…:;,]["')\]]?$/.test(t) || /^[#\[(>*-]/.test(t)) continue;
+    counts.set(key(t), (counts.get(key(t)) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, n]) => n >= 3).map(([k]) => k));
+}
 const RULE = /^\s*(?:[-*_]\s*){3,}$/;
 
+/** What a script pasted as JSON came to. */
+export type JsonScript =
+  | {
+      ok: true;
+      /** The script as the plain text the studio keeps. */
+      text: string;
+      title?: string;
+      chapters: number;
+      scenes: number;
+      /** Fields that are not part of the format, each with how often it was met. They are not read. */
+      ignored: string[];
+      /** What was read differently from how it was written, for the person to know. */
+      warnings: string[];
+    }
+  | { ok: false; problems: string[] };
+
+const NARRATION_KEYS = ["narration", "audio", "voiceover", "voiceOver", "voice_over", "vo", "text", "script", "say"];
+const VISUAL_KEYS = ["visual", "visuals", "video", "visualNote", "visual_note", "visualNotes", "onScreen", "on_screen", "picture"];
+const ENDS_KEYS = ["endsOn", "ends_on", "endState", "end_state", "lastFrame", "last_frame", "ends"];
+const TRANSITION_KEYS = ["transition", "transitionIn", "transition_in", "join"];
+const TITLE_KEYS = ["title", "name", "heading"];
+const SCENES_KEYS = ["scenes", "paragraphs", "rows", "shots", "beats"];
+/** Fields a script may carry that say nothing to read and are no surprise. */
+const QUIET_KEYS = ["format", "version", "id", "n", "number", "index", "scene", "chapter"];
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const firstOf = (o: Record<string, unknown>, keys: string[]) => keys.map((k) => o[k]).find((v) => v !== undefined && v !== null);
+/** A field's words on one line. A list of strings is read as its sentences. */
+const oneLine = (v: unknown): string => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(" ") : typeof v === "string" || typeof v === "number" ? String(v) : "").replace(/\s+/g, " ").trim();
+/** A note kept inside one pair of square brackets. */
+const inBrackets = (v: string) => v.replace(/\[/g, "(").replace(/\]/g, ")");
+
+/** Whether a paste is meant as a JSON script, however broken: it names the fields of one. */
+export function looksLikeJsonScript(raw: string): boolean {
+  return /[{[]/.test(raw) && /["“”'](?:scenes|chapters|narration)["“”']\s*:/.test(raw);
+}
+
+/** The JSON in a paste, without what a chat puts around it. Undefined when none can be read; `error` says why. */
+function findJson(raw: string): { value?: unknown; error?: string } {
+  let text = raw.replace(/\r/g, "").replace(/^﻿/, "");
+  // A chat answers with the JSON inside a code fence, and words before and after it.
+  const fenced = [...text.matchAll(/```[a-zA-Z0-9]*\n([\s\S]*?)```/g)].map((m) => m[1]!).filter((b) => /[{[]/.test(b)).sort((a, b) => b.length - a.length)[0];
+  if (fenced) text = fenced;
+  const start = text.search(/[{[]/);
+  const end = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
+  if (start < 0) return { error: "there is no { in it" };
+  if (end <= start) return { error: "it stops before its closing bracket, as if it was cut off" };
+  text = text.slice(start, end + 1);
+  const withoutTrailingCommas = (t: string) => t.replace(/,(\s*[}\]])/g, "$1");
+  // Tried as it is first, so quotation marks inside the narration stay what they are.
+  const attempts = [text, withoutTrailingCommas(text), withoutTrailingCommas(text.replace(/[“”„]/g, '"'))];
+  let error = "";
+  for (const attempt of attempts) {
+    try {
+      return { value: JSON.parse(attempt) };
+    } catch (err) {
+      error ||= (err as Error).message;
+    }
+  }
+  return { error };
+}
+
+/**
+ * Read a script pasted as JSON. Null when the paste is not JSON at all, and is read as plain
+ * text. Only the named fields are read: a scene's narration, visual, endsOn and transition,
+ * a chapter's title and scenes, and the script's title.
+ */
+export function readJsonScript(raw: string): JsonScript | null {
+  if (!looksLikeJsonScript(raw)) return null;
+  const found = findJson(raw);
+  if (found.value === undefined) {
+    return { ok: false, problems: [`This looks like a JSON script, but the JSON cannot be read: ${found.error}. Ask for it again as valid JSON, or check for a missing quotation mark, comma or bracket.`] };
+  }
+  let root = found.value;
+  if (isObject(root) && isObject(root.script) && !root.chapters && !root.scenes) root = root.script;
+  const ignored = new Map<string, number>();
+  const note = (o: Record<string, unknown>, read: string[]) => {
+    for (const key of Object.keys(o)) if (!read.includes(key) && !QUIET_KEYS.includes(key)) ignored.set(key, (ignored.get(key) ?? 0) + 1);
+  };
+  const warnings: string[] = [];
+  type Row = { narration: string; visual: string; endsOn: string; transition?: Transition };
+  const chapters: { title: string; scenes: Row[] }[] = [];
+  const readScenes = (list: unknown, where: string): Row[] => {
+    const rows: Row[] = [];
+    (Array.isArray(list) ? list : []).forEach((item, i) => {
+      const at = `${where}scene ${i + 1}`;
+      // A scene given as a bare string is its narration.
+      const o = isObject(item) ? item : { narration: item };
+      note(o, [...NARRATION_KEYS, ...VISUAL_KEYS, ...ENDS_KEYS, ...TRANSITION_KEYS]);
+      const narration = oneLine(firstOf(o, NARRATION_KEYS)).replace(/^#+\s*/, "");
+      if (!/[\p{L}\p{N}]/u.test(narration)) {
+        warnings.push(`${at} has no narration and was left out. A scene is as long as its words.`);
+        return;
+      }
+      const word = oneLine(firstOf(o, TRANSITION_KEYS));
+      const transition = word ? readTransition(word) : undefined;
+      if (word && !transition) warnings.push(`${at}: "${word}" is not a transition. Use cut, continue or match. It was read as cut.`);
+      rows.push({ narration, visual: oneLine(firstOf(o, VISUAL_KEYS)), endsOn: oneLine(firstOf(o, ENDS_KEYS)), ...(transition ? { transition } : {}) });
+    });
+    return rows;
+  };
+  if (Array.isArray(root)) {
+    chapters.push({ title: "", scenes: readScenes(root, "") });
+  } else if (isObject(root)) {
+    note(root, [...TITLE_KEYS, "chapters", ...SCENES_KEYS]);
+    if (Array.isArray(root.chapters)) {
+      root.chapters.forEach((c, i) => {
+        if (!isObject(c)) return;
+        note(c, [...TITLE_KEYS, ...SCENES_KEYS]);
+        const title = oneLine(firstOf(c, TITLE_KEYS)).replace(/^#+\s*/, "").replace(/^(?:chapter\s+)?\d+\s*[.:)\-–—]\s*/i, "");
+        chapters.push({ title: title || `Part ${i + 1}`, scenes: readScenes(firstOf(c, SCENES_KEYS), `Chapter ${i + 1}, `) });
+      });
+    } else {
+      chapters.push({ title: "", scenes: readScenes(firstOf(root, SCENES_KEYS), "") });
+    }
+  }
+  const filled = chapters.filter((c) => c.scenes.length);
+  const scenes = filled.flatMap((c) => c.scenes);
+  if (!scenes.length) {
+    return { ok: false, problems: ['This JSON has no scenes with narration. A script is { "chapters": [ { "title": "...", "scenes": [ { "narration": "...", "visual": "...", "endsOn": "...", "transition": "cut" } ] } ] }.', ...warnings.slice(0, 5)] };
+  }
+  if (scenes[0]!.transition && scenes[0]!.transition !== "cut") {
+    warnings.push(`The first scene cannot ${scenes[0]!.transition} from anything, because nothing comes before it. It was read as cut.`);
+    delete scenes[0]!.transition;
+  }
+  const title = isObject(root) ? oneLine(firstOf(root, TITLE_KEYS)) : "";
+  const headed = filled.some((c) => c.title);
+  const block = (r: Row) => [r.narration, r.visual ? `[Visual: ${inBrackets(r.visual)}]` : "", r.endsOn ? `[Ends on: ${inBrackets(r.endsOn)}]` : "", r.transition ? `[Transition: ${r.transition}]` : ""].filter(Boolean).join("\n");
+  const body = filled.map((c) => [...(headed ? [`## ${c.title}`] : []), ...c.scenes.map(block)].join("\n\n")).join("\n\n");
+  return {
+    ok: true,
+    // A "# " line is the script's title only where "## " headings follow it.
+    text: `${title && headed ? `# ${title}\n\n` : ""}${body}\n`,
+    ...(title ? { title } : {}),
+    chapters: headed ? filled.length : 0,
+    scenes: scenes.length,
+    ignored: [...ignored].map(([key, n]) => (n > 1 ? `${key} (${n} times)` : key)),
+    warnings,
+  };
+}
+
+/** A pasted script as the plain text the studio reads: JSON is turned into it, anything else is already it. */
+export function scriptText(raw: string): string {
+  const json = readJsonScript(raw);
+  return json?.ok ? json.text : raw;
+}
+
+/** What a paste would become, shown to the person before they make a video from it. Nothing is saved. */
+export function previewOwnScript(raw: string) {
+  const json = readJsonScript(raw);
+  const problems = ownScriptProblems(raw);
+  const parsed = json && !json.ok ? undefined : parseOwnScript(raw);
+  return {
+    format: json ? ("json" as const) : ("text" as const),
+    problems,
+    words: parsed?.words ?? 0,
+    spokenSec: parsed?.spokenSec ?? 0,
+    chapters: parsed?.paragraphs.filter((p) => p.heading).length ?? 0,
+    scenes: parsed?.paragraphs.length ?? 0,
+    notes: parsed?.notes ?? 0,
+    transitions: parsed?.paragraphs.filter((p) => p.transition && p.transition !== "cut").length ?? 0,
+    leftOut: parsed?.leftOut ?? [],
+    ignored: json?.ok ? json.ignored : [],
+    warnings: json?.ok ? json.warnings : [],
+    /** How the script begins, so the person sees that the right words were taken. */
+    opening: parsed?.paragraphs[0]?.text.slice(0, 200) ?? "",
+  };
+}
+
 /** Read a pasted script: what is narration, what is a visual note, and where the person put headings. */
-export function parseOwnScript(raw: string): ParsedOwnScript {
+export function parseOwnScript(given: string): ParsedOwnScript {
+  const raw = scriptText(given);
   // A note may run over several lines inside its brackets; it is read as one.
-  const text = raw.replace(/\r/g, "").replace(new RegExp(`[\\[(]\\s*\\**\\s*(?:${VISUAL_WORDS})\\b[^\\])]*[\\])]`, "gi"), (note) => note.replace(/\s*\n\s*/g, " "));
+  const text = raw.replace(/\r/g, "").replace(new RegExp(`\\[\\s*\\**\\s*(?:${VISUAL_WORDS})\\b[^\\]]*\\]|\\(\\s*\\**\\s*(?:${VISUAL_WORDS})\\b[^)]*\\)`, "gi"), (note) => note.replace(/\s*\n\s*/g, " "));
   // With "## " headings in it, a single "# " line is the script's title and not a chapter.
   const titled = /^\s*#{2,6}\s+\S/m.test(text);
   const paragraphs: OwnParagraph[] = [];
@@ -103,11 +316,18 @@ export function parseOwnScript(raw: string): ParsedOwnScript {
   let heading: string | undefined;
   /** Notes met before any narration: they belong to the paragraph that follows. */
   let early: string[] = [];
+  let endsOn: string | undefined;
+  let transition: Transition | undefined;
+  const repeated = repeatedLines(text);
   const close = () => {
     const said = lines.join(" ").replace(/\s+/g, " ").trim();
+    // Said of the paragraph they stand under; standing by themselves, of the one above.
+    const about = said ? undefined : heading ? undefined : paragraphs[paragraphs.length - 1];
+    if (about && endsOn) about.endsOn = endsOn;
+    if (about && transition) about.transition = transition;
     if (said) {
       const visual = [...early, ...notes].join(" ").trim();
-      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}) });
+      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}) });
       heading = undefined;
       early = [];
     } else if (notes.length) {
@@ -118,10 +338,27 @@ export function parseOwnScript(raw: string): ParsedOwnScript {
     }
     lines = [];
     notes = [];
+    endsOn = undefined;
+    transition = undefined;
   };
   for (const line of text.split("\n")) {
     if (!line.trim() || RULE.test(line)) {
       close();
+      continue;
+    }
+    if (PAGE_NUMBER.test(line) || repeated.has(line.trim().toLowerCase().replace(/\d+/g, "#"))) {
+      leftOut.push(line.trim());
+      continue;
+    }
+    const ends = ENDS_ON.exec(line);
+    if (ends) {
+      endsOn = ends[1]!.replace(/\*+/g, "").trim();
+      continue;
+    }
+    const join = TRANSITION.exec(line);
+    if (join) {
+      // A word that is no transition leaves the picture to whoever plans the scenes.
+      transition = readTransition(join[1]!) ?? transition;
       continue;
     }
     const title = HEADING.exec(line);
@@ -135,7 +372,8 @@ export function parseOwnScript(raw: string): ParsedOwnScript {
       notes.push(whole[1]!.replace(/\*+/g, "").trim());
       continue;
     }
-    let rest = line.replace(VISUAL_BRACKET, (_all, note: string) => {
+    let rest = line.replace(VISUAL_BRACKET, (_all, square: string | undefined, round: string | undefined) => {
+      const note = square ?? round ?? "";
       notes.push(note.replace(/\*+/g, "").trim());
       return " ";
     });
@@ -147,12 +385,16 @@ export function parseOwnScript(raw: string): ParsedOwnScript {
     if (rest) lines.push(rest);
   }
   close();
+  // Nothing comes before the first picture, so it cannot carry on from anything.
+  if (paragraphs[0]?.transition) delete paragraphs[0].transition;
   const all = paragraphs.map((p) => p.text).join(" ");
   return { paragraphs, words: wordsOf(all).length, spokenSec: spokenSec(all), notes: paragraphs.filter((p) => p.visual).length, leftOut };
 }
 
 /** Why a pasted script cannot be used at all. Empty when it can. */
 export function ownScriptProblems(raw: string): string[] {
+  const json = readJsonScript(raw);
+  if (json && !json.ok) return json.problems;
   if (raw.length > MAX_CHARS) return [`The script is too long to paste: ${raw.length.toLocaleString("en")} characters, and the most is ${MAX_CHARS.toLocaleString("en")}.`];
   const parsed = parseOwnScript(raw);
   if (parsed.words < MIN_WORDS) return [`A script needs at least ${MIN_WORDS} words of narration. This one has ${parsed.words}${parsed.leftOut.length ? ", because lines in square brackets are read as directions and not as narration" : ""}.`];
@@ -167,7 +409,10 @@ export function describeOwnScript(raw: string): string {
 }
 
 /** A title for a video made from a script when the person gave none: the script's own "# " title, or how it begins. */
-export function titleOwnScript(raw: string): string {
+export function titleOwnScript(given: string): string {
+  const json = readJsonScript(given);
+  if (json?.ok && json.title && json.title.length >= 2) return json.title.slice(0, 120);
+  const raw = scriptText(given);
   const own = /^\s*#\s+(.+?)\s*#*\s*$/m.exec(raw.replace(/\r/g, ""))?.[1]?.replace(/\*+/g, "").trim();
   if (own && own.length >= 2) return own.slice(0, 120);
   const first = parseOwnScript(raw).paragraphs[0]?.text ?? "";
@@ -265,7 +510,8 @@ export function setOwnScript(studio: Studio, projectId: string, raw: string, opt
   const before = readMeta(studio, project);
   const wantedSec = opts.wantedSec === undefined ? before.wantedSec : opts.wantedSec;
   fs.mkdirSync(f.dir, { recursive: true });
-  fs.writeFileSync(f.script, raw.replace(/\r/g, "").trimEnd() + "\n");
+  // A script pasted as JSON is kept as the plain text it was read into, which is what the person sees and edits from here on.
+  fs.writeFileSync(f.script, scriptText(raw).replace(/\r/g, "").trimEnd() + "\n");
   writeMeta(studio, project, { at: nowIso(), wantedSec, flags: carryAccepted(countedFlags(parsed, project, wantedSec), before.flags) });
   // A cut made from the earlier text is no longer this script.
   studio.db.run("UPDATE documents SET status = 'superseded' WHERE project_id = ? AND kind = 'script' AND status IN ('draft', 'needs_review')", [project.id]);
@@ -351,11 +597,11 @@ export function cutOwnScript(studio: Studio, projectId: string, cuts: ChapterCut
  * chapter's scene list is cut from. Found by the words, so it still holds for the paragraphs
  * a later revision of the script left alone.
  */
-export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string }[] {
+export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition }[] {
   const own = ownScript(studio, chapter.projectId);
   if (!own) return [];
   const said = ` ${norm(section)} `;
-  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}) }));
+  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}) }));
 }
 
 /** The person says the script stays as it is where a flag points, or takes that back. */
@@ -381,6 +627,7 @@ export function ownScriptView(studio: Studio, projectId: string) {
     spokenSec: own.spokenSec,
     paragraphs: own.paragraphs.length,
     notes: own.notes,
+    transitions: own.paragraphs.filter((p) => p.transition && p.transition !== "cut").length,
     headings: own.paragraphs.filter((p) => p.heading).length,
     leftOut: own.leftOut,
     wantedSec: own.wantedSec,

@@ -139,7 +139,10 @@ export class MockStudioRunner implements StudioRunner {
       case "chapter": {
         const chapter = (info.chapters as { id: string; title: string; position: number }[]).find((c) => c.id === req.run.targetId)!;
         await call("scene_list");
-        const script = (await call("document_read", { kind: "script" })).yourChapter as string | undefined;
+        const read = await call("document_read", { kind: "script" });
+        const script = read.yourChapter as string | undefined;
+        // The person's own notes on a paragraph's picture, its last frame and its transition go with its scene.
+        const own = new Map(((read.yourParagraphs ?? []) as { narration: string; visualNote?: string; endsOn?: string; transition?: string }[]).map((p) => [p.narration, p]));
         const said = script ? screenplayLines(script).filter((l) => l.kind === "line") : STORY_LINES.slice(0, 2).flatMap(([x, y]) => [{ speaker: a ?? "Narrator", text: x }, { speaker: b ?? "Narrator", text: y }]);
         const type = Object.keys(info.sceneTypes as Record<string, string>).includes("cartoon") && characters.length ? "cartoon" : "remotion-2d";
         // A line and the answer to it make one shot.
@@ -299,7 +302,10 @@ export class MockStudioRunner implements StudioRunner {
         // A real run reads what the earlier chapters said before it writes; so does this one.
         await call("scene_list");
         // With an approved script, the words are the script's: the run only cuts them into scenes.
-        const script = (await call("document_read", { kind: "script" })).yourChapter as string | undefined;
+        const read = await call("document_read", { kind: "script" });
+        const script = read.yourChapter as string | undefined;
+        // The person's own notes on a paragraph's picture, its last frame and its transition go with its scene.
+        const own = new Map(((read.yourParagraphs ?? []) as { narration: string; visualNote?: string; endsOn?: string; transition?: string }[]).map((p) => [p.narration, p]));
         const lines = sampleLines(project.description, chapter.position, this.scenesPerChapter);
         const said = script && !notes ? script.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : lines;
         const scenes = [
@@ -317,7 +323,14 @@ export class MockStudioRunner implements StudioRunner {
             ? [{ title: `${chapter.title}: a closer look`, type: "illustration", purpose: "Show the real thing", narration: "Look closer at the picture. Every part of it has a job to do.", visualIdea: "The image, slowly zooming in" }]
             : []),
         ];
-        await call("scenes_propose", { scenes });
+        const planned = scenes.map((scene, i) => {
+          const note = own.get(scene.narration);
+          if (!note) return scene;
+          // A picture carries on only from one whose last frame is known.
+          const before = i > 0 ? own.get(scenes[i - 1]!.narration)?.endsOn : "the last frame of the chapter before";
+          return { ...scene, visualIdea: note.visualNote ?? scene.visualIdea, ...(note.endsOn ? { endsOn: note.endsOn } : {}), ...(note.transition && before && before.length >= 10 ? { transition: note.transition } : {}) };
+        });
+        await call("scenes_propose", { scenes: planned });
         text = `Wrote ${scenes.length} scenes for "${chapter.title}".`;
         break;
       }

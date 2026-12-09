@@ -1752,6 +1752,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
                       <div className="row">
                         <Chip tone={sceneStatus.tone}>{sceneStatus.label}</Chip>
                         <span className="muted small">{TYPE_NAME[scene.type] ?? scene.type}</span>
+                        {scene.startsFrom && <span className="muted small" title={`Starts from the last frame of ${scene.startsFrom.label} ${scene.startsFrom.title}`}>· {scene.transition === "match" ? "matches" : "continues"} {scene.startsFrom.label}{scene.startsFrom.waiting ? ", waiting for it" : ""}</span>}
                       </div>
                     </button>
                   );

@@ -7,7 +7,7 @@ import type { Studio } from "../studio.js";
 import type { ModelInfo } from "../assets/gltf.js";
 import { findAsset, getAsset } from "../store/assets.js";
 import type { Project } from "../store/projects.js";
-import type { Scene, SceneVersion } from "../store/scenes.js";
+import { continuesFrom, type Scene, type SceneVersion } from "../store/scenes.js";
 import { sceneSettings, settingsFor } from "../store/settingsLayers.js";
 import { cueFrames, framesOf, type VoiceTrack } from "../voice.js";
 
@@ -68,7 +68,8 @@ export function buildSceneData(
     visualDescription: spec.visual.description,
     elements: spec.visual.elements,
     onScreenText: spec.visual.onScreenText,
-    transitionIn: spec.visual.transitionIn,
+    // A scene that starts from the last frame of the scene before has no entrance: a fade from the background would break the join.
+    transitionIn: continuesFrom(studio, scene) ? "cut" : spec.visual.transitionIn,
     camera: spec.visual.camera,
     startFrame: 0,
     durationInFrames,

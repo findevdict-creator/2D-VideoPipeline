@@ -604,3 +604,13 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   .brand-name, .topbar-link-name { display: none; }
   .brand { padding-right: 10px; }
 }
+
+/* The two ways a video starts: described, or from a script the person has. */
+.start-tabs { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
+.start-tab { flex: 1 1 220px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.start-tab .small { font-weight: 400; }
+.start-tab:hover { border-color: var(--muted); }
+.start-tab-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.script-preview { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; margin: 8px 0; }
+.script-preview p { margin: 4px 0; }
+.script-file { display: block; margin: 6px 0; }

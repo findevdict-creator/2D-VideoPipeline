@@ -26,6 +26,84 @@ A tiny microphone on the outside of each cup listens to the engine.
 - **Chapters** (optional): a line that starts with `## ` and a title, where a new part begins. Leave them out and Claude chooses where the chapters fall.
 - **Left out**: any other line in square brackets, such as `[music]`, `[pause]` or `[0:00-0:15]`, is treated as a direction and is not spoken. A label such as `Narrator:` at the start of a paragraph is dropped too.
 
+## With pictures and transitions: the JSON script
+
+A script can also be pasted as JSON. Each scene then names its own picture, the frame it ends on, and how its picture starts, so the pictures join from scene to scene the way the narration does.
+
+```json
+{
+  "title": "How GPS finds you",
+  "chapters": [
+    {
+      "title": "Three satellites",
+      "scenes": [
+        {
+          "narration": "Three satellites agree on one point, and that point is you.",
+          "visual": "Three satellites top left, a receiver on the right. A ring grows from each until all three meet at the receiver.",
+          "endsOn": "Three satellites top left, three rings crossing at one dot on the receiver, right.",
+          "transition": "cut"
+        },
+        {
+          "narration": "But three are not enough. A fourth is needed.",
+          "visual": "A fourth satellite enters top right and its ring tightens the dot.",
+          "endsOn": "Four satellites along the top, four rings, one sharp dot on the receiver.",
+          "transition": "continue"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **`narration`** (required): exactly what is said in the scene. One scene is one thought with one picture, 15 to 50 words.
+- **`visual`**: what is on screen and what moves.
+- **`endsOn`**: the scene's last frame: each thing on screen and where it sits.
+- **`transition`**: how the scene's picture starts. `cut` is a new picture. `continue` keeps the picture of the scene before and carries on in it. `match` starts on the last frame of the scene before and reshapes it into the new picture. Left out, Claude chooses.
+- **`chapters`** may be left out: give `scenes` at the top and Claude chooses where the chapters fall.
+
+Only these fields are read. A page number, a header, an extra field or the chat's own words around the JSON never become narration; fields that were not read are listed when you paste. The reader is forgiving about how a chat hands JSON over: text before and after it, a code fence, curly quotation marks and trailing commas are all dealt with. A scene without narration is left out, and you are told.
+
+A scene marked `continue` or `match` is built after the scene before it, starts from that scene's last frame, and opens without a fade. Both scenes are then made the same way (both as 2D scenes, or both as Manim scenes, and so on); an image or a clip always starts a new picture.
+
+The studio keeps the script as plain text in the format above, with two more lines under a paragraph: `[Ends on: …]` and `[Transition: continue]`. You can write those by hand too.
+
+### What to ask ChatGPT for a JSON script
+
+```
+Write the complete script for this video and output it as JSON only, with nothing before or after it, in exactly this shape:
+
+{
+  "format": "studio-script/1",
+  "title": "The video's title",
+  "chapters": [
+    {
+      "title": "A short chapter title, with no number",
+      "scenes": [
+        {
+          "narration": "Exactly what the narrator says in this scene.",
+          "visual": "What is on screen and what moves while it is said.",
+          "endsOn": "The last frame: each thing on screen and where it sits.",
+          "transition": "cut"
+        }
+      ]
+    }
+  ]
+}
+
+Rules:
+- One scene is one thought with one picture: 15 to 50 words of narration, written for the ear in short sentences. Every word of "narration" is spoken, so put nothing else in it: no labels, no directions, no time codes.
+- "visual": the video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. Call a thing that returns by the same name every time.
+- "endsOn": what the viewer sees in the scene's last frame, naming each thing and where it sits (left, centre, right, top, bottom).
+- "transition" says how the scene's picture starts. "continue": the picture of the scene before stays and this scene adds to it or changes it; use it whenever the narration goes on about the same thing. "match": the last frame of the scene before reshapes into this scene's picture. "cut": a completely new picture. The first scene is "cut". For "continue" and "match", "visual" says only what is added or changed.
+- Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
+- Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
+- Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.
+```
+
+## What is left out of plain text
+
+Besides lines in square brackets, the studio drops what a document carries from page to page: a page number standing by itself (`3`, `Page 3 of 12`), and a short header or footer line that repeats three times or more. What was left out is shown when you paste, so you can check nothing was meant to be said.
+
 ## Visual notes that build well
 
 Every scene is drawn in code: shapes, diagrams, icons, charts, maps, labels, simple characters, 3D objects, and mathematical animation. It can also show images and clips you added to the video. So a note works best when it:
@@ -56,7 +134,7 @@ Narration is spoken at about 150 words a minute, so a six-minute video is about 
 
 1. **Outline.** Claude reads your script, writes the outline that describes it, and says at which paragraph each chapter begins. The studio cuts your own text there, so nothing is retyped. You approve the outline and the chapters as usual.
 2. **Bible and shared parts.** The look, and the things drawn once and reused, come from what your script and its visual notes keep coming back to.
-3. **Scene lists.** Each chapter's paragraphs are cut into scenes. The words stay as they are, and each scene's picture starts from your visual note. Where a note cannot be built, the scene says "Instead of the note:" and why, for you to see when you review the list.
+3. **Scene lists.** Each chapter's paragraphs are cut into scenes. The words stay as they are, each scene's picture starts from your visual note, and your "ends on" and transition are kept with it. Where a note cannot be built, the scene says "Instead of the note:" and why, for you to see when you review the list.
 4. **Scenes and video.** As for any video.
 
 There is no script stage, because the script is already yours.

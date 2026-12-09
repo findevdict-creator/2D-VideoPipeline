@@ -154,6 +154,29 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
             <p>{scene.spec?.visual.description || scene.visualIdea}</p>
           </>
         )}
+        {(scene.transition !== "cut" || scene.endsOn) && (
+          <>
+            <h4>How the picture joins</h4>
+            <p className="small">
+              <strong>Starts:</strong>{" "}
+              {scene.startsFrom
+                ? `${scene.transition === "match" ? "on the last frame of" : "in the same picture as"} ${scene.startsFrom.label} ${scene.startsFrom.title}${scene.transition === "match" ? ", which reshapes into this one" : ", and carries on"}. No fade in.${scene.startsFrom.waiting ? " It is built once that scene is." : ""}`
+                : scene.transition !== "cut"
+                  ? "the plan asks for the picture to carry on, but the scene before is of another kind, so this one starts a new picture."
+                  : "a new picture."}
+            </p>
+            {scene.startsFrom?.endsOn && (
+              <p className="small muted">
+                {scene.startsFrom.label} ends on: {scene.startsFrom.endsOn}
+              </p>
+            )}
+            {scene.endsOn && (
+              <p className="small">
+                <strong>Ends on:</strong> {scene.endsOn}
+              </p>
+            )}
+          </>
+        )}
         {scene.sources.length > 0 && (
           <>
             <h4>Where its facts come from</h4>
@@ -492,7 +515,9 @@ function PlanForm({ scene, types, locked, onSaved }: { scene: SceneDetail; types
   const [narration, setNarration] = useState(scene.narration);
   const [visualIdea, setVisualIdea] = useState(scene.visualIdea);
   const [type, setType] = useState<string>(scene.type);
-  const changed = title !== scene.title || narration !== scene.narration || visualIdea !== scene.visualIdea || type !== scene.type;
+  const [endsOn, setEndsOn] = useState(scene.endsOn);
+  const [transition, setTransition] = useState<string>(scene.transition);
+  const changed = title !== scene.title || narration !== scene.narration || visualIdea !== scene.visualIdea || type !== scene.type || endsOn !== scene.endsOn || transition !== scene.transition;
   const words = narration.split(/\s+/).filter(Boolean).length;
   return (
     <div className="form">
@@ -511,6 +536,19 @@ function PlanForm({ scene, types, locked, onSaved }: { scene: SceneDetail; types
         <textarea rows={2} value={visualIdea} disabled={locked} onChange={(e) => setVisualIdea(e.target.value)} />
       </label>
       <label>
+        How its picture starts
+        <select value={transition} disabled={locked} onChange={(e) => setTransition(e.target.value)}>
+          <option value="cut">Cut: a new picture</option>
+          <option value="continue">Continue: the picture of the scene before carries on</option>
+          <option value="match">Match: the last frame of the scene before reshapes into this one</option>
+        </select>
+        {transition !== "cut" && <span className="muted small">The scene before must be made the same way. This scene is then built after it, from its last frame, and opens without a fade.</span>}
+      </label>
+      <label>
+        What it ends on
+        <textarea rows={2} value={endsOn} disabled={locked} placeholder="The last frame: what is on screen and where each thing sits" onChange={(e) => setEndsOn(e.target.value)} />
+      </label>
+      <label>
         Made as
         <select value={type} disabled={locked} onChange={(e) => setType(e.target.value)}>
           {types.map((t) => (
@@ -526,7 +564,7 @@ function PlanForm({ scene, types, locked, onSaved }: { scene: SceneDetail; types
           className="btn btn-primary"
           disabled={busy || !changed || narration.trim().length < 3 || !title.trim()}
           onClick={async () => {
-            if (await act(() => api.editPlan(scene.id, { title: title.trim(), narration: narration.trim(), visualIdea: visualIdea.trim(), type }), "Saved")) onSaved();
+            if (await act(() => api.editPlan(scene.id, { title: title.trim(), narration: narration.trim(), visualIdea: visualIdea.trim(), type, endsOn: endsOn.trim(), transition }), "Saved")) onSaved();
           }}
         >
           Save changes

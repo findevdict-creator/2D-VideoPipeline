@@ -171,6 +171,14 @@ export const SceneSpecSchema = z.discriminatedUnion("type", [
 export type SceneSpec = z.infer<typeof SceneSpecSchema>;
 export type SceneSpecInput = z.input<typeof SceneSpecSchema>;
 
+/**
+ * How a scene's picture picks up from the scene before it. "cut" starts a new picture.
+ * "continue" keeps the picture the scene before ended on and carries on in it. "match"
+ * starts from that same last frame and reshapes it into this scene's own picture.
+ */
+export const TRANSITIONS = ["cut", "continue", "match"] as const;
+export type Transition = (typeof TRANSITIONS)[number];
+
 /** The first idea of a scene, from the scene list: enough to plan with, not enough to build. */
 export const ScenePlanSchema = z.object({
   title: z.string().min(1).max(120),
@@ -178,7 +186,12 @@ export const ScenePlanSchema = z.object({
   purpose: z.string().default(""),
   narration: z.string().min(3),
   lines: z.array(LineSchema).max(40).optional().describe("For a scene with dialogue: each spoken line with who says it. Together they are the narration, word for word"),
-  visualIdea: z.string().default("").describe("One or two sentences on what the viewer sees"),
+  visualIdea: z.string().default("").describe("One or two sentences on what the viewer sees: what is there and what changes"),
+  endsOn: z.string().default("").describe("The scene's last frame: what is on screen when it ends, and where each thing sits. The next scene starts from it when it continues this picture"),
+  transition: z
+    .enum(TRANSITIONS)
+    .default("cut")
+    .describe('How the picture picks up from the scene before: "cut" for a new picture, "continue" when the same picture carries on, "match" when the last frame of the scene before reshapes into this one'),
   /** The pages of the project's documents this scene's facts come from, when it has any. */
   sources: z
     .array(z.object({ assetId: z.string(), page: z.number().int().min(1), note: z.string().max(200).optional().describe("What was taken from the page, such as the figure quoted") }))

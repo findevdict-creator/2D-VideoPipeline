@@ -30,7 +30,7 @@ import { describeMaterial, videoMaterial } from "./material.js";
 import { researchHome, researchPending, skipPendingResearch } from "./research.js";
 import { keepOutline, redoAfterOutline, reopenOutline } from "./reopen.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type RunKind } from "./store/runs.js";
-import { addReview, approveScene, beginVersion, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
+import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
 import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
@@ -947,9 +947,39 @@ export class Orchestrator {
     };
     await this.lanes.run("light", () => ensureVoice(studio, ready().map((s) => s.id)));
     const active = new Set(listRuns(studio, projectId, { active: true }).map((r) => r.targetId));
-    for (const scene of ready()) {
-      if (active.has(scene.id)) continue;
-      if (scene.status === "planned" || scene.status === "spec_ready" || scene.status === "failed") this.buildScene(scene.id);
+    const toBuild = ready().filter((s) => !active.has(s.id) && (s.status === "planned" || s.status === "spec_ready" || s.status === "failed"));
+    const coming = new Set([...active, ...toBuild.map((s) => s.id)]);
+    for (const scene of toBuild) {
+      // A scene that starts from the last frame of the one before is built once that one is: afterSceneRun starts it.
+      const before = continuesFrom(studio, scene);
+      if (before && coming.has(before.id)) {
+        if (scene.status === "failed") setSceneStatus(studio, scene.id, "planned");
+        continue;
+      }
+      this.buildScene(scene.id);
+    }
+  }
+
+  /**
+   * Once a scene is built, the scene after it is started if it was waiting for this one's
+   * last frame. Scenes that continue one picture are built one after another this way, and
+   * the others side by side.
+   */
+  private buildWaiting(sceneId: string) {
+    const { studio } = this;
+    if (this.stopped) return;
+    const scene = getScene(studio, sceneId);
+    const all = listScenes(studio, scene.projectId);
+    const next = all[all.findIndex((s) => s.id === sceneId) + 1];
+    if (!next || continuesFrom(studio, next)?.id !== sceneId) return;
+    if (next.status !== "planned" && next.status !== "spec_ready") return;
+    const chapter = getChapter(studio, next.chapterId);
+    if (chapter.status !== "in_production" && chapter.status !== "done") return;
+    if (listRuns(studio, scene.projectId, { active: true }).some((r) => r.targetId === next.id)) return;
+    try {
+      this.buildScene(next.id);
+    } catch (err) {
+      setSceneStatus(studio, next.id, "failed", (err as Error).message);
     }
   }
 
@@ -967,13 +997,20 @@ export class Orchestrator {
     const { studio } = this;
     const sceneId = run.targetId!;
     const version = currentVersion(studio, getScene(studio, sceneId));
+    // A scene the person stopped, or that the studio closed on, leaves the ones waiting for it where they are.
     if (run.status === "cancelled") return setSceneStatus(studio, sceneId, "failed", "The run was cancelled.");
     if (run.error === CLOSED_MID_RUN) return setSceneStatus(studio, sceneId, "failed", CLOSED_WHILE_BUILDING);
-    if (run.status !== "done") return setSceneStatus(studio, sceneId, "failed", run.error ?? "The run failed.");
+    if (run.status !== "done") {
+      setSceneStatus(studio, sceneId, "failed", run.error ?? "The run failed.");
+      // The scene after it does not wait for ever: it is built from what this one's plan says it ends on.
+      return this.buildWaiting(sceneId);
+    }
     if (!version?.summary) {
       const problems = version?.checkProblems.length ? ` Its last check reported: ${version.checkProblems.slice(0, 3).join("; ")}` : "";
-      return setSceneStatus(studio, sceneId, "failed", `The agent finished without handing the scene over.${problems}`);
+      setSceneStatus(studio, sceneId, "failed", `The agent finished without handing the scene over.${problems}`);
+      return this.buildWaiting(sceneId);
     }
+    this.buildWaiting(sceneId);
     try {
       await this.renderScene(sceneId);
     } catch {

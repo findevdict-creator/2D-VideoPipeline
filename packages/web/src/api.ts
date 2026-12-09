@@ -2,6 +2,21 @@ import type { assetKeyframes, castSheetView, groupList, groupSnapshot, projectLi
 
 export type Snapshot = ReturnType<typeof projectSnapshot>;
 export type SceneCard = Snapshot["scenes"][number];
+/** What the studio would read from a pasted script. */
+export interface ScriptPreview {
+  format: "json" | "text";
+  problems: string[];
+  words: number;
+  spokenSec: number;
+  chapters: number;
+  scenes: number;
+  notes: number;
+  transitions: number;
+  leftOut: string[];
+  ignored: string[];
+  warnings: string[];
+  opening: string;
+}
 export type SceneDetail = Awaited<ReturnType<typeof sceneDetail>>;
 export type Keyframes = Awaited<ReturnType<typeof assetKeyframes>>;
 export type Comparison = ReturnType<typeof sceneComparison>;
@@ -117,6 +132,7 @@ export const api = {
   writeYouTube: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/youtube`, { notes }),
   checkRetention: (slug: string, notes?: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/retention`, { notes }),
   /** Give a video the person's own script, or replace it, before its outline is approved. */
+  previewScript: (script: string) => request<ScriptPreview>("POST", "/api/own-script/preview", { script }),
   setOwnScript: (slug: string, script: string) => request<{ targetDurationSec: number }>("PUT", `/api/projects/${encodeURIComponent(slug)}/own-script`, { script }),
   removeOwnScript: (slug: string) => request("DELETE", `/api/projects/${encodeURIComponent(slug)}/own-script`),
   /** Keep the script as written where a flag points, or show the flag as open again. */
@@ -160,7 +176,7 @@ export const api = {
   buildChapter: (id: string) => request("POST", `/api/chapters/${id}/build`, {}),
   previewChapter: (id: string) => request("POST", `/api/chapters/${id}/preview`, {}),
   scene: (id: string) => request<SceneDetail>("GET", `/api/scenes/${id}`),
-  editPlan: (id: string, plan: { title?: string; narration?: string; visualIdea?: string; type?: string }) => request("PATCH", `/api/scenes/${id}/plan`, plan),
+  editPlan: (id: string, plan: { title?: string; narration?: string; visualIdea?: string; type?: string; endsOn?: string; transition?: string }) => request("PATCH", `/api/scenes/${id}/plan`, plan),
   approveScene: (id: string) => request("POST", `/api/scenes/${id}/approve`, {}),
   reviseScene: (id: string, notes: string) => request("POST", `/api/scenes/${id}/revise`, { notes }),
   buildScene: (id: string) => request("POST", `/api/scenes/${id}/build`, {}),
