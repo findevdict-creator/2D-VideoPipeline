@@ -4,7 +4,8 @@ import { serializeSrt, type Caption } from "@remotion/captions";
 import { slugify } from "../production.js";
 import { loadPronunciations } from "../voice/text.js";
 import { newId, nowIso } from "./ids.js";
-import { ffmpeg } from "./media/ffmpeg.js";
+import { bumpersFor, fitFilter, type Bumpers } from "./channelBumpers.js";
+import { ffmpeg, probe } from "./media/ffmpeg.js";
 import { captionPages } from "./renderers/sceneData.js";
 import { renderSceneClip } from "./scenes/render.js";
 import { buildSoundtrack, mixArgs } from "./sound/mix.js";
@@ -242,7 +243,15 @@ export async function gatherClips(studio: Studio, projectId: string, opts: Gathe
   return { parts, skipped, rendered, reused };
 }
 
+export interface JoinOptions {
+  /** The channel's intro and outro, joined before the first scene and after the last. */
+  bumpers?: Bumpers;
+  /** The picture quality when the intro or outro make the picture be encoded again. Without it, the final video's. */
+  crf?: number;
+}
+
 export interface Joined {
+  /** Where each scene sits in the video, counted from its first frame: after the intro when there is one. */
   sceneVersions: Render["sceneVersions"];
   durationSec: number;
   /** The subtitle file written next to the video. */
@@ -254,11 +263,13 @@ export interface Joined {
  * dipped under it and the scenes' sound effects mixed in one pass, and write the
  * subtitles next to it.
  */
-export async function joinClips(studio: Studio, projectId: string, parts: ClipPart[], output: string, log: (message: string) => void = () => {}): Promise<Joined> {
+export async function joinClips(studio: Studio, projectId: string, parts: ClipPart[], output: string, log: (message: string) => void = () => {}, opts: JoinOptions = {}): Promise<Joined> {
   const project = getProject(studio, projectId);
   const p = projectPaths(studio, project);
+  const { intro, outro } = opts.bumpers ?? {};
+  const lead = intro?.frames ?? 0;
 
-  // Lay everything out on the frame grid.
+  // Lay everything out on the frame grid. The captions start after the intro.
   const pronunciations = await loadPronunciations(studio.config);
   const captions: Caption[][] = [];
   const sceneVersions: Render["sceneVersions"] = [];
@@ -267,7 +278,7 @@ export async function joinClips(studio: Studio, projectId: string, parts: ClipPa
     const version = getVersion(studio, part.versionId);
     const track = version.voiceTrackId ? getVoiceTrack(studio, version.voiceTrackId) : undefined;
     if (track) {
-      const ms = (frame: number) => ((start + frame) / project.fps) * 1000;
+      const ms = (frame: number) => ((lead + start + frame) / project.fps) * 1000;
       for (const page of captionPages(studio, track, project.fps, pronunciations)) {
         captions.push(page.tokens.map((t) => ({ text: t.text, startMs: ms(t.startFrame), endMs: ms(t.endFrame), timestampMs: null, confidence: null })));
       }
@@ -276,6 +287,7 @@ export async function joinClips(studio: Studio, projectId: string, parts: ClipPa
     start += part.frames;
   }
   const durationSec = start / project.fps;
+  const total = lead + start + (outro?.frames ?? 0);
 
   const work = path.join(p.work, "assembly", newId("a"));
   fs.mkdirSync(work, { recursive: true });
@@ -285,19 +297,70 @@ export async function joinClips(studio: Studio, projectId: string, parts: ClipPa
     const sound = await buildSoundtrack(studio, project, sceneVersions, work, log);
     fs.mkdirSync(path.dirname(output), { recursive: true });
 
+    // The scenes are joined without encoding the picture again. An intro or outro is a clip
+    // of another making, so with one the whole picture is encoded once more, at the end.
+    const body = intro || outro ? path.join(work, "body.mp4") : output;
     const mix = mixArgs(sound, 1);
     const args = ["-f", "concat", "-safe", "0", "-i", list, ...mix.inputs];
     if (mix.filter) args.push("-filter_complex", mix.filter);
     args.push("-map", "0:v", "-map", mix.map, "-ar", "48000");
-    args.push("-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", durationSec.toFixed(3), "-movflags", "+faststart", output);
+    args.push("-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", durationSec.toFixed(3), "-movflags", "+faststart", body);
     await ffmpeg(args);
+    if (body !== output) await withBumpers(body, output, { intro, outro }, project.fps, opts.crf ?? project.settings.quality.crf, log);
 
     const srt = output.replace(/\.mp4$/, "") + ".srt";
     fs.writeFileSync(srt, serializeSrt({ lines: captions }));
-    return { sceneVersions, durationSec, srt };
+    const shifted = lead ? sceneVersions.map((v) => ({ ...v, startFrame: v.startFrame + lead })) : sceneVersions;
+    return { sceneVersions: shifted, durationSec: total / project.fps, srt };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
+}
+
+/**
+ * The scenes joined with the channel's intro before them and its outro after, each with its
+ * own sound. The intro and outro are fitted inside the frame of the scenes, which may be a
+ * preview's smaller one or an export's other shape.
+ */
+async function withBumpers(body: string, output: string, bumpers: Bumpers, fps: number, crf: number, log: (message: string) => void): Promise<void> {
+  const info = await probe(body);
+  const width = info.width ?? 1920;
+  const height = info.height ?? 1080;
+  const pieces = [bumpers.intro?.file, body, bumpers.outro?.file].filter((f): f is string => Boolean(f));
+  const fit = fitFilter(width, height);
+  const filter = [
+    ...pieces.map((_, i) => `[${i}:v]${fit}[v${i}];[${i}:a]aresample=48000,aformat=channel_layouts=stereo[a${i}]`),
+    `${pieces.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${pieces.length}:v=1:a=1[v][a]`,
+  ].join(";");
+  const names = [bumpers.intro && `the intro "${bumpers.intro.label}"`, bumpers.outro && `the outro "${bumpers.outro.label}"`].filter(Boolean).join(" and ");
+  log(`Adding the channel's ${names}`);
+  await ffmpeg([
+    ...pieces.flatMap((f) => ["-i", f]),
+    "-filter_complex",
+    filter,
+    "-map",
+    "[v]",
+    "-map",
+    "[a]",
+    "-r",
+    String(fps),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "medium",
+    "-crf",
+    String(crf),
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    "-ar",
+    "48000",
+    "-movflags",
+    "+faststart",
+    "-y",
+    output,
+  ]);
 }
 
 /**
@@ -316,7 +379,10 @@ export async function assemble(studio: Studio, projectId: string, opts: Assemble
   const n = (studio.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM renders WHERE project_id = ?", [project.id])?.n ?? 0) + 1;
   const name = `${slugify(project.title, 8)}-${scope}-${quality}-${String(n).padStart(3, "0")}`;
   const output = path.join(p.renders, `${name}.mp4`);
-  const { sceneVersions, durationSec, srt } = await joinClips(studio, projectId, parts, output, log);
+  // The whole video opens and closes with the channel's intro and outro. A chapter is a piece of it, and goes without.
+  const bumpers = opts.chapterId ? {} : await bumpersFor(studio, project, log);
+  const crf = quality === "final" ? project.settings.quality.crf : project.settings.quality.previewCrf;
+  const { sceneVersions, durationSec, srt } = await joinClips(studio, projectId, parts, output, log, { bumpers, crf });
 
   const id = newId("rn");
   studio.db.run(

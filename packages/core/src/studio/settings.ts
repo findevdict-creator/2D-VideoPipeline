@@ -8,6 +8,7 @@ import { CLAUDE_STAGES, EFFORTS, FONTS, LOOKS, PALETTE_KEYS, ProjectSettingsSche
 import { filmStyle, FILM_STYLE_IDS, isFilmStyle } from "./model/filmStyle.js";
 import { blenderStatus } from "./renderers/blender.js";
 import { availableSceneTypes } from "./renderers/registry.js";
+import { channelVideoIds, getChannel } from "./store/channels.js";
 import { getGroup } from "./store/groups.js";
 import { getProject, type Project } from "./store/projects.js";
 import { currentVersion, getScene, listScenes, setSceneStatus, updatePlan, type Scene } from "./store/scenes.js";
@@ -22,6 +23,7 @@ import {
   sceneSettings,
   setPath,
   targetOfScene,
+  channelOfVideo,
   unsetPath,
   writeLayer,
   type Level,
@@ -71,6 +73,8 @@ export type ShowWhen =
   | { key: string; has: string }
   /** The list at key holds anything. */
   | { key: string; filled: true }
+  /** Any of the switches at these keys is on. */
+  | { anyOn: string[] }
   /** 3D is in play: on a scene, the scene is a 3D one; on a video, the video allows 3D scenes. Projects and the studio always show it. */
   | { threeD: true };
 
@@ -230,6 +234,14 @@ export const SETTINGS: SettingDef[] = [
   bool("thumbnail.draw", "Thumbnail", "Also draw the thumbnail", "Every video gets a prompt to paste into an image model such as Nano Banana. Switched on, Claude also draws the thumbnail itself as a picture, which takes a few minutes longer.", "video"),
   text("upload.descriptionFooter", "Upload", "Ends every description", "Your channel's own closing lines, such as one sentence on what the channel is and links to its playlists. They are added under the chapter times of every description, so each upload points to more of your videos. Empty adds nothing.", "video"),
 
+  bool("branding.intro", "Intro and outro", "Open with the channel's intro", "The picture or clip chosen as the intro on the channel's page plays before the first scene. Switch it off for a project or a video that should start straight away.", "video"),
+  bool("branding.outro", "Intro and outro", "Close with the channel's outro", "The picture or clip chosen as the outro on the channel's page plays after the last scene.", "video"),
+  ...only([{ anyOn: ["branding.intro", "branding.outro"] }], [
+    bool("branding.onShorts", "Intro and outro", "Also on Shorts", "A Short has a second or two to hold someone, so the intro and outro are left off Shorts unless this is on.", "video"),
+    num("branding.pictureSec", "Intro and outro", "A picture stays for", "How long an intro or outro that is a picture, such as the channel's logo, is shown. A clip plays for its own length.", "video", 0.5, 15, 0.5, "s"),
+    num("branding.maxClipSec", "Intro and outro", "Longest clip", "An intro or outro clip longer than this is cut at this length.", "video", 1, 60, 1, "s"),
+  ]),
+
   num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
   num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
 
@@ -252,7 +264,7 @@ export const SETTING_TABS: { id: string; name: string; sections: string[] }[] = 
   { id: "writing", name: "Writing", sections: ["Writing", "Script", "Checks"] },
   { id: "scenes", name: "Scenes", sections: ["Scenes", "3D scenes"] },
   { id: "languages", name: "Languages", sections: ["Languages"] },
-  { id: "output", name: "Output", sections: ["Quality", "Thumbnail", "Upload", "Shorts"] },
+  { id: "output", name: "Output", sections: ["Quality", "Intro and outro", "Thumbnail", "Upload", "Shorts"] },
   { id: "claude", name: "Claude", sections: ["Claude"] },
 ];
 
@@ -262,7 +274,7 @@ const rank = (level: Level) => LEVELS.indexOf(level);
 /** A level and what it is the level of. The studio needs no id. */
 export interface SettingsScope {
   level: Level;
-  /** A project's, video's or scene's id. A project or video may also be named by its slug. */
+  /** A channel's, project's, video's or scene's id. A channel, project or video may also be named by its slug. */
   id?: string;
 }
 
@@ -276,13 +288,17 @@ interface Resolved {
 function resolveScope(studio: Studio, scope: SettingsScope): Resolved {
   if (scope.level === "studio") return { scope: { level: "studio", id: "" }, target: {}, name: "the studio" };
   if (!scope.id) throw new Error(`Say which ${scope.level} the settings are for.`);
+  if (scope.level === "channel") {
+    const channel = getChannel(studio, scope.id);
+    return { scope: { level: "channel", id: channel.id }, target: { channelId: channel.id }, name: `the channel "${channel.name}"` };
+  }
   if (scope.level === "project") {
     const group = getGroup(studio, scope.id);
-    return { scope: { level: "project", id: group.id }, target: { groupId: group.id }, name: `the project "${group.name}"` };
+    return { scope: { level: "project", id: group.id }, target: { channelId: group.channelId, groupId: group.id }, name: `the project "${group.name}"` };
   }
   if (scope.level === "video") {
     const project = getProject(studio, scope.id);
-    return { scope: { level: "video", id: project.id }, target: { groupId: project.groupId, projectId: project.id }, name: `the video "${project.title}"` };
+    return { scope: { level: "video", id: project.id }, target: { channelId: channelOfVideo(studio, project.id), groupId: project.groupId, projectId: project.id }, name: `the video "${project.title}"` };
   }
   const scene = getScene(studio, scope.id);
   return { scope: { level: "scene", id: scene.id }, target: targetOfScene(studio, scene.id), name: `the scene "${scene.title}"` };
@@ -353,6 +369,7 @@ function holds(w: ShowWhen, ctx: ShowContext): { ok: boolean; text: string } {
     }
     return { ok: true, text: "" };
   }
+  if ("anyOn" in w) return { ok: w.anyOn.some((k) => Boolean(getPath(ctx.values, k))), text: `${orList(w.anyOn.map((k) => `"${labelOf(k)}"`))} is on` };
   const value = getPath(ctx.values, w.key);
   const name = labelOf(w.key);
   if ("is" in w) return { ok: w.is.includes(value), text: `the ${name.charAt(0).toLowerCase()}${name.slice(1)} is ${orList(w.is.map((v) => choiceLabel(w.key, v)))}` };
@@ -386,6 +403,8 @@ export function describeSettings(studio: Studio, scope: SettingsScope): Settings
   const parents: SettingsView["parents"] = [];
   if (r.scope.level === "scene" && r.target.projectId) parents.push({ level: "video", id: r.target.projectId, name: getProject(studio, r.target.projectId).title });
   if ((r.scope.level === "scene" || r.scope.level === "video") && r.target.groupId) parents.push({ level: "project", id: r.target.groupId, name: getGroup(studio, r.target.groupId).name });
+  const channelId = r.scope.level === "channel" ? null : r.target.channelId;
+  if (channelId) parents.push({ level: "channel", id: channelId, name: getChannel(studio, channelId).name });
   if (r.scope.level !== "studio") parents.push({ level: "studio", id: "", name: "Studio" });
   const used = new Set(settings.filter((s) => s.shown).map((s) => s.section));
   const tabs = SETTING_TABS.map((t) => ({ ...t, sections: t.sections.filter((section) => used.has(section)) })).filter((t) => t.sections.length);
@@ -456,7 +475,9 @@ function scenesUnder(studio: Studio, r: Resolved): Scene[] {
   const videos =
     r.scope.level === "video"
       ? [r.scope.id]
-      : studio.db.all<{ id: string }>(`SELECT id FROM projects WHERE kind = 'video'${r.scope.level === "project" ? " AND group_id = ?" : ""}`, r.scope.level === "project" ? [r.scope.id] : []).map((v) => v.id);
+      : r.scope.level === "channel"
+        ? channelVideoIds(studio, r.scope.id)
+        : studio.db.all<{ id: string }>(`SELECT id FROM projects WHERE kind = 'video'${r.scope.level === "project" ? " AND group_id = ?" : ""}`, r.scope.level === "project" ? [r.scope.id] : []).map((v) => v.id);
   return videos.flatMap((id) => listScenes(studio, id));
 }
 
@@ -590,7 +611,9 @@ export function promoteSettings(studio: Studio, scope: SettingsScope, keys: stri
   run({ level: "studio" }, { set });
   const between: SettingsScope[] = [];
   if (r.scope.level === "scene" && r.target.projectId) between.push({ level: "video", id: r.target.projectId });
-  if (r.scope.level !== "project" && r.target.groupId) between.push({ level: "project", id: r.target.groupId });
+  if (r.scope.level !== "project" && r.scope.level !== "channel" && r.target.groupId) between.push({ level: "project", id: r.target.groupId });
+  const channelId = r.scope.level === "channel" ? null : r.target.channelId;
+  if (channelId) between.push({ level: "channel", id: channelId });
   for (const at of [r.scope, ...between]) {
     const layer = readLayer(studio, at.level, at.id);
     const clear = moved.filter((key) => getPath(layer, key) !== undefined);

@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Box, CaptionPage, VideoData } from "@pipeline/lib/types";
 import { slugify } from "../production.js";
 import { gatherClips, joinClips, type ClipHooks, type Render, type SceneProgress } from "./assemble.js";
+import { bumpersFor } from "./channelBumpers.js";
 import { newId, nowIso } from "./ids.js";
 import { ffmpeg } from "./media/ffmpeg.js";
 import { loadPronunciations } from "../voice/text.js";
@@ -382,7 +383,8 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
   const folder = path.join(p.exports, name);
   fs.mkdirSync(folder, { recursive: true });
   const video = path.join(folder, `${name}.mp4`);
-  const { sceneVersions, durationSec, srt } = await joinClips(studio, projectId, parts, video, log);
+  const bumpers = opts.chapterId ? {} : await bumpersFor(studio, project, log);
+  const { sceneVersions, durationSec, srt } = await joinClips(studio, projectId, parts, video, log, { bumpers });
 
   // The thumbnail: the designed one for a 16:9 video, which is the shape thumbnails have. Otherwise a frame
   // from late in the first scene, when what it shows has arrived.
@@ -392,7 +394,7 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
     // The designed thumbnail has the shape of the video it was made for: 16:9 for a long video, 9:16 for a Short.
     const own = EXPORT_FORMATS[format].aspect === project.aspect;
     const designed = own && (await copyThumbnail(studio, project.id, thumbnail));
-    if (!designed) await ffmpeg(["-ss", ((first.frames * 0.8) / project.fps).toFixed(3), "-i", video, "-frames:v", "1", "-q:v", "2", thumbnail]);
+    if (!designed) await ffmpeg(["-ss", ((first.startFrame + first.frames * 0.8) / project.fps).toFixed(3), "-i", video, "-frames:v", "1", "-q:v", "2", thumbnail]);
     // The prompt that makes the thumbnail with an image model goes along, ready to paste, drawn or not.
     if (own) writeImagePrompt(studio, project.id, path.join(folder, "thumbnail-prompt.txt"));
   } catch (err) {

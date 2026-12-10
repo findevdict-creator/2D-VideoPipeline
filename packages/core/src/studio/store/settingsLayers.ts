@@ -1,20 +1,22 @@
 /**
  * Settings in layers. A setting's value comes from the nearest level that sets it:
  *
- *   scene  >  video  >  project  >  studio  >  pipeline.config.json  >  built-in default
+ *   scene  >  video  >  project  >  channel  >  studio  >  pipeline.config.json  >  built-in default
  *
  * Each level stores only what was changed there, as a tree shaped like the settings
  * themselves, so a value nobody touched follows the level above when that changes.
  *
  * A word on names, as in store/groups.ts: what the person calls a project is a "group" in
  * the code, and the table called "projects" holds videos. Levels here use the person's words.
+ * A channel holds projects: see store/channels.ts. A video in no project belongs to the
+ * first channel, so it has a channel too.
  */
 import type { PipelineConfig } from "../../config.js";
 import { nowIso } from "../ids.js";
 import { CLAUDE_STAGES, ProjectSettingsSchema, type ProjectSettings } from "../model/project.js";
 import type { Studio } from "../studio.js";
 
-export const LEVELS = ["studio", "project", "video", "scene"] as const;
+export const LEVELS = ["studio", "channel", "project", "video", "scene"] as const;
 export type Level = (typeof LEVELS)[number];
 /** Where a value comes from: a level, the config file, or the built-in default. */
 export type Origin = Level | "file" | "default";
@@ -130,6 +132,8 @@ export interface Layer {
 
 /** What a set of settings is for. Each field that is given adds its level. */
 export interface SettingsTarget {
+  /** The channel. Without it, the channel of the project, or the first channel for a video in none. */
+  channelId?: string | null;
   /** The project (in code: group) a video is in. */
   groupId?: string | null;
   /** The video. */
@@ -144,6 +148,8 @@ export function layersFor(studio: Studio, target: SettingsTarget = {}): Layer[] 
     { origin: "file", values: configTree(studio.config) },
     { origin: "studio", values: readLayer(studio, "studio") },
   ];
+  const channelId = target.channelId ?? (target.groupId ? channelOfGroup(studio, target.groupId) : target.projectId || target.sceneId ? firstChannelId(studio) : null);
+  if (channelId) layers.push({ origin: "channel", values: readLayer(studio, "channel", channelId) });
   if (target.groupId) layers.push({ origin: "project", values: readLayer(studio, "project", target.groupId) });
   if (target.projectId) layers.push({ origin: "video", values: readLayer(studio, "video", target.projectId) });
   if (target.sceneId) layers.push({ origin: "scene", values: readLayer(studio, "scene", target.sceneId) });
@@ -186,11 +192,28 @@ export function groupOfVideo(studio: Studio, projectId: string): string | null {
   return studio.db.get<{ group_id: string | null }>("SELECT group_id FROM projects WHERE id = ?", [projectId])?.group_id ?? null;
 }
 
+/** The channel a project is in, read directly so this file needs nothing from the stores. */
+export function channelOfGroup(studio: Studio, groupId: string): string | null {
+  return studio.db.get<{ channel_id: string | null }>("SELECT channel_id FROM project_groups WHERE id = ?", [groupId])?.channel_id ?? firstChannelId(studio);
+}
+
+/** The first channel: where projects made before channels went, and where a video in no project belongs. */
+export function firstChannelId(studio: Studio): string | null {
+  return studio.db.get<{ id: string }>("SELECT id FROM channels ORDER BY created_at, rowid LIMIT 1")?.id ?? null;
+}
+
+/** The channel a video belongs to: its project's, or the first channel for a video in no project. */
+export function channelOfVideo(studio: Studio, projectId: string): string | null {
+  const groupId = groupOfVideo(studio, projectId);
+  return groupId ? channelOfGroup(studio, groupId) : firstChannelId(studio);
+}
+
 /** The full target of a scene: its video and that video's project. */
 export function targetOfScene(studio: Studio, sceneId: string): Required<SettingsTarget> {
   const row = studio.db.get<{ project_id: string }>("SELECT project_id FROM scenes WHERE id = ?", [sceneId]);
   if (!row) throw new Error(`No scene with the id "${sceneId}"`);
-  return { groupId: groupOfVideo(studio, row.project_id), projectId: row.project_id, sceneId };
+  const groupId = groupOfVideo(studio, row.project_id);
+  return { channelId: groupId ? channelOfGroup(studio, groupId) : firstChannelId(studio), groupId, projectId: row.project_id, sceneId };
 }
 
 /** A scene's settings: its own on top of its video's. */

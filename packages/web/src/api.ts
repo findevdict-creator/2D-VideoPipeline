@@ -1,5 +1,5 @@
 import type { FilmStyle } from "../../core/src/studio/model/filmStyle";
-import type { assetKeyframes, castSheetView, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
+import type { assetKeyframes, castSheetView, channelList, channelSnapshot, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
 
 export type Snapshot = ReturnType<typeof projectSnapshot>;
 export type SceneCard = Snapshot["scenes"][number];
@@ -26,6 +26,9 @@ export type Comparison = ReturnType<typeof sceneComparison>;
 export type ProjectSummary = ReturnType<typeof projectList>[number];
 export type GroupSummary = ReturnType<typeof groupList>[number];
 export type GroupSnapshot = ReturnType<typeof groupSnapshot>;
+/** A channel holds projects, and has assets of its own: its logo, its intro and its outro. */
+export type ChannelSummary = ReturnType<typeof channelList>[number];
+export type ChannelSnapshot = ReturnType<typeof channelSnapshot>;
 export type AssetSource = ReturnType<typeof sourceList>[number];
 export interface NewVideo {
   description: string;
@@ -89,9 +92,15 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
 }
 
 export const api = {
-  projects: () => request<{ workspace: string; runner: string; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
+  projects: () => request<{ workspace: string; runner: string; channels: ChannelSummary[]; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
   group: (slug: string) => request<GroupSnapshot>("GET", `/api/groups/${encodeURIComponent(slug)}`),
-  createGroup: (input: { name: string; description?: string }) => request<{ slug: string }>("POST", "/api/groups", input),
+  channel: (slug: string) => request<ChannelSnapshot>("GET", `/api/channels/${encodeURIComponent(slug)}`),
+  createChannel: (input: { name: string; description?: string }) => request<{ slug: string }>("POST", "/api/channels", input),
+  updateChannel: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/channels/${encodeURIComponent(slug)}`, patch),
+  deleteChannel: (slug: string) => request("DELETE", `/api/channels/${encodeURIComponent(slug)}`),
+  setBumper: (slug: string, slot: "intro" | "outro", asset: string | null) => request("PUT", `/api/channels/${encodeURIComponent(slug)}/${slot}`, { asset }),
+  moveGroup: (slug: string, channel: string) => request<{ channel: string }>("POST", `/api/groups/${encodeURIComponent(slug)}/channel`, { channel }),
+  createGroup: (input: { name: string; description?: string; channel?: string }) => request<{ slug: string }>("POST", "/api/groups", input),
   updateGroup: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/groups/${encodeURIComponent(slug)}`, patch),
   deleteGroup: (slug: string) => request("DELETE", `/api/groups/${encodeURIComponent(slug)}`),
   archiveVideo: (slug: string, archived: boolean) => request("POST", `/api/projects/${encodeURIComponent(slug)}/archive`, { archived }),

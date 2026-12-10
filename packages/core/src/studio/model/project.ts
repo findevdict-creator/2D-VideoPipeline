@@ -305,6 +305,24 @@ export const ProjectSettingsSchema = z.object({
       descriptionFooter: z.string().max(1000).default(""),
     })
     .prefault({}),
+  /**
+   * The channel's intro and outro, chosen on the channel's page, and where they are used. A
+   * project or a video can switch either off for itself. See studio/channelBumpers.ts.
+   */
+  branding: z
+    .object({
+      /** Open each video with the channel's intro. */
+      intro: z.boolean().default(true),
+      /** Close each video with the channel's outro. */
+      outro: z.boolean().default(true),
+      /** Also on Shorts. Off by default: a Short has a second or two to hold someone. */
+      onShorts: z.boolean().default(false),
+      /** How long an intro or outro that is a picture stays on screen. A clip plays for its own length. */
+      pictureSec: z.number().min(0.5).max(15).default(3),
+      /** A clip longer than this is cut, so a wrong file cannot double a video's length. */
+      maxClipSec: z.number().min(1).max(60).default(20),
+    })
+    .prefault({}),
   /** What a new set of Shorts starts from. */
   shorts: z.object({ count: z.number().int().min(1).max(10).default(3), lengthSec: z.number().int().min(15).max(180).default(45) }).prefault({}),
   /** How the narration is written. */

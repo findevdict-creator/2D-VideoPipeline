@@ -42,6 +42,8 @@ import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/
 import { SCENE_TYPE_GUIDE } from "@studio/core/studio/tools/index";
 import type { Orchestrator } from "@studio/core/studio/workflow";
 import { assetSources, getGroup, groupLibrary, groupVideos, listGroups, type Group } from "@studio/core/studio/store/groups";
+import { bumperAsset, channelGroupIds, channelLibrary, channelVideoIds, findChannelLibrary, getChannel, listChannels, usableAsBumper, type BumperSlot, type Channel } from "@studio/core/studio/store/channels";
+import { channelOfVideo, firstChannelId } from "@studio/core/studio/store/settingsLayers";
 import { FROM_SCENES_MAX, keptSources, sourceScenes } from "@studio/core/studio/fromScenes";
 import { FROM_LONG_VIDEO, holdsLook, lookOf } from "@studio/core/studio/shortLook";
 import { SHORT_MAX_SEC, SHORT_MIN_SEC, SHORTS_MAX_COUNT, shortsOf } from "@studio/core/studio/shorts";
@@ -286,11 +288,53 @@ export function groupList(studio: Studio) {
   return listGroups(studio).map((g) => groupSummary(studio, g));
 }
 
+function channelSummary(studio: Studio, channel: Channel) {
+  const library = findChannelLibrary(studio, channel.id);
+  const assets = library ? listAssets(studio, library.id) : [];
+  const bumper = (slot: BumperSlot) => {
+    const a = bumperAsset(studio, channel, slot);
+    return a && library ? { id: a.id, label: a.label || a.originalName, kind: a.kind, durationSec: a.durationSec, url: fileUrl(studio, library, a.path) } : null;
+  };
+  return {
+    ...channel,
+    /** The first channel holds the videos in no project, and cannot be removed. */
+    first: channel.id === firstChannelId(studio),
+    projects: channelGroupIds(studio, channel.id).length,
+    videos: channelVideoIds(studio, channel.id).length,
+    assets: assets.length,
+    intro: bumper("intro"),
+    outro: bumper("outro"),
+  };
+}
+
+/** The channels, each with how much is in it. */
+export function channelList(studio: Studio) {
+  return listChannels(studio).map((c) => channelSummary(studio, c));
+}
+
+/** One channel: its projects, its assets, and what its intro and outro can be made from. */
+export function channelSnapshot(studio: Studio, idOrSlug: string) {
+  const channel = getChannel(studio, idOrSlug);
+  const library = channelLibrary(studio, channel.id);
+  return {
+    channel: channelSummary(studio, channel),
+    librarySlug: library.slug,
+    groups: listGroups(studio).filter((g) => g.channelId === channel.id).map((g) => groupSummary(studio, g)),
+    /** The channel's pictures and clips, any of which can open or close its videos. */
+    bumperChoices: listAssets(studio, library.id).filter(usableAsBumper).map((a) => ({ id: a.id, label: a.label || a.originalName, kind: a.kind, durationSec: a.durationSec, url: fileUrl(studio, library, a.path) })),
+    channels: listChannels(studio).map((c) => ({ id: c.id, slug: c.slug, name: c.name })),
+  };
+}
+
 /** One project: its videos, and where its shared assets are kept. */
 export function groupSnapshot(studio: Studio, idOrSlug: string) {
   const group = getGroup(studio, idOrSlug);
+  const channel = getChannel(studio, group.channelId);
   return {
     group: groupSummary(studio, group),
+    /** The channel the project is in, and the channels it could be moved to. */
+    channel: { id: channel.id, slug: channel.slug, name: channel.name },
+    channels: listChannels(studio).map((c) => ({ id: c.id, slug: c.slug, name: c.name })),
     /** The slug its shared assets are added under, with the same requests as a video's own files. */
     librarySlug: groupLibrary(studio, group.id).slug,
     videos: groupVideos(studio, group.id).map((v) => videoSummary(studio, v)),
@@ -343,8 +387,12 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
   );
   const group = project.groupId ? getGroup(studio, project.groupId) : null;
   const shortOf = longVideoOf(studio, project);
+  const channelId = project.kind === "video" ? channelOfVideo(studio, project.id) : null;
+  const channel = channelId ? getChannel(studio, channelId) : null;
   return {
     project,
+    /** The channel the video is in: its project's, or the first channel for a video in no project. */
+    channel: channel ? { id: channel.id, slug: channel.slug, name: channel.name } : null,
     /** The project this video is grouped under, and the projects it could be moved to. */
     group: group ? { id: group.id, slug: group.slug, name: group.name } : null,
     groups: listGroups(studio).map((g) => ({ id: g.id, slug: g.slug, name: g.name })),
