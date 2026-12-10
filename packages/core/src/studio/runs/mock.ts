@@ -242,7 +242,11 @@ export class MockStudioRunner implements StudioRunner {
           kind: "outline",
           markdown: `# ${project.title}\n\n${project.description}\n\n${chapters.map((c) => `## ${c.title}\n\n${c.goal}.`).join("\n\n")}${notes ? `\n\n_Revised: ${notes}_` : ""}`,
         });
-        await call("chapters_propose", { chapters });
+        // Asked to suggest a style per chapter: the opening keeps the video's, the rest alternate between two.
+        const suggest = project.settings.styles.suggestPerChapter && project.aspect !== "9:16" && !project.shortOf;
+        await call("chapters_propose", {
+          chapters: suggest ? chapters.map((c, i) => ({ ...c, tag: i === 0 ? "Question" : i % 2 ? "Maths" : "History", ...(i === 0 ? {} : { style: i % 2 ? "chalkboard" : "newsreel" }) })) : chapters,
+        });
         text = `Wrote the outline with ${count} chapter(s).`;
         break;
       }

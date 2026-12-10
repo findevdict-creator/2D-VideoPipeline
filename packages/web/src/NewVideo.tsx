@@ -77,6 +77,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   const [aspect, setAspect] = useState("16:9");
   /** The look the whole video is made in. "studio-default" is the studio's own, and every Short of the video shares what is chosen here. */
   const [filmStyle, setFilmStyle] = useState("studio-default");
+  const [suggestStyles, setSuggestStyles] = useState(false);
   const [into, setInto] = useState(group ?? "");
   const [newGroup, setNewGroup] = useState("");
   /** "": the full video only. "with": Shorts are planned next to it. "first": only the Shorts are made until the full video is asked for. */
@@ -137,7 +138,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           groupId = (await api.createGroup({ name: newGroup.trim() })).slug;
           onGroupsChanged?.();
         }
-        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, filmStyle, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
+        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, filmStyle, suggestStyles: (suggestStyles && aspect !== "9:16" && !story) || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
         if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again under Shorts in the video's sidebar.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Shorts in the video's sidebar.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
@@ -292,6 +293,14 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             </span>
           )}
         </div>
+      )}
+      {aspect !== "9:16" && !story && (
+        <label className="check suggest-styles" title="When the outline is written, Claude tags each chapter (maths, history, mystery...) and suggests a style for it, at most three in the video. You confirm or change them before anything is drawn.">
+          <input type="checkbox" checked={suggestStyles} disabled={busy} onChange={(e) => setSuggestStyles(e.target.checked)} />
+          <span>
+            Let Claude suggest a style for each chapter <span className="muted small">· such as Blueprint for the maths and a newsreel for the history, at most three. You confirm them with the outline.</span>
+          </span>
+        </label>
       )}
       {aspect !== "9:16" && (
         <div className="shorts-option">

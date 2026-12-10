@@ -4,6 +4,7 @@ import type { Studio } from "@studio/core/studio/studio";
 import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
 import { type Asset, findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
+import { chapterStyleId, isShortVideo, MAX_STYLES, sceneStyleId, usedStyles } from "@studio/core/studio/store/styles";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
 import { reopenInfo } from "@studio/core/studio/reopen";
 import { getResearch, researchHome, researchInfo, researchPending } from "@studio/core/studio/research";
@@ -93,6 +94,9 @@ export function sceneCard(studio: Studio, project: Project, scene: Scene) {
     label: sceneLabel(studio, scene),
     title: scene.title,
     type: scene.type,
+    /** The style the scene is made in, and whether that is its own rather than its chapter's. */
+    style: sceneStyleId(studio, scene, project),
+    ownStyle: scene.filmStyle ?? null,
     status: scene.status,
     reason: scene.staleReason,
     narration: sceneNarration(studio, scene),
@@ -418,6 +422,14 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     runner: studio.config.runner,
     /** What research proposed for this video, and whether Claude is searching now. */
     research: researchView(studio, project),
+    /** The film styles the video is made in, its own first, and whether chapters and scenes may have their own (a Short is made in one). */
+    filmStyles: {
+      video: project.settings.theme.filmStyle,
+      used: usedStyles(studio, project.id),
+      max: MAX_STYLES,
+      mixable: !isShortVideo(project),
+      suggest: project.settings.styles.suggestPerChapter,
+    },
     /** The designed thumbnail, when there is one, and whether one is being designed now. */
     thumbnail: thumbnailView(studio, project),
     /** The title, description and tags for uploading, once written. */
@@ -464,7 +476,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       // The newest video made of this chapter alone, and whether its scenes have changed since.
       const preview = renders.find((r) => r.scope === c.id);
       const current = preview !== undefined && scenesChangedSince(studio, preview) === 0;
-      return { ...c, preview: preview ? { url: fileUrl(studio, project, preview.path), durationSec: preview.durationSec, createdAt: preview.createdAt, scenes: preview.sceneVersions.length, current } : null };
+      /** The style the chapter is made in: its own, else the video's. */
+      return { ...c, style: chapterStyleId(studio, c, project), preview: preview ? { url: fileUrl(studio, project, preview.path), durationSec: preview.durationSec, createdAt: preview.createdAt, scenes: preview.sceneVersions.length, current } : null };
     }),
     scenes: scenes.map((s) => sceneCard(studio, project, s)),
     shared: listShared(studio, project.id).map((s) => ({

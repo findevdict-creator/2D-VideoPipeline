@@ -51,6 +51,8 @@ export interface NewVideo {
   wantedSec?: number;
   /** The film style the video is made in, by its id. Left out, the studio's own look. */
   filmStyle?: string;
+  /** Claude tags each chapter and suggests a style for it when the outline is written. */
+  suggestStyles?: boolean;
 }
 /** A video noted in the backlog: a title is enough. */
 export interface BacklogEntry {
@@ -193,6 +195,10 @@ export const api = {
   resumeUsage: () => request("POST", "/api/usage/resume", {}),
   reviseChapter: (id: string, notes: string) => request("POST", `/api/chapters/${id}/revise`, { notes }),
   approveChapter: (id: string) => request<{ status: string; stage: Stage }>("POST", `/api/chapters/${id}/approve`, {}),
+  /** The film style a chapter is made in, or null to follow the video's. `tag` says what kind of part it is. */
+  setChapterStyle: (id: string, style: string | null, tag?: string | null) => request<{ style: string | null; tag: string | null; stale: number }>("PUT", `/api/chapters/${id}/style`, { style, ...(tag !== undefined ? { tag } : {}) }),
+  /** The film style one scene is made in, or null to follow its chapter's. */
+  setSceneStyle: (id: string, style: string | null) => request<{ style: string | null; stale: number }>("PUT", `/api/scenes/${id}/style`, { style }),
   buildChapter: (id: string) => request("POST", `/api/chapters/${id}/build`, {}),
   previewChapter: (id: string) => request("POST", `/api/chapters/${id}/preview`, {}),
   scene: (id: string) => request<SceneDetail>("GET", `/api/scenes/${id}`),

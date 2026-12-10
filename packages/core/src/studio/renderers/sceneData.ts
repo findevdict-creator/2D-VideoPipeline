@@ -9,6 +9,7 @@ import { findAsset, getAsset } from "../store/assets.js";
 import type { Project } from "../store/projects.js";
 import { continuesFrom, type Scene, type SceneVersion } from "../store/scenes.js";
 import { sceneSettings, settingsFor } from "../store/settingsLayers.js";
+import { sceneTheme } from "../store/styles.js";
 import { cueFrames, framesOf, type VoiceTrack } from "../voice.js";
 
 /** Caption lines for one scene, in frames from the scene's start. */
@@ -43,7 +44,7 @@ export function buildSceneData(
 ): VideoData {
   const spec = version.spec;
   const fps = project.fps;
-  // Captions and the entrance can be set per scene; the look is the video's.
+  // Captions and the entrance can be set per scene. The look is the video's, or the style of the scene's chapter or of the scene itself.
   const settings = sceneSettings(studio, scene.id);
   const style = settings.captionStyle;
   const durationInFrames = framesOf(track.durationSec, fps);
@@ -92,7 +93,7 @@ export function buildSceneData(
     fps,
     width: project.width,
     height: project.height,
-    style: drawnTheme(project.settings.theme),
+    style: drawnTheme(sceneTheme(studio, scene, settings)),
     transitionFrames: Math.round(settings.transitionSec * fps),
     captionSafeArea: captionsOn && style.position === "bottom" ? (style.fontSize * 2.6 + project.height * 0.05) / project.height : 0,
     scenes: [sceneData],

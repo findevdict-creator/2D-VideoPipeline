@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { SceneStyle } from "./MixedStyles";
 import { api, settingsApi, type Keyframes, type SceneDetail, type Snapshot } from "./api";
 import { SettingsForm } from "./Settings";
 import { RunLog } from "./RunLog";
@@ -197,6 +198,7 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
           </>
         )}
         <References scene={scene} snapshot={snapshot} onChanged={load} />
+        <SceneStyle snap={snapshot} sceneId={scene.id} />
         <h4>Place in the video</h4>
         <div className="row wrap centred">
           <button className="btn" disabled={busy || working || first} onClick={() => act(async () => (await api.moveScene(scene.id, "earlier"), load()))} title="Play this scene one place earlier">

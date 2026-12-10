@@ -15,6 +15,7 @@ import { askClaude } from "./length.js";
 import { checkShortsRequest } from "./shorts.js";
 import { takeLook } from "./shortLook.js";
 import { listChapters } from "./store/chapters.js";
+import { shortTheme } from "./store/styles.js";
 import { syncFromLongVideo, syncSharedAssets } from "./store/groups.js";
 import { createProject, getProject, projectPaths, type Project } from "./store/projects.js";
 import { currentVersion, listScenes, sceneNarration, versionPaths, type Scene } from "./store/scenes.js";
@@ -188,7 +189,9 @@ export async function createShortFromScenes(studio: Studio, projectId: string, r
     return scene;
   });
 
-  const { voice, theme, tone, audience, captions, sfx, images, sceneTypes } = of.settings;
+  const { voice, tone, audience, captions, sfx, images, sceneTypes } = of.settings;
+  // A Short is made in one style: in a video that mixes them, the one most of its scenes are in.
+  const theme = shortTheme(studio, of, picked.map((s) => s.id));
   const short = createProject(
     studio,
     {

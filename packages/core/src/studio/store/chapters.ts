@@ -12,6 +12,21 @@ export interface Chapter {
   goal: string;
   targetDurationSec: number;
   status: ChapterStatus;
+  /** The film style this chapter is made in, by id. Null follows the video's. See store/styles.ts. */
+  filmStyle?: string | null;
+  /** What kind of part it is, in a word or two ("Maths", "History"), as Claude tagged it. Null when untagged. */
+  styleTag?: string | null;
+}
+
+/** A chapter as a plan gives it. A style and a tag are set only where the plan names them. */
+export interface ChapterInput {
+  title: string;
+  goal?: string;
+  targetDurationSec?: number;
+  /** The chapter's own style; "" to follow the video's. Left out, a kept chapter keeps the one it has. */
+  filmStyle?: string;
+  /** "" for none. Left out, a kept chapter keeps the one it has. */
+  styleTag?: string;
 }
 
 export function listChapters(studio: Studio, projectId: string): Chapter[] {
@@ -55,7 +70,7 @@ export function addChapter(
 export function proposeChapters(
   studio: Studio,
   projectId: string,
-  chapters: { title: string; goal?: string; targetDurationSec?: number }[],
+  chapters: ChapterInput[],
   opts: { dropUnmatched?: boolean } = {},
 ): Chapter[] {
   studio.db.tx(() => {
@@ -71,6 +86,7 @@ export function proposeChapters(
           Math.round(c.targetDurationSec ?? match.targetDurationSec),
           match.id,
         ]);
+        if (c.filmStyle !== undefined || c.styleTag !== undefined) setChapterStyleRow(studio, match.id, c.filmStyle !== undefined ? c.filmStyle || null : (match.filmStyle ?? null), c.styleTag !== undefined ? c.styleTag || null : (match.styleTag ?? null));
       } else {
         const id = newId("ch");
         keep.add(id);
@@ -82,6 +98,7 @@ export function proposeChapters(
           c.goal ?? "",
           Math.round(c.targetDurationSec ?? 0),
         ]);
+        if (c.filmStyle !== undefined || c.styleTag !== undefined) setChapterStyleRow(studio, id, c.filmStyle || null, c.styleTag || null);
       }
     });
     let tail = chapters.length;
@@ -119,4 +136,9 @@ export function syncChapterStatus(studio: Studio, chapterId: string): Chapter {
   const count = studio.db.get<{ n: number; approved: number | null }>("SELECT COUNT(*) AS n, SUM(status = 'approved') AS approved FROM scenes WHERE chapter_id = ?", [chapterId])!;
   const next: ChapterStatus = count.n > 0 && count.approved === count.n ? "done" : "in_production";
   return next === chapter.status ? chapter : updateChapter(studio, chapterId, { status: next });
+}
+
+/** Write a chapter's style and tag as they are. The checks and the scenes it makes out of date are in studio/styles.ts. */
+export function setChapterStyleRow(studio: Studio, id: string, filmStyle: string | null, styleTag: string | null) {
+  studio.db.run("UPDATE chapters SET film_style = ?, style_tag = ? WHERE id = ?", [filmStyle, styleTag, id]);
 }

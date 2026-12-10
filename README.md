@@ -428,6 +428,18 @@ A style is a written guide, not a filter. Choosing one:
 
 Colours you choose yourself outrank the style: they stay, and only the line style follows it. Every Short of a video is made in that video's style. Going back to "Studio default" lets Claude choose colours and a font again. Changing the style marks scenes already drawn as out of date, and "Render all again" on the Scenes tab redraws them.
 
+#### More than one style in a video
+
+A video can mix styles: Blueprint for the maths, a 1920s newsreel for the history, a halftone dossier for the mysteries. Each chapter has a **Style** on the Plan and Scenes tabs, which is the video's own until you choose another, and a scene can override its chapter's in its drawer. A video uses at most three styles, its own included, so it still reads as one video.
+
+- **Claude can suggest them.** Tick "Let Claude suggest a style for each chapter" on the new-video form (or switch on Settings → Look → "Suggest a style for each chapter"). When it writes the outline, Claude tags each chapter (Maths, History, Mystery...) and picks a style for each kind of part. You confirm or change them on the Plan tab before anything is drawn.
+- **One accent and one font.** Forcing every style onto one palette turns them all into the same style, because a style is mostly its ground and its values: paper against slate, monochrome against colour. So a chapter in another style keeps that style's own ground and colours and takes the video's accent colour and font, which is what ties the parts together. Where the video's accent cannot be seen on a style's ground, that style keeps its own. Switch "Mixed styles keep the video's accent and font" off to give each style all its own colours.
+- **The joins.** The first scene after a change of style opens on a short wipe in the accent colour, and a picture is never continued across a change of style.
+- **What Claude is told.** The bible gets a section for each extra style. A chapter's scene list and each scene are built in their own style, and shared parts take their colours from the scene they are drawn in.
+- **Shorts and the thumbnail are made in one style.** A Short built from scenes of the video takes the style most of those scenes are in; any other Short, and the thumbnail, use the video's own.
+
+Changing a chapter's or a scene's style marks the scenes already drawn in it as out of date, and nothing else.
+
 The 99 styles are adapted from the style guides of [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) by Lemomo (LemoLab), under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and changed for this studio. [`STYLE-CREDITS.md`](STYLE-CREDITS.md) says what was taken, what was changed and what the licence allows: in short, non-commercial use and your own films are covered, and putting them into a product needs a licence from LemoLab.
 
 ### Colours and font

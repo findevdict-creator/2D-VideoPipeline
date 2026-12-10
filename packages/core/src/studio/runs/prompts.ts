@@ -346,6 +346,62 @@ ${filmStyleBrief(style)}`;
   }
 }
 
+/** How a run of a video that mixes film styles is told about them. See store/styles.ts. */
+export interface MixedStyleOpts {
+  /** Every style the video is made in, the video's own first, with the chapters made in each by position. */
+  styles?: { id: string; chapters: number[] }[];
+  /** For the outline: the person wants a style suggested for each chapter, at most `max` in the video. */
+  suggest?: { max: number };
+  /** The video's own style, given when the run's style is another. */
+  videoStyle?: string;
+  /** For a chapter or a scene whose style is not the one of the chapter or scene before it: that one's style. */
+  after?: string;
+  /** The video's accent and font are kept by the parts in other styles. */
+  shared?: boolean;
+}
+
+const styleName = (id: string) => filmStyle(id).name;
+
+/** What a stage is told when the video mixes styles, or is asked to suggest them. */
+function mixedNote(kind: RunKind, own: string | undefined, m: MixedStyleOpts): string | undefined {
+  const keep = m.shared
+    ? "A part in another style keeps that style's own ground and colours, and uses the video's accent colour and font, which is what makes the parts read as one video."
+    : "A part in another style takes that style's own six colours and font.";
+  const wipe = (from: string) =>
+    `The scene before is in ${styleName(from)}, so this is a change of style: open on a short wipe, about half a second, in the accent colour, from that style's ground into this one's, and plan it as a cut, never a continue or a match, because a picture drawn in one style cannot be picked up in another.`;
+  switch (kind) {
+    case "outline":
+      if (!m.suggest) return undefined;
+      return `The person wants a film style suggested for each chapter, so the video can be made in more than one. Call film_styles_list once. For each chapter, pass "tag": what kind of part it is, in a word or two (such as Maths, History, Mystery, Future), and "style": the id of the style that suits that kind of part best, judged by what each style suits and the scene types it works with. Chapters of the same kind share a style. The video's own style is ${styleName(own ?? "studio-default")}; leave "style" out for a chapter that keeps it. Use at most ${m.suggest.max} styles in the whole video, the video's own counting when any chapter keeps it, and fewer when the subject does not need them: a style earns its place by making a kind of part clearer, not by variety. Prefer styles that sit on the same kind of ground, all dark or all light, so the joins do not jar. ${keep} The person confirms or changes every style before anything is drawn.`;
+    case "bible": {
+      if (!m.styles || m.styles.length < 2) return undefined;
+      const others = m.styles.slice(1);
+      return `This video mixes film styles. ${m.styles.map((u, i) => `${styleName(u.id)}${i === 0 ? " (the video's own)" : ""}: ${u.chapters.length ? `chapter${u.chapters.length > 1 ? "s" : ""} ${u.chapters.join(", ")}` : "single scenes"}`).join("; ")}. The theme you set is the video's own style's. ${keep}
+
+After the Look and Motion sections, add a section "Other styles" with a short part for each other style: what it means in practice for this video's subject, which of the video's recurring things it shows and how it draws them, and how its first scene comes in after a chapter in another style (a short wipe in the accent colour). Its guide:
+
+${others.map((u) => `${styleName(u.id)}:\n${filmStyleBrief(filmStyle(u.id))}`).join("\n\n")}`;
+    }
+    case "foundation":
+      if (!m.styles || m.styles.length < 2) return undefined;
+      return `This video mixes film styles (${m.styles.map((u) => styleName(u.id)).join(", ")}), and a shared part may be drawn in a chapter of any of them. Draw it in the video's own style, and take every colour and the font from useTheme(), never fixed values: a scene in another style hands it that style's ground and colours, so the part fits wherever it is used.`;
+    case "chapter": {
+      const parts: string[] = [];
+      if (m.videoStyle) parts.push(`This chapter is made in ${styleName(own ?? "studio-default")}, not in the video's own ${styleName(m.videoStyle)}. The theme project_get gives you is already this chapter's. ${keep} The bible's section on this style says what it means for this video.`);
+      if (m.after) parts.push(`The chapter before is made in ${styleName(m.after)}. The first scene of this chapter opens on a short wipe in the accent colour, about half a second, from that style's ground into this one's, and its transition is "cut", never "continue" or "match".`);
+      return parts.length ? parts.join(" ") : undefined;
+    }
+    case "scene": {
+      const parts: string[] = [];
+      if (m.videoStyle) parts.push(`Your scene is made in ${styleName(own ?? "studio-default")}, not in the video's own ${styleName(m.videoStyle)}. The theme project_get gives you and useTheme() hand your scene is already this style's. ${keep} Where the bible's Look speaks for the video's own style, follow its section on ${styleName(own ?? "studio-default")} instead.`);
+      if (m.after) parts.push(wipe(m.after));
+      return parts.length ? parts.join(" ") : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** `fromScript`: the video has an approved script, so a chapter run cuts its scene list from it instead of writing the words. `short`: the video is a YouTube Short, which has rules of its own. */
 export function systemPrompt(
   kind: RunKind,
@@ -358,11 +414,14 @@ export function systemPrompt(
     story?: boolean;
     /** The person wrote the script themselves: it is planned around and never rewritten. */
     ownScript?: boolean;
-    /** The id of the film style the video is made in. Left out, or "studio-default", for the studio's own look. */
+    /** The id of the film style the video is made in, or for a chapter or scene run, the one that chapter or scene is made in. Left out, or "studio-default", for the studio's own look. */
     filmStyle?: string;
+    /** The video mixes film styles, or is to have them suggested. */
+    mixed?: MixedStyleOpts;
   } = {},
 ): string {
-  const style = isFilmStyle(opts.filmStyle) ? styleNote(kind, filmStyle(opts.filmStyle)) : undefined;
+  const notes = [isFilmStyle(opts.filmStyle) ? styleNote(kind, filmStyle(opts.filmStyle)) : undefined, opts.mixed ? mixedNote(kind, opts.filmStyle, opts.mixed) : undefined].filter(Boolean);
+  const style = notes.length ? notes.join("\n\n") : undefined;
   const withStyle = (role: string) => (style ? `${role}\n\n${style}` : role);
   if (opts.story) {
     let role = STORY_AGENTS[kind] ?? (kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role);

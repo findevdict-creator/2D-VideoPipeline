@@ -699,3 +699,13 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .bumper-card label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .bumper-preview { aspect-ratio: 16 / 9; background: var(--panel-2); border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .bumper-preview img, .bumper-preview video { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Mixed styles: a chapter's or a scene's own film style. */
+.chapter-style { gap: 8px; margin: 6px 0 4px; }
+.chapter-style .chapter-tag { width: 9.5em; flex: none; }
+.chapter-style .style-picker { max-width: 460px; }
+.mixed-summary { margin: 0 0 8px; }
+.chapter-style > .grow { flex: 1 1 220px; min-width: 0; }
+.chapter-style .style-chosen { min-width: 0; }
+.chapter-style .style-chosen-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest-styles { margin: 4px 0; }

@@ -9,7 +9,8 @@ import { describeTime, UsageLimitError } from "./runs/limits.js";
 import { MockStudioRunner } from "./runs/mock.js";
 import { claudeFor, describeUse } from "./runs/claudeOptions.js";
 import { sceneBriefing } from "./runs/briefing.js";
-import { agentFor, systemPrompt, taskPrompt } from "./runs/prompts.js";
+import { agentFor, systemPrompt, taskPrompt, type MixedStyleOpts } from "./runs/prompts.js";
+import { chapterStyleId, isShortVideo, MAX_STYLES, sceneStyleId, usedStyles } from "./store/styles.js";
 import { answerGate } from "./answer.js";
 import { approveCard, cardProblems, listCast } from "./cartoon.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
@@ -277,7 +278,7 @@ export class Orchestrator {
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story", filmStyle: project.settings.theme.filmStyle }),
+      systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story", ...runStyle(studio, project, run) }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task + briefing,
       cwd,
@@ -1355,4 +1356,43 @@ function sceneReports(progress: (p: number) => void, detail: (d: unknown) => voi
       detail({ scenes, summary: summarizeScenes(scenes) });
     },
   };
+}
+
+/**
+ * The film style a run works in, and what it is told about the others when the video mixes
+ * them: a chapter or scene run works in its chapter's or scene's style, every other run in the
+ * video's own. A Short is made in one style. See store/styles.ts.
+ */
+export function runStyle(studio: Studio, project: Project, run: AgentRun): { filmStyle: string; mixed?: MixedStyleOpts } {
+  const own = project.settings.theme.filmStyle;
+  if (isShortVideo(project)) return { filmStyle: own };
+  const shared = project.settings.styles.shareAccentAndFont;
+  switch (run.targetKind) {
+    case "outline":
+      return { filmStyle: own, ...(project.settings.styles.suggestPerChapter && project.mode !== "story" ? { mixed: { suggest: { max: MAX_STYLES }, shared } } : {}) };
+    case "bible":
+    case "foundation": {
+      const used = usedStyles(studio, project.id);
+      return { filmStyle: own, ...(used.length > 1 ? { mixed: { styles: used.map((u) => ({ id: u.id, chapters: u.chapters })), shared } } : {}) };
+    }
+    case "chapter": {
+      if (!run.targetId) return { filmStyle: own };
+      const chapter = getChapter(studio, run.targetId);
+      const id = chapterStyleId(studio, chapter, project);
+      const before = listChapters(studio, project.id).filter((c) => c.position < chapter.position).at(-1);
+      const after = before ? chapterStyleId(studio, before, project) : undefined;
+      return { filmStyle: id, mixed: { shared, ...(id !== own ? { videoStyle: own } : {}), ...(after && after !== id ? { after } : {}) } };
+    }
+    case "scene": {
+      if (!run.targetId) return { filmStyle: own };
+      const scene = getScene(studio, run.targetId);
+      const id = sceneStyleId(studio, scene, project);
+      const all = listScenes(studio, project.id);
+      const before = all[all.findIndex((s) => s.id === scene.id) - 1];
+      const after = before ? sceneStyleId(studio, before, project) : undefined;
+      return { filmStyle: id, mixed: { shared, ...(id !== own ? { videoStyle: own } : {}), ...(after && after !== id ? { after } : {}) } };
+    }
+    default:
+      return { filmStyle: own };
+  }
 }
