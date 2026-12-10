@@ -9,3 +9,5 @@ __pycache__/
 .venv-manim/
 .venv-blender/
 .venv-chatterbox/
+.venv-sfx/
+.mmaudio/

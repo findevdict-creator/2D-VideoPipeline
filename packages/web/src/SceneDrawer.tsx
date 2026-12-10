@@ -275,10 +275,32 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
               <tbody>
                 {scene.spec.sfx.map((s, i) => {
                   const cue = scene.spec!.cues.find((c) => c.id === s.at.cue);
+                  // A described sound is kept by its words; its copy under Assets says where it came from.
+                  const made = s.describe ? snapshot.assets.find((a) => a.sound && a.sound.describe.trim().toLowerCase() === s.describe!.trim().toLowerCase()) : undefined;
+                  const sounds = snapshot.sounds;
                   return (
                     <tr key={i}>
-                      <td className="nowrap">{s.sound ?? snapshot.assets.find((a) => a.id === s.assetId)?.label ?? "a sound file"}</td>
-                      <td>{cue ? `as the narrator says “${cue.phrase}”` : `${s.at.sec ?? 0} s into the scene`}</td>
+                      <td>
+                        {s.describe ? `“${s.describe}”` : (s.sound ?? snapshot.assets.find((a) => a.id === s.assetId)?.label ?? "a sound file")}
+                        {s.describe && (
+                          <div className="muted small">
+                            {made?.sound
+                              ? made.sound.source === "freesound"
+                                ? <>From Freesound, public domain: {made.sound.url ? <a href={made.sound.url} target="_blank" rel="noreferrer">{made.sound.madeBy}</a> : made.sound.madeBy}</>
+                                : <>Made by {made.sound.madeBy}{made.sound.synced ? ", following the picture" : ""}</>
+                              : sounds.ready
+                                ? `Not made yet. ${sounds.modelReady ? sounds.engineName : "Freesound"} is asked the next time this scene is rendered or the video is put together.`
+                                : "Left out: no sound model is installed and there is no Freesound key. See Plan → Sound."}
+                            {made?.sound && made.url && <audio className="audio" src={made.url} controls preload="none" />}
+                            {made?.sound && (
+                              <button className="link" disabled={busy} onClick={() => act(() => api.soundAgain(made.sound!.key), "The next render makes another one")}>
+                                {made.sound.source === "freesound" ? "Take another one" : "Make another one"}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td>{s.sync && made?.sound?.synced ? "with the picture, from the scene's start" : cue ? `as the narrator says “${cue.phrase}”` : `${s.at.sec ?? 0} s into the scene`}</td>
                     </tr>
                   );
                 })}

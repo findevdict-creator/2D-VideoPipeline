@@ -305,7 +305,7 @@ export class MockStudioRunner implements StudioRunner {
         const read = await call("document_read", { kind: "script" });
         const script = read.yourChapter as string | undefined;
         // The person's own notes on a paragraph's picture, its last frame and its transition go with its scene.
-        const own = new Map(((read.yourParagraphs ?? []) as { narration: string; visualNote?: string; endsOn?: string; transition?: string }[]).map((p) => [p.narration, p]));
+        const own = new Map(((read.yourParagraphs ?? []) as { narration: string; visualNote?: string; endsOn?: string; transition?: string; sounds?: { cue: string; at?: string; volume?: number }[] }[]).map((p) => [p.narration, p]));
         const lines = sampleLines(project.description, chapter.position, this.scenesPerChapter);
         const said = script && !notes ? script.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : lines;
         const scenes = [
@@ -328,7 +328,7 @@ export class MockStudioRunner implements StudioRunner {
           if (!note) return scene;
           // A picture carries on only from one whose last frame is known.
           const before = i > 0 ? own.get(scenes[i - 1]!.narration)?.endsOn : "the last frame of the chapter before";
-          return { ...scene, visualIdea: note.visualNote ?? scene.visualIdea, ...(note.endsOn ? { endsOn: note.endsOn } : {}), ...(note.transition && before && before.length >= 10 ? { transition: note.transition } : {}) };
+          return { ...scene, visualIdea: note.visualNote ?? scene.visualIdea, ...(note.endsOn ? { endsOn: note.endsOn } : {}), ...(note.transition && before && before.length >= 10 ? { transition: note.transition } : {}), ...(note.sounds?.length ? { sounds: note.sounds } : {}) };
         });
         await call("scenes_propose", { scenes: planned });
         text = `Wrote ${scenes.length} scenes for "${chapter.title}".`;
@@ -378,8 +378,14 @@ export class MockStudioRunner implements StudioRunner {
           visual: { description: scene.plan.visualIdea || "A badge and a growing line", elements: cues.map((c) => ({ id: c.id, kind: "shape", description: c.action })) },
           cues,
           references,
-          // A pop as the first thing appears, and a small bell on the second.
-          sfx: this.sfx ? [{ sound: "pop", at: { cue: "first" } }, ...(cues.length > 1 ? [{ sound: "ding", at: { cue: "second" }, volume: 0.4 }] : [])] : [],
+          // A pop as the first thing appears, and a small bell on the second. Sounds the plan asks for are described, where that can be done.
+          sfx: this.sfx
+            ? [
+                { sound: "pop", at: { cue: "first" } },
+                ...(cues.length > 1 ? [{ sound: "ding", at: { cue: "second" }, volume: 0.4 }] : []),
+                ...((scene.sounds?.described?.available ? (scene.sounds.askedFor ?? []) : []) as { cue: string; at?: string; volume?: number }[]).map((a) => ({ describe: a.cue, at: { sec: /^\d/.test(a.at ?? "") ? Number(a.at) : 0 }, ...(a.volume !== undefined ? { volume: a.volume } : {}) })),
+              ]
+            : [],
         };
         if (scene.type === "illustration") {
           const image = (await call("asset_list", { kind: "image" })).assets[0] as { id: string };

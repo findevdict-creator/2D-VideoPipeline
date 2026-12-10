@@ -12,6 +12,7 @@
     "setup:languages": "node scripts/setup-languages.mjs",
     "setup:manim": "node scripts/setup-manim.mjs",
     "setup:blender": "node scripts/setup-blender.mjs",
+    "setup:sfx": "node scripts/setup-sfx.mjs",
     "studio": "tsx packages/cli/src/studio.ts"
   },
   "repository": {

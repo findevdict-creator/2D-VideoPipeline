@@ -199,6 +199,61 @@ export const StudioConfigSchema = z.object({
       timeoutSec: z.number().positive().max(300).default(30),
     })
     .prefault({}),
+  /**
+   * Sound effects a scene describes in words ("jet airliner passing overhead") instead of naming.
+   * They are made by a model on this machine's graphics card, or found among Freesound's
+   * public-domain sounds, once, and kept for every video in the workspace. All of it is
+   * optional: without a model and without a Freesound key, described sounds are left out
+   * and everything else works as before.
+   */
+  sounds: z
+    .object({
+      /**
+       * Which model makes described sounds. "stable-audio" is Stable Audio Open, whose licence allows
+       * commercial use below a million dollars of yearly revenue. "mmaudio" can also watch the scene's
+       * picture so the sound follows it, but its weights are CC-BY-NC: not for videos that earn money.
+       * "off" makes none. "mock" writes plain tones and calls nobody; the stand-in runner uses it.
+       */
+      engine: z.enum(["stable-audio", "mmaudio", "off", "mock"]).default("stable-audio"),
+      /** The Python that npm run setup:sfx installed. Empty finds .venv-sfx in the repository. */
+      python: z.string().default(""),
+      /** Run the model at full precision. Half precision is the default: it is what fits a card with 8 GB. */
+      fullPrecision: z.boolean().default(false),
+      /** The model is stopped when one batch of sounds takes longer than this. */
+      timeoutMin: z.number().positive().max(240).default(15),
+      /** How long to wait for the graphics card when Blender or a voice is using it, before leaving the sounds for the next time. */
+      waitForGpuMin: z.number().min(0).max(240).default(20),
+      stableAudio: z
+        .object({
+          model: z.string().default("stabilityai/stable-audio-open-1.0"),
+          steps: z.number().int().min(10).max(400).default(100),
+          guidance: z.number().min(1).max(20).default(7),
+        })
+        .prefault({}),
+      mmaudio: z
+        .object({
+          /** small_16k, small_44k, medium_44k, large_44k or large_44k_v2. */
+          variant: z.string().default("large_44k_v2"),
+          /** Where MMAudio was cloned. Empty finds .mmaudio in the repository, where setup:sfx puts it. */
+          dir: z.string().default(""),
+          steps: z.number().int().min(5).max(200).default(25),
+          guidance: z.number().min(1).max(20).default(4.5),
+        })
+        .prefault({}),
+      /** What every sound is asked not to be. */
+      negativePrompt: z.string().default("music, speech, voice, singing, low quality"),
+      /** Freesound's library, searched for public-domain (CC0) sounds when no model is installed or the model fails. Free with your own API key. */
+      freesound: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** A Freesound API key. Better kept out of this file: set FREESOUND_API_KEY, or paste the key in the studio, which keeps it in the workspace. */
+          apiKey: z.string().default(""),
+          endpoint: z.string().default("https://freesound.org/apiv2"),
+          timeoutSec: z.number().positive().max(300).default(30),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
   /** Port of the local GUI server. */
   port: z.number().int().min(1024).max(65535).default(4600),
 });
@@ -255,7 +310,11 @@ export interface PipelineConfig {
 }
 
 export type ConfigOverrides = Partial<Omit<PipelineConfig, "voice" | "render" | "animator" | "studio">> & {
-  studio?: Partial<Omit<StudioConfig, "images" | "photos">> & { images?: Partial<StudioConfig["images"]>; photos?: Partial<StudioConfig["photos"]> };
+  studio?: Partial<Omit<StudioConfig, "images" | "photos" | "sounds">> & {
+    images?: Partial<StudioConfig["images"]>;
+    photos?: Partial<StudioConfig["photos"]>;
+    sounds?: Partial<Omit<StudioConfig["sounds"], "freesound" | "stableAudio" | "mmaudio">> & { freesound?: Partial<StudioConfig["sounds"]["freesound"]>; stableAudio?: Partial<StudioConfig["sounds"]["stableAudio"]>; mmaudio?: Partial<StudioConfig["sounds"]["mmaudio"]> };
+  };
   voice?: Partial<VoiceConfig>;
   render?: Partial<RenderConfig>;
   animator?: Partial<AnimatorConfig>;
@@ -316,6 +375,13 @@ export function loadConfig(overrides: ConfigOverrides = {}): PipelineConfig {
       ...(runner === "mock" ? { engine: "mock" } : {}),
       ...(process.env.STUDIO_PHOTO_ENGINE ? { engine: process.env.STUDIO_PHOTO_ENGINE } : {}),
       ...(overrides.studio?.photos ?? {}),
+    },
+    sounds: {
+      ...((file.studio?.sounds as object | undefined) ?? {}),
+      // The stand-in runner calls nobody and starts no model.
+      ...(runner === "mock" ? { engine: "mock" } : {}),
+      ...(process.env.STUDIO_SOUND_ENGINE ? { engine: process.env.STUDIO_SOUND_ENGINE } : {}),
+      ...(overrides.studio?.sounds ?? {}),
     },
   });
 

@@ -9,6 +9,7 @@ export const SCRIPT_PROMPT = `Write the complete narration script for this video
 - One paragraph per thought, one to three sentences each, with an empty line between paragraphs.
 - Directly under each paragraph, one line in square brackets starting with "Visual:" that says what is on screen while it is spoken. The video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. When something returns later, call it by the same name each time.
 - Start each chapter with a line "## " and a short title, with no number.
+- "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.`;
 
@@ -34,7 +35,8 @@ export const JSON_PROMPT = `Write the complete script for this video and output 
           "narration": "Exactly what the narrator says in this scene.",
           "visual": "What is on screen and what moves while it is said.",
           "endsOn": "The last frame: each thing on screen and where it sits.",
-          "transition": "cut"
+          "transition": "cut",
+          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" }
         }
       ]
     }
@@ -46,6 +48,7 @@ Rules:
 - "visual": the video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. Call a thing that returns by the same name every time.
 - "endsOn": what the viewer sees in the scene's last frame, naming each thing and where it sits (left, centre, right, top, bottom).
 - "transition" says how the scene's picture starts. "continue": the picture of the scene before stays and this scene adds to it or changes it; use it whenever the narration goes on about the same thing. "match": the last frame of the scene before reshapes into this scene's picture. "cut": a completely new picture. The first scene is "cut". For "continue" and "match", "visual" says only what is added or changed.
+- "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
 - Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.`;
@@ -60,7 +63,8 @@ const JSON_EXAMPLE = `{
           "narration": "Three satellites agree on one point, and that point is you.",
           "visual": "Three satellites top left, a receiver on the right. A ring grows from each until all three meet at the receiver.",
           "endsOn": "Three satellites top left, three rings crossing at one dot on the receiver, right.",
-          "transition": "cut"
+          "transition": "cut",
+          "sfx": { "cue": "soft radio beeps from space", "at": "start", "volume": "low" }
         },
         {
           "narration": "But three are not enough. A fourth is needed.",
@@ -120,7 +124,8 @@ export function ScriptFormat() {
         <summary>With pictures and transitions: the JSON script, and what to ask ChatGPT</summary>
         <p className="small">
           The surest way. Each scene names its <code>narration</code>, its <code>visual</code>, what it <code>endsOn</code> and its <code>transition</code>: <code>cut</code> for a new picture, <code>continue</code> when the same picture carries
-          on, <code>match</code> when the last frame reshapes into the next picture. Only these fields are read, so a page number, a header or the chat around the JSON never ends up in a scene. Only <code>narration</code> is required.
+          on, <code>match</code> when the last frame reshapes into the next picture. A scene may also carry <code>sfx</code>, a sound effect heard in it: what is heard, when (<code>start</code>, <code>end</code> or seconds) and how
+          loud (<code>low</code>, <code>medium</code>, <code>high</code>). Only these fields are read, so a page number, a header or the chat around the JSON never ends up in a scene. Only <code>narration</code> is required.
         </p>
         <pre className="brief small">{JSON_EXAMPLE}</pre>
         <p className="small">
@@ -133,7 +138,7 @@ export function ScriptFormat() {
         <summary>As plain text</summary>
         <p className="small">
           Paragraphs of narration with an empty line between them: every word is spoken as written. Under a paragraph you may put a line <code>[Visual: …]</code> saying what is on screen while it is said, <code>[Ends on: …]</code> for its last
-          frame, <code>[Transition: continue]</code> for how its picture starts, and a line starting with <code>## </code> where a chapter begins. All are optional. Any other line in square brackets, such as <code>[music]</code>, is left out, and
+          frame, <code>[Transition: continue]</code> for how its picture starts, <code>[Sound: airplane flyover | start | low]</code> for a sound effect heard in it, and a line starting with <code>## </code> where a chapter begins. All are optional. Any other line in square brackets, such as <code>[music]</code>, is left out, and
           so are page numbers and a header repeated down the pages.
         </p>
         <pre className="brief small">{EXAMPLE}</pre>
@@ -209,6 +214,7 @@ export function ScriptBox({ value, onChange, rows = 10 }: { value: string; onCha
                 {preview.chapters ? `${preview.chapters} ${preview.chapters === 1 ? "chapter" : "chapters"}` : "Claude chooses the chapters"} · {preview.scenes} {preview.format === "json" ? (preview.scenes === 1 ? "scene" : "scenes") : preview.scenes === 1 ? "paragraph" : "paragraphs"} ·{" "}
                 {preview.notes ? `${preview.notes} with a visual note` : "no visual notes, so Claude chooses every picture"}
                 {preview.transitions ? ` · ${preview.transitions} that carry on from the picture before` : ""}
+                {preview.sounds ? ` · ${preview.sounds} sound ${preview.sounds === 1 ? "effect" : "effects"}` : ""}
               </p>
               <p className="muted">It begins: “{preview.opening}”</p>
             </>
@@ -304,7 +310,7 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
       {own && !editing && (
         <>
           <p className="small">
-            This video is built from your script: {own.words.toLocaleString("en")} words, about {duration(own.spokenSec)}, {own.notes ? `${own.notes} visual ${own.notes === 1 ? "note" : "notes"}` : "no visual notes"}{own.transitions ? `, ${own.transitions} ${own.transitions === 1 ? "scene carries" : "scenes carry"} on from the picture before` : ""}. Its length follows the script.
+            This video is built from your script: {own.words.toLocaleString("en")} words, about {duration(own.spokenSec)}, {own.notes ? `${own.notes} visual ${own.notes === 1 ? "note" : "notes"}` : "no visual notes"}{own.transitions ? `, ${own.transitions} ${own.transitions === 1 ? "scene carries" : "scenes carry"} on from the picture before` : ""}{own.sounds ? `, ${own.sounds} sound ${own.sounds === 1 ? "effect" : "effects"}` : ""}. Its length follows the script.
           </p>
           {rewritten && <p className="notice small">The script changed after the outline was written. Start the outline again so it is planned from the script as it is now.</p>}
           {canChange ? (

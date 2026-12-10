@@ -147,8 +147,8 @@ test("a spec's sound effects must be one of the studio's sounds or a short sound
   };
   assert.deepEqual(problems([{ sound: "pop", at: { cue: "sat" } }, { sound: "ding", at: { sec: 2 }, volume: 0.3 }]), []);
   assert.match(problems([{ sound: "explosion", at: { cue: "sat" } }]).join(), /sfx\.0\.sound/);
-  assert.match(problems([{ at: { cue: "sat" } }]).join(), /exactly one of sound or assetId/);
-  assert.match(problems([{ sound: "pop", assetId: "as_x", at: { cue: "sat" } }]).join(), /exactly one of sound or assetId/);
+  assert.match(problems([{ at: { cue: "sat" } }]).join(), /exactly one of sound, assetId or describe/);
+  assert.match(problems([{ sound: "pop", assetId: "as_x", at: { cue: "sat" } }]).join(), /exactly one of sound, assetId or describe/);
   assert.match(problems([{ sound: "pop", at: { cue: "nowhere" } }]).join(), /no cue with the id "nowhere"/);
   assert.match(problems([{ assetId: "as_missing", at: { sec: 1 } }]).join(), /no asset with the id "as_missing"/);
   // A long file is music, not an effect.
@@ -378,7 +378,7 @@ test("the sound settings are changed from the page, one group at a time", async 
   try {
     const project = createProject(studio, { description: DESCRIPTION, targetDurationSec: 60 });
     assert.deepEqual(project.settings.music, { assetId: null, volume: 0.12, duck: true, gapVolume: 0.4 });
-    assert.deepEqual(project.settings.sfx, { enabled: true, volume: 1 });
+    assert.deepEqual(project.settings.sfx, { enabled: true, volume: 1, duck: true, underVoice: 0.4 });
     assert.equal((await patch(project.slug, { music: { volume: 0.2 } })).status, 200);
     assert.equal((await patch(project.slug, { sfx: { enabled: false } })).status, 200);
     assert.equal((await patch(project.slug, { music: { gapVolume: 7 } })).status, 400);
@@ -388,7 +388,7 @@ test("the sound settings are changed from the page, one group at a time", async 
     assert.deepEqual(getProject(studio, project.id).settings.voice, { ...project.settings.voice, volume: 1.3 });
     const now = getProject(studio, project.id).settings;
     assert.deepEqual(now.music, { assetId: null, volume: 0.2, duck: true, gapVolume: 0.4 });
-    assert.deepEqual(now.sfx, { enabled: false, volume: 1 });
+    assert.deepEqual(now.sfx, { enabled: false, volume: 1, duck: true, underVoice: 0.4 });
     assert.deepEqual(now.theme, project.settings.theme);
   } finally {
     await server.close();

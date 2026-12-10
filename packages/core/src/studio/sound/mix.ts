@@ -2,13 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadPronunciations } from "../../voice/text.js";
 import { ffmpeg, ffmpegStream } from "../media/ffmpeg.js";
-import { layVoiceTrack, readWav, wavHeader, wavLayout } from "../media/wav.js";
+import { layVoiceTrack, readWav, resample, wavHeader, wavLayout } from "../media/wav.js";
 import type { Studio } from "../studio.js";
 import { findAsset, type Asset } from "../store/assets.js";
 import { projectPaths, type Project } from "../store/projects.js";
+import { getClip } from "../store/clips.js";
 import { getVersion, type SceneVersion } from "../store/scenes.js";
 import { cueFrames, getVoiceTrack, type VoiceTrack } from "../voice.js";
+import { MAX_SYNC_SEC } from "../model/scene.js";
 import { builtInSound } from "./builtin.js";
+import { ensureSounds, keptSound, soundKey, type SoundWant } from "./described.js";
 import { Limiter, LoudnessMeter, TARGET_LUFS, VOICE_TRACK_LUFS, fromDb, levelGain, toDb } from "./loudness.js";
 
 /** Everything is mixed at this rate. */
@@ -44,6 +47,31 @@ export interface SfxEvent {
   gain: number;
   /** What it is, for logs and the scene page. */
   label: string;
+  /** A longer sound, which is turned down while the narrator speaks. The short built-in sounds are not: they land on a word. */
+  duck?: boolean;
+}
+
+/** A sound longer than this is background to the voice, not a mark on a word. */
+const DUCK_FROM_SEC = 1;
+
+/**
+ * The described sounds of a scene version as they are asked for: the words, the length,
+ * and for a sound that follows the picture, the clip to watch. Its place in the list is its
+ * place in the spec's "sfx".
+ */
+export function describedSounds(studio: Studio, project: Project, version: SceneVersion, track: Pick<VoiceTrack, "durationSec">): (SoundWant | undefined)[] {
+  return version.spec.sfx.map((sfx) => {
+    if (!sfx.describe) return undefined;
+    if (!sfx.sync) return { describe: sfx.describe, ...(sfx.durationSec ? { durationSec: sfx.durationSec } : {}) };
+    const clip = getClip(studio, version.id, "final") ?? getClip(studio, version.id, "preview");
+    const file = clip ? projectPaths(studio, project).abs(clip.path) : undefined;
+    return {
+      describe: sfx.describe,
+      durationSec: Math.min(MAX_SYNC_SEC, Math.max(1, track.durationSec)),
+      // The picture is this version's, whichever size it was rendered at.
+      ...(file && fs.existsSync(file) ? { picture: { file, key: `${version.id}:${version.sourceHash ?? ""}` } } : {}),
+    };
+  });
 }
 
 /**
@@ -57,9 +85,10 @@ export async function sceneSfx(studio: Studio, project: Project, version: SceneV
   const cues = cueFrames(spec.cues, track, project.fps, await loadPronunciations(studio.config));
   const master = project.settings.sfx.volume;
   const events: SfxEvent[] = [];
-  for (const sfx of spec.sfx) {
+  const described = describedSounds(studio, project, version, track);
+  for (const [i, sfx] of spec.sfx.entries()) {
     const frame = sfx.at.cue !== undefined ? (cues.find((c) => c.id === sfx.at.cue)?.startFrame ?? 0) : Math.round((sfx.at.sec ?? 0) * project.fps);
-    const atSec = frame / project.fps;
+    let atSec = frame / project.fps;
     if (atSec >= track.durationSec) continue;
     let samples: Float32Array;
     let leadSec = 0;
@@ -69,6 +98,15 @@ export async function sceneSfx(studio: Studio, project: Project, version: SceneV
       samples = sound.samples;
       leadSec = sound.leadSec;
       label = sfx.sound;
+    } else if (sfx.describe) {
+      // Made or found before the mix (see buildSoundtrack). One that could not be had is left out.
+      const kept = keptSound(studio, soundKey(described[i]!));
+      if (!kept) continue;
+      const pcm = readWav(kept.file);
+      samples = Float32Array.from(pcm.sampleRate === MIX_RATE ? pcm.samples : resample(pcm, MIX_RATE).samples, (v) => v / 32768);
+      // A sound made to the picture runs with the scene from its first frame.
+      if (kept.synced) atSec = 0;
+      label = sfx.describe;
     } else {
       const asset = sfx.assetId ? findAsset(studio, project.id, sfx.assetId) : undefined;
       if (!asset) continue; // The scene's check reports a missing file; the mix goes on without it.
@@ -76,7 +114,7 @@ export async function sceneSfx(studio: Studio, project: Project, version: SceneV
       samples = Float32Array.from(pcm.samples, (v) => v / 32768);
       label = asset.label;
     }
-    events.push({ atSec, startSec: Math.max(0, atSec - leadSec), samples, gain: sfx.volume * master, label });
+    events.push({ atSec, startSec: Math.max(0, atSec - leadSec), samples, gain: sfx.volume * master, label, ...(samples.length > DUCK_FROM_SEC * MIX_RATE ? { duck: true } : {}) });
   }
   return events;
 }
@@ -84,9 +122,10 @@ export async function sceneSfx(studio: Studio, project: Project, version: SceneV
 /**
  * Write sound effects into one mono track of `totalSec`, a second at a time, so the track
  * of a long video never has to fit in memory. Sounds that overlap add up; a sound that
- * rings on past the end is cut there.
+ * rings on past the end is cut there. With `under`, the longer sounds (see SfxEvent.duck)
+ * follow that envelope: down while somebody speaks, back up in the pauses.
  */
-export function laySfx(events: SfxEvent[], totalSec: number, outFile: string): void {
+export function laySfx(events: SfxEvent[], totalSec: number, outFile: string, under?: Breakpoint[]): void {
   const total = Math.round(totalSec * MIX_RATE);
   const placed = events.map((e) => ({ ...e, start: Math.round(e.startSec * MIX_RATE) })).sort((a, b) => a.start - b.start);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -94,15 +133,29 @@ export function laySfx(events: SfxEvent[], totalSec: number, outFile: string): v
   try {
     fs.writeSync(out, wavHeader(MIX_RATE, total));
     const block = new Float32Array(MIX_RATE);
+    const level = new Float32Array(MIX_RATE);
     const bytes = Buffer.alloc(block.length * 2);
+    let point = 1; // the envelope corner the current sample lies before
     for (let from = 0; from < total; from += block.length) {
       const length = Math.min(block.length, total - from);
       block.fill(0);
-      for (const e of placed) {
-        if (e.start >= from + length) break;
+      const inBlock = placed.filter((e) => e.start < from + length && e.start + e.samples.length > from);
+      if (under && under.length > 1 && inBlock.some((e) => e.duck)) {
+        for (let i = 0; i < length; i++) {
+          const sec = (from + i) / MIX_RATE;
+          while (point < under.length - 1 && under[point]!.sec < sec) point++;
+          const a = under[point - 1]!;
+          const b = under[point]!;
+          level[i] = b.sec <= a.sec || sec >= b.sec ? b.gain : sec <= a.sec ? a.gain : a.gain + ((b.gain - a.gain) * (sec - a.sec)) / (b.sec - a.sec);
+        }
+      } else {
+        level.fill(1);
+      }
+      for (const e of inBlock) {
         const first = Math.max(from, e.start);
         const last = Math.min(from + length, e.start + e.samples.length);
-        for (let i = first; i < last; i++) block[i - from]! += e.samples[i - e.start]! * e.gain;
+        if (e.duck) for (let i = first; i < last; i++) block[i - from]! += e.samples[i - e.start]! * e.gain * level[i - from]!;
+        else for (let i = first; i < last; i++) block[i - from]! += e.samples[i - e.start]! * e.gain;
       }
       for (let i = 0; i < length; i++) bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, block[i]!)) * 32767), i * 2);
       fs.writeSync(out, bytes, 0, length * 2);
@@ -293,6 +346,16 @@ export async function buildSoundtrack(
   const events: SfxEvent[] = [];
   const speech: [number, number][] = [];
   const effectsOn = project.settings.sfx.enabled;
+  if (effectsOn) {
+    // Sounds the scenes describe in words are made or found first, all in one go, so a model is loaded once.
+    const wants: SoundWant[] = [];
+    for (const part of parts) {
+      const version = getVersion(studio, part.versionId);
+      const track = version.voiceTrackId ? getVoiceTrack(studio, version.voiceTrackId) : undefined;
+      if (track) wants.push(...describedSounds(studio, project, version, track).filter((w): w is SoundWant => Boolean(w)));
+    }
+    if (wants.length) await ensureSounds(studio, project, wants, log);
+  }
   for (const part of parts) {
     const version = getVersion(studio, part.versionId);
     const track = version.voiceTrackId ? getVoiceTrack(studio, version.voiceTrackId) : undefined;
@@ -313,8 +376,11 @@ export async function buildSoundtrack(
   const heard = laid.gains.some((g) => g !== 1);
   if (events.length) {
     sound.sfx = path.join(workDir, "sfx.wav");
-    laySfx(events, durationSec, sound.sfx);
-    log(`Placed ${events.length} sound effect(s)`);
+    const fx = project.settings.sfx;
+    const ducked = fx.duck && fx.underVoice < 1 && events.some((e) => e.duck);
+    // Quicker than the music's dip: an effect is short, and should be back as soon as the sentence ends.
+    laySfx(events, durationSec, sound.sfx, ducked ? duckingEnvelope(speech, durationSec, { under: fx.underVoice, full: 1, attackSec: 0.15, holdSec: 0.2, releaseSec: 0.45 }) : undefined);
+    log(`Placed ${events.length} sound effect(s)${ducked ? ", the longer ones turned down under the narration" : ""}`);
   }
   const m = project.settings.music;
   const music = m.assetId ? findAsset(studio, project.id, m.assetId) : undefined;

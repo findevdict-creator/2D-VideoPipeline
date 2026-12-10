@@ -41,7 +41,8 @@ A script can also be pasted as JSON. Each scene then names its own picture, the 
           "narration": "Three satellites agree on one point, and that point is you.",
           "visual": "Three satellites top left, a receiver on the right. A ring grows from each until all three meet at the receiver.",
           "endsOn": "Three satellites top left, three rings crossing at one dot on the receiver, right.",
-          "transition": "cut"
+          "transition": "cut",
+          "sfx": { "cue": "soft radio beeps from space", "at": "start", "volume": "low" }
         },
         {
           "narration": "But three are not enough. A fourth is needed.",
@@ -59,13 +60,14 @@ A script can also be pasted as JSON. Each scene then names its own picture, the 
 - **`visual`**: what is on screen and what moves.
 - **`endsOn`**: the scene's last frame: each thing on screen and where it sits.
 - **`transition`**: how the scene's picture starts. `cut` is a new picture. `continue` keeps the picture of the scene before and carries on in it. `match` starts on the last frame of the scene before and reshapes it into the new picture. Left out, Claude chooses.
+- **`sfx`**: a sound effect heard in the scene, or a list of them: `{ "cue": "airplane flyover", "at": "start", "volume": "low" }`. `cue` says what is heard in a few plain words. `at` is `start`, `end`, a number of seconds, or words of the narration it lands on. `volume` is `low`, `medium`, `high` or a number from 0 to 1. Most scenes need none. The sound is made on your computer or taken from Freesound's public-domain library, when one of the two is set up; otherwise it is left out.
 - **`chapters`** may be left out: give `scenes` at the top and Claude chooses where the chapters fall.
 
 Only these fields are read. A page number, a header, an extra field or the chat's own words around the JSON never become narration; fields that were not read are listed when you paste. The reader is forgiving about how a chat hands JSON over: text before and after it, a code fence, curly quotation marks and trailing commas are all dealt with. A scene without narration is left out, and you are told.
 
 A scene marked `continue` or `match` is built after the scene before it, starts from that scene's last frame, and opens without a fade. Both scenes are then made the same way (both as 2D scenes, or both as Manim scenes, and so on); an image or a clip always starts a new picture.
 
-The studio keeps the script as plain text in the format above, with two more lines under a paragraph: `[Ends on: …]` and `[Transition: continue]`. You can write those by hand too.
+The studio keeps the script as plain text in the format above, with three more lines under a paragraph: `[Ends on: …]`, `[Transition: continue]` and `[Sound: airplane flyover | start | low]`. You can write those by hand too.
 
 ### What to ask ChatGPT for a JSON script
 
@@ -83,7 +85,8 @@ Write the complete script for this video and output it as JSON only, with nothin
           "narration": "Exactly what the narrator says in this scene.",
           "visual": "What is on screen and what moves while it is said.",
           "endsOn": "The last frame: each thing on screen and where it sits.",
-          "transition": "cut"
+          "transition": "cut",
+          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" }
         }
       ]
     }
@@ -95,6 +98,7 @@ Rules:
 - "visual": the video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. Call a thing that returns by the same name every time.
 - "endsOn": what the viewer sees in the scene's last frame, naming each thing and where it sits (left, centre, right, top, bottom).
 - "transition" says how the scene's picture starts. "continue": the picture of the scene before stays and this scene adds to it or changes it; use it whenever the narration goes on about the same thing. "match": the last frame of the scene before reshapes into this scene's picture. "cut": a completely new picture. The first scene is "cut". For "continue" and "match", "visual" says only what is added or changed.
+- "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
 - Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.
@@ -124,6 +128,7 @@ Write the complete narration script for this video as plain text, in this exact 
 - One paragraph per thought, one to three sentences each, with an empty line between paragraphs.
 - Directly under each paragraph, one line in square brackets starting with "Visual:" that says what is on screen while it is spoken. The video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. When something returns later, call it by the same name each time.
 - Start each chapter with a line "## " and a short title, with no number.
+- "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.
 ```

@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { withGpu } from "./gpuGate.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -135,6 +136,11 @@ export function forgetBlenderStatus() {
 
 /** Run one job in Python. Stops it when it takes longer than the limit. */
 export function runBlender(config: PipelineConfig, job: Record<string, unknown>, cwd: string, timeoutSec: number, onProgress?: (done: number, total: number) => void): Promise<BlenderAnswer> {
+  // Blender shares the graphics card with other renders, and waits while a sound model has it to itself.
+  return withGpu("shared", { who: "Blender" }, () => startBlender(config, job, cwd, timeoutSec, onProgress));
+}
+
+function startBlender(config: PipelineConfig, job: Record<string, unknown>, cwd: string, timeoutSec: number, onProgress?: (done: number, total: number) => void): Promise<BlenderAnswer> {
   const python = resolveBlenderPython(config);
   fs.mkdirSync(cwd, { recursive: true });
   return new Promise((resolve, reject) => {
