@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, settingsApi, type GroupSummary, type ProjectSummary } from "./api";
 import { ScriptBox, ScriptFormat, scriptEstimate } from "./OwnScript";
+import { StylePicker } from "./StylePicker";
 import { ago, Chip, duration, Link, stagesOf, useAction, useRoute, useToast, useView, ViewToggle } from "./ui";
 
 /** Lengths offered by name. Any other length, from 10 seconds to 60 minutes, is typed in. */
@@ -74,6 +75,8 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   const [advice, setAdvice] = useState<{ seconds: number; reason: string; for: string }>();
   const [asking, setAsking] = useState(false);
   const [aspect, setAspect] = useState("16:9");
+  /** The look the whole video is made in. "studio-default" is the studio's own, and every Short of the video shares what is chosen here. */
+  const [filmStyle, setFilmStyle] = useState("studio-default");
   const [into, setInto] = useState(group ?? "");
   const [newGroup, setNewGroup] = useState("");
   /** "": the full video only. "with": Shorts are planned next to it. "first": only the Shorts are made until the full video is asked for. */
@@ -134,7 +137,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           groupId = (await api.createGroup({ name: newGroup.trim() })).slug;
           onGroupsChanged?.();
         }
-        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
+        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, filmStyle, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
         if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again under Shorts in the video's sidebar.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Shorts in the video's sidebar.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
@@ -264,6 +267,10 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             <option value="9:16">Tall (9:16)</option>
             <option value="1:1">Square (1:1)</option>
           </select>
+        </label>
+        <label className="new-style">
+          Style
+          <StylePicker value={filmStyle} onChange={setFilmStyle} disabled={busy} />
         </label>
         {!ownScript && (
           <button className="btn" disabled={busy || description.trim().length < 10} onClick={recommend} title="Claude reads your description and suggests a length. You can change it before you start.">

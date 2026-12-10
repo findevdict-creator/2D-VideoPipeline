@@ -8,6 +8,7 @@
  * What was picked is copied into the Short's own folder, under "from-scenes", so the Short
  * stays complete in itself and a later change to the long video does not shift it.
  */
+import { isFilmStyle } from "./model/filmStyle.js";
 import fs from "node:fs";
 import path from "node:path";
 import { askClaude } from "./length.js";
@@ -203,7 +204,7 @@ export async function createShortFromScenes(studio: Studio, projectId: string, r
       aspect: "9:16",
       targetDurationSec: lengthSec,
       fps: of.fps,
-      settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked ? { theme } : {}) },
+      settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked || isFilmStyle(theme.filmStyle) ? { theme } : {}) },
       groupId: of.groupId ?? undefined,
     },
     { shortOf: of.id, shortIdea: `Built from ${picked.length === 1 ? "1 scene" : `${picked.length} scenes`} of the long video. ${clean(about)}`.trim().slice(0, 300), sharesLook: true },

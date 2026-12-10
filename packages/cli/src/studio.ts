@@ -32,7 +32,9 @@ import { REFERENCE_ROLES } from "@studio/core/studio/model/asset";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { importAsset, listAssets, listProjectReferences, setProjectReference, setSceneReference } from "@studio/core/studio/store/assets";
 import { clock, referenceKeyframes } from "@studio/core/studio/assets/keyframes";
+import { filmStyle, filmStyleGroups } from "@studio/core/studio/model/filmStyle";
 import { LOOKS, MAX_DURATION_SEC, MIN_DURATION_SEC, PALETTE_KEYS, PALETTE_USE, PALETTES } from "@studio/core/studio/model/project";
+import { setFilmStyle } from "@studio/core/studio/settings";
 import { assemble } from "@studio/core/studio/assemble";
 import { recommendLength } from "@studio/core/studio/length";
 import { prepareDocument } from "@studio/core/studio/documents";
@@ -75,6 +77,8 @@ Usage:
   npm run studio -- link <project> <address>         add an article or a YouTube video by its address (--about: the video is about it; --like: make the video like it; --note)
   npm run studio -- keyframes <project> <asset>      one frame of each shot of a reference video, and a contact sheet
   npm run studio -- reference <project> <scene> <asset>   attach a reference to one scene (--reference <role>, --at <seconds>, --note; "none" as the role removes it)
+  npm run studio -- styles [word]                    list the 100 styles a video can be made in
+  npm run studio -- style <project> [id]             show or change the style the video is made in
   npm run studio -- look <project> <clean|hand-drawn>     change the look; scenes already drawn are marked out of date
   npm run studio -- colours <project> [scheme] [name=#hex ...] [font="Name"]   show or change the colours and font; "claude" lets Claude choose again
   npm run studio -- music <project> <asset|file|off>      choose the music (--volume under the voice, --pause-volume in pauses, --steady for no dipping)
@@ -458,6 +462,35 @@ async function run(
     if (!(LOOKS as readonly string[]).includes(look)) throw new Error(`The look is one of: ${LOOKS.join(", ")}`);
     const stale = setTheme(studio, project.id, { ...project.settings.theme, look: look as (typeof LOOKS)[number] });
     console.log(`The look is now ${look}.${stale.length ? ` ${stale.length} scene(s) were drawn in the old one: npm run studio -- refresh ${project.slug}` : ""}`);
+    return;
+  }
+  if (command === "style" || command === "styles") {
+    const words = rest.slice(command === "styles" ? 0 : 1);
+    // With no video, or as "styles", it lists what there is, searched by a word if one is given.
+    if (command === "styles" || !rest[0]) {
+      const query = words.join(" ").toLowerCase();
+      for (const { group, styles } of filmStyleGroups()) {
+        const found = styles.filter((s) => !query || [s.name, s.nameCn, s.group, s.logline, ...s.suits].join(" ").toLowerCase().includes(query));
+        if (!found.length) continue;
+        console.log(`\n${group}`);
+        for (const s of found) console.log(`  ${s.id.padEnd(24)} ${s.name}${s.nameCn ? ` · ${s.nameCn}` : ""} — ${s.logline}`);
+      }
+      console.log(`\nMake a video in one: npm run studio -- style <project> <id>`);
+      return;
+    }
+    const project = getProject(studio, required(rest[0], "project"));
+    const id = words[0];
+    if (!id) {
+      const style = filmStyle(project.settings.theme.filmStyle);
+      console.log(`"${project.title}" is made in ${style.name}${style.nameCn ? ` · ${style.nameCn}` : ""} (${style.id}).`);
+      console.log(`  ${style.logline}`);
+      console.log(`Change it: npm run studio -- style ${project.slug} <id>, or list them: npm run studio -- styles [word]`);
+      return;
+    }
+    const done = setFilmStyle(studio, { level: "video", id: project.id }, id);
+    const style = filmStyle(getProject(studio, project.id).settings.theme.filmStyle);
+    console.log(`"${project.title}" is now made in ${style.name}. Its colours, font and line style are the style's own.`);
+    if (done.stale.length) console.log(`${done.stale.length} scene(s) were drawn in the old look: npm run studio -- refresh ${project.slug}`);
     return;
   }
   if (command === "colours" || command === "colors") {

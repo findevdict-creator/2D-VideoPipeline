@@ -2,7 +2,7 @@
 
 A studio for making explainer videos scene by scene. You describe the video. Claude plans it, builds every scene as its own small animation, and you review each scene by itself: approve it, or say what should change and only that scene is rebuilt.
 
-**Status:** all five phases of the scene studio are complete: projects, a local database, per-scene clips, your own images and video clips, an MCP server that Claude works through, parallel scene building, a GUI, five ways to make a scene (2D animation, 3D with react-three-fiber including models you made in Blender, Manim, images and video clips), and long videos that are written, approved, built and previewed one chapter at a time, with work that waits out Claude's usage limit and carries on by itself, references attached to single scenes, characters that stay the same from scene to scene, a hand-drawn look, sound effects on the narrator's words, music that dips under the voice, two versions of a scene compared side by side, and export as 16:9, as 9:16 for Shorts and Reels, or square, each as a package ready to upload. The original command-line pipeline still works and is described [further down](#the-original-pipeline).
+**Status:** all five phases of the scene studio are complete: projects, a local database, per-scene clips, your own images and video clips, an MCP server that Claude works through, parallel scene building, a GUI, five ways to make a scene (2D animation, 3D with react-three-fiber including models you made in Blender, Manim, images and video clips), 100 looks a video can be made in, from the studio's own clean explainer style to 99 film styles such as chalkboard, paper-cut or pixel art, and long videos that are written, approved, built and previewed one chapter at a time, with work that waits out Claude's usage limit and carries on by itself, references attached to single scenes, characters that stay the same from scene to scene, a hand-drawn look, sound effects on the narrator's words, music that dips under the voice, two versions of a scene compared side by side, and export as 16:9, as 9:16 for Shorts and Reels, or square, each as a package ready to upload. The original command-line pipeline still works and is described [further down](#the-original-pipeline).
 
 ## Quick start
 
@@ -416,9 +416,23 @@ npm run studio -- voice <project> clone.my-voice
 
 Licences, for videos you earn money from: Kokoro and KokoClone are Apache 2.0, Kanade and Chatterbox are MIT, and all four allow commercial use. Chatterbox adds an inaudible watermark to what it speaks (Resemble's Perth), which marks the audio as machine-made. YouTube asks you to disclose realistic altered or synthetic content; narration in a clone of your own voice is yours to judge against that rule.
 
+### Styles: the look the whole video is made in
+
+Every video is made in a **style**, chosen on the new-video form and changeable later under **Settings → Look → Style**. The studio's own clean explainer look is the default, so a video you made before styles existed is untouched. Beside it there are 99 film styles, in fifteen families: Chalkboard, Watercolor, Paper-cut Lightbox, Woodcut, Risograph, Blueprint, Isometric Infographic, Swiss Motion Graphics, 1930s Rubber Hose, 16-bit Pixel RPG, Oscilloscope Math, Low-poly Island, Thermal Camera, 3D Map Explainer and the rest. The picker searches them by name (English or Chinese), by what each suits and by what it looks like, and shows each style's six colours.
+
+A style is a written guide, not a filter. Choosing one:
+
+- sets the video's six colours, its font and its line style (clean or hand-drawn) to the style's own, and keeps them: when Claude writes the bible it builds the rulebook around them instead of choosing its own;
+- is given to every stage that decides a picture. The bible writes the style out for this video's subject; shared parts and characters are drawn in it; each chapter's scene list describes pictures that style would make, and prefers the scene types it suits; each scene is built to its surfaces, line, colour, type, motion and joins; the thumbnail is designed in it.
+- leaves the words alone. Narration, your own script and an approved script are never touched by a style.
+
+Colours you choose yourself outrank the style: they stay, and only the line style follows it. Every Short of a video is made in that video's style. Going back to "Studio default" lets Claude choose colours and a font again. Changing the style marks scenes already drawn as out of date, and "Render all again" on the Scenes tab redraws them.
+
+The 99 styles are adapted from the style guides of [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) by Lemomo (LemoLab), under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), and changed for this studio. [`STYLE-CREDITS.md`](STYLE-CREDITS.md) says what was taken, what was changed and what the licence allows: in short, non-commercial use and your own films are covered, and putting them into a product needs a licence from LemoLab.
+
 ### Colours and font
 
-Claude chooses six colours and a font when it writes the bible. You can choose them yourself instead, at any stage, under **Plan → Look → Change colours and font**: pick a ready-made scheme (Midnight, Paper, Chalkboard, Sunset, Forest, Black and white, Pastel, Blueprint), or set any of the six colours with a colour picker or a hex code, and type a font. A sample shows the combination before you save, and the studio warns when text would be hard to read.
+Claude chooses six colours and a font when it writes the bible, unless the video is made in a style, whose colours it keeps. You can choose them yourself instead, at any stage, under **Plan → Look → Change colours and font**: pick a ready-made scheme (Midnight, Paper, Chalkboard, Sunset, Forest, Black and white, Pastel, Blueprint), or set any of the six colours with a colour picker or a hex code, and type a font. A sample shows the combination before you save, and the studio warns when text would be hard to read.
 
 Once you have chosen, Claude keeps your colours and font and writes the bible around them, including when you ask it to revise the bible. "Let Claude choose again" hands the choice back. Choose before you approve the outline if you want the whole video built in your colours from the start.
 
@@ -435,7 +449,7 @@ Scenes take their colours from the theme, so scenes already drawn only need rend
 
 ### The hand-drawn look
 
-Under **Plan → Look → Lines**, a video can be drawn clean or hand-drawn. Hand-drawn makes every edge waver slightly and redraws the wobble a few times a second, the way a line drawn again for each frame does. Captions stay sharp. It applies to 2D, 3D and image scenes, not to video clips and Manim scenes.
+Under **Plan → Look → Lines**, a video can be drawn clean or hand-drawn. A chosen style sets this itself. Hand-drawn makes every edge waver slightly and redraws the wobble a few times a second, the way a line drawn again for each frame does. Captions stay sharp. It applies to 2D, 3D and image scenes, not to video clips and Manim scenes.
 
 Changing the look, the colours or the font marks the scenes already drawn as out of date, and "Render all again" on the Scenes tab redraws them without a Claude run.
 
@@ -752,13 +766,13 @@ Projects live in a **workspace** folder outside the repository: `~/VideoStudio` 
 
 The database is the record of what exists and what state it is in. The files are the things themselves, so you can open any scene file or clip directly.
 
-Some settings belong to a project and are changed in the GUI or with the commands above, not in the settings file: the kinds of scene Claude may use, the colours, font and look, the voice volume, the music and its two levels, and whether sound effects play.
+Some settings belong to a project and are changed in the GUI or with the commands above, not in the settings file: the kinds of scene Claude may use, the style, the colours, font and look, the voice volume, the music and its two levels, and whether sound effects play.
 
 The GUI's server listens on your own computer only (`127.0.0.1`) and refuses requests that come from other websites.
 
 ### Settings: set once, changed per video
 
-Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, colours, font and look, writing guidance, music and sound effects, narration in other languages, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
+Almost every choice the studio makes is a setting: the 3D engine and Blender's render choices, the narrator, pace and pauses, captions and their style, the style the video is made in, colours, font and look, writing guidance, music and sound effects, narration in other languages, which scene types Claude may use, video quality, how many Shorts and how long, and the rules of the checks.
 
 **Global settings**, top right, is where they are set once. Every video in every project uses them, and a video keeps no copy: change a global setting and every video follows, including the ones that already exist.
 

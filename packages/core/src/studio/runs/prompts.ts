@@ -1,4 +1,5 @@
 import { BLENDER_EXAMPLE, BLENDER_README, CARTOON_EXAMPLE, CARTOON_README, STORY_GUIDE, DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
+import { filmStyle, filmStyleBrief, isFilmStyle, type FilmStyle } from "../model/filmStyle.js";
 import type { Project } from "../store/projects.js";
 import type { AgentRun, RunKind } from "../store/runs.js";
 
@@ -314,13 +315,60 @@ const STORY_SHORT_NOTE: Partial<Record<RunKind, string>> = {
   scene: `This story is a YouTube Short, shown upright on a phone with the app's buttons and labels over it. Read "The frame" in the Shorts guide at ${SHORTS_GUIDE}: keep faces and everything that matters inside the middle of the frame, clear of the top fifth, the bottom fifth and the right edge. In a vertical frame two characters stand close together, and a close shot is of one.`,
 };
 
+/**
+ * What a stage is told when the video is made in a film style. The style is the look of the
+ * whole video, so every stage that decides a picture reads the part of it that it acts on.
+ * Nothing here touches the narration.
+ */
+function styleNote(kind: RunKind, style: FilmStyle): string | undefined {
+  const g = style.guide;
+  switch (kind) {
+    case "outline":
+      return `This video is made in a film style: ${style.name}. ${g.essence} The pictures of every chapter are drawn that way, so plan chapters whose pictures that look can carry. The words are written as they always are.`;
+    case "bible":
+      return `This video is made in a film style, "${style.name}", and your bible is that style written out for this video.
+
+${filmStyleBrief(style)}
+
+The studio has already set the theme to this style's own six colours, its font and its line style ("${style.look}"), and theme_set keeps them whatever you pass, unless the person chose colours of their own, which outrank the style. So call theme_set with the theme project_get gives you, changing only "visualStyle" and "iconStyle", which you write in this style's own terms. The bible's Look and Motion sections say what the style means in practice for this video's subject, concretely enough that someone who reads only the bible draws in the style; its Recurring things are things this style would draw. Never soften the style towards a plain explainer.`;
+    case "foundation":
+      return `This video is made in the film style "${style.name}", so every shared component and character is drawn in it. ${g.surfaceAndLine} ${g.colour} ${g.typography} Never: ${g.avoid}`;
+    case "chapter":
+      return `This video is made in the film style "${style.name}": ${g.essence} What the viewer sees in each scene is a picture that style would make, described in its own terms, and it names the style's own devices rather than generic diagrams. ${g.camera ? `Framing: ${g.camera} ` : ""}Joins between scenes: ${g.transitions} The scene types that suit this style, best first, are ${style.sceneTypes.join(", ")}; choose from the types project_get allows, and prefer those. The narration is written exactly as it always is: a style changes pictures, never words.`;
+    case "scene":
+      return `This video is made in a film style, "${style.name}". Build your scene in it. Where the bible and this style say the same thing, follow the bible's wording for this video's subject; where this style asks for something the bible leaves open, follow the style.
+
+${filmStyleBrief(style)}`;
+    case "thumbnail":
+      return `This video is made in the film style "${style.name}": ${g.essence} The thumbnail is drawn in that style, and its image brief describes the thing the thumbnail shows without naming colours or a layout. ${g.colour} ${g.typography}`;
+    default:
+      return undefined;
+  }
+}
+
 /** `fromScript`: the video has an approved script, so a chapter run cuts its scene list from it instead of writing the words. `short`: the video is a YouTube Short, which has rules of its own. */
-export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean; /** The thumbnail is also drawn in code, not only described in its image prompt. */ drawThumbnail?: boolean; short?: boolean; /** The video is a story: a cartoon staged from Grease Pencil drawings. */ story?: boolean; /** The person wrote the script themselves: it is planned around and never rewritten. */ ownScript?: boolean } = {}): string {
+export function systemPrompt(
+  kind: RunKind,
+  opts: {
+    fromScript?: boolean;
+    /** The thumbnail is also drawn in code, not only described in its image prompt. */
+    drawThumbnail?: boolean;
+    short?: boolean;
+    /** The video is a story: a cartoon staged from Grease Pencil drawings. */
+    story?: boolean;
+    /** The person wrote the script themselves: it is planned around and never rewritten. */
+    ownScript?: boolean;
+    /** The id of the film style the video is made in. Left out, or "studio-default", for the studio's own look. */
+    filmStyle?: string;
+  } = {},
+): string {
+  const style = isFilmStyle(opts.filmStyle) ? styleNote(kind, filmStyle(opts.filmStyle)) : undefined;
+  const withStyle = (role: string) => (style ? `${role}\n\n${style}` : role);
   if (opts.story) {
     let role = STORY_AGENTS[kind] ?? (kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role);
     if (STORY_NOTE[kind]) role += `\n\n${STORY_NOTE[kind]}`;
     if (opts.short && STORY_SHORT_NOTE[kind]) role += `\n\n${STORY_SHORT_NOTE[kind]}`;
-    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), STORY_COMMON_OPENING)}\n\n${role}\n`;
+    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), STORY_COMMON_OPENING)}\n\n${withStyle(role)}\n`;
   }
   let role = kind === "outline" && opts.ownScript ? OUTLINE_FROM_OWN_SCRIPT : kind === "chapter" && opts.fromScript ? CHAPTER_FROM_SCRIPT : kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role;
   if (opts.ownScript && kind === "bible") role += `\n\n${OWN_SCRIPT_BIBLE}`;
@@ -329,7 +377,7 @@ export function systemPrompt(kind: RunKind, opts: { fromScript?: boolean; /** Th
     role = role.replace(NARRATION_RULES, NARRATION_RULES_SHORT);
     if (SHORT_NOTE[kind]) role += `\n\n${SHORT_NOTE[kind]}`;
   }
-  return `${COMMON}\n\n${role}\n`;
+  return `${COMMON}\n\n${withStyle(role)}\n`;
 }
 
 /** The task for one run: short, because the tools hold the details. */

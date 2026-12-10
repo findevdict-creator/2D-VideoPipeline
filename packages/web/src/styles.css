@@ -650,3 +650,23 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .ask-way summary { font-size: 13px; }
 .ask-way pre { margin: 8px 0 0; }
 .script-more h4 { margin: 12px 0 4px; font-size: 14px; }
+
+/* ---------- The style picker: the look a video is made in ---------- */
+.style-picker { position: relative; display: block; min-width: 260px; }
+.style-chosen { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.style-chosen-name { font-weight: 600; }
+.style-chosen .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-logline { margin: 4px 0 0; max-width: 340px; }
+.style-swatches { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; flex: none; }
+.style-swatch { width: 10px; height: 16px; }
+.style-list { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; right: 0; min-width: 340px; max-height: 60vh; overflow: auto; padding: 10px; display: grid; gap: 6px; box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18); }
+.style-list input[type="search"] { width: 100%; }
+.style-group h4 { margin: 10px 0 4px; }
+.style-options { display: grid; gap: 4px; }
+.style-option { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; padding: 6px 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: inherit; text-align: left; cursor: pointer; }
+.style-option:hover { background: var(--panel-2); }
+.style-option-on { border-color: var(--accent); background: var(--busy-bg); }
+.style-option-name { font-weight: 600; }
+.style-option .style-swatches { grid-row: span 3; }
+.style-option-line { grid-column: 2; }
+.new-style { min-width: 280px; max-width: 340px; }

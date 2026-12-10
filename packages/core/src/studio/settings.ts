@@ -5,6 +5,7 @@
  */
 import { SCENE_TYPES, THREE_SCENE_TYPES, is3d, type SceneType } from "./model/scene.js";
 import { CLAUDE_STAGES, EFFORTS, FONTS, LOOKS, PALETTE_KEYS, ProjectSettingsSchema, THREE_ENGINES, type ClaudeStage, type Effort, type ProjectSettings, type ThreeEngine } from "./model/project.js";
+import { filmStyle, FILM_STYLE_IDS, isFilmStyle } from "./model/filmStyle.js";
 import { blenderStatus } from "./renderers/blender.js";
 import { availableSceneTypes } from "./renderers/registry.js";
 import { getGroup } from "./store/groups.js";
@@ -40,7 +41,8 @@ export interface SettingDef {
   section: string;
   label: string;
   help: string;
-  kind: "choice" | "number" | "boolean" | "text" | "colour" | "list";
+  /** "style" is the film-style picker: one of the styles model/filmStyle.ts lists, chosen from a searchable list of its own. */
+  kind: "choice" | "number" | "boolean" | "text" | "colour" | "list" | "style";
   choices?: { value: string; label: string }[];
   /** For text: values to offer, while any other may be typed. */
   suggestions?: string[];
@@ -118,7 +120,15 @@ export const SETTINGS: SettingDef[] = [
   text("captionStyle.highlight", "Captions", "Spoken-word colour", "The colour of the word being spoken: one of the video's colours by name (accent, primary, secondary, text) or a hex colour.", "scene", ["accent", "primary", "secondary", "text"]),
   num("captionStyle.combineWithinMs", "Captions", "Words per line", "Words spoken within this many milliseconds share a caption line. Higher gives longer lines.", "scene", 200, 5000, 100, "ms"),
 
-  choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
+  {
+    key: "theme.filmStyle",
+    section: "Look",
+    label: "Style",
+    help: "The look the whole video is made in: its surfaces, lines, colour, type, motion and cuts. A style brings its own six colours, font and line style, and the scenes are drawn to it. \"Studio default\" is the studio's own clean explainer look.",
+    kind: "style",
+    lowest: "video",
+  },
+  choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble. A chosen style sets this itself.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
   text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another.", "video", [...FONTS]),
   ...PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" })),
   text("theme.visualStyle", "Look", "Visual style", "One sentence on how scenes are drawn.", "video"),
@@ -379,6 +389,24 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
 
   const above = layersFor(studio, r.target).slice(0, -1);
   const merged = above.reduce<Tree>((tree, layer) => deepMerge(tree, layer.values), {});
+  // A film style brings its own colours, font and line style, so choosing one sets them here
+  // too. Colours and a font the person chose themselves outrank it and are left alone. Going
+  // back to the studio's own look stops setting them, so Claude chooses them again.
+  if ("theme.filmStyle" in (change.set ?? {}) || (change.clear ?? []).includes("theme.filmStyle")) {
+    const style = filmStyle((getPath(own, "theme.filmStyle") ?? getPath(merged, "theme.filmStyle")) as string | undefined);
+    const personsColours = Boolean(getPath(own, "theme.locked") ?? getPath(merged, "theme.locked"));
+    const paletteKeys = PALETTE_KEYS.map((k) => `theme.palette.${k}`);
+    if (isFilmStyle(style.id)) {
+      own = setPath(own, "theme.look", style.look);
+      if (!personsColours) {
+        own = setPath(own, "theme.fontFamily", style.fontFamily);
+        for (const k of PALETTE_KEYS) own = setPath(own, `theme.palette.${k}`, style.palette[k].toUpperCase());
+      }
+    } else {
+      own = unsetPath(own, "theme.look");
+      if (!personsColours) for (const key of ["theme.fontFamily", ...paletteKeys]) own = unsetPath(own, key);
+    }
+  }
   const parsed = ProjectSettingsSchema.safeParse(deepMerge(merged, own));
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
@@ -415,6 +443,16 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
   }
   studio.emit("settings.changed", { projectId: r.target.projectId ?? null, targetId: r.scope.id || null, data: { level: r.scope.level } });
   return { view: describeSettings(studio, r.scope), stale, rebuild };
+}
+
+/**
+ * Choose the film style of a project, a video or the studio. The style's own colours, font
+ * and line style come with it, so this is how a style is set everywhere: the new-video form,
+ * the settings pages and the tests all go through here.
+ */
+export function setFilmStyle(studio: Studio, scope: SettingsScope, id: string): ChangeResult {
+  if (!FILM_STYLE_IDS.includes(id)) throw new Error(`There is no style called "${id}".`);
+  return changeSettings(studio, scope, { set: { "theme.filmStyle": id } });
 }
 
 /**
