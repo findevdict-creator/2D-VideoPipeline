@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { assemble, listRenders, scenesChangedSince, type AssembleOptions, type AssembleResult } from "./assemble.js";
+import { assemble, listRenders, scenesChangedSince, summarizeScenes, type AssembleOptions, type AssembleResult, type SceneProgress } from "./assemble.js";
 import { addLanguages, exportVideo, type AddLanguagesOptions, type ExportOptions, type ExportResult } from "./export.js";
 import { newId, nowIso } from "./ids.js";
 import { ffmpeg } from "./media/ffmpeg.js";
@@ -1227,15 +1227,15 @@ export class Orchestrator {
 
   /** Join the scenes into the video. Scenes whose clips are missing are rendered first. */
   assemble(projectId: string, opts: Omit<AssembleOptions, "onProgress" | "log"> = {}): Promise<AssembleResult> {
-    return this.job(projectId, "assemble", opts.chapterId ?? null, (progress) =>
-      assemble(this.studio, projectId, { ...opts, concurrency: this.studio.config.studio.lanes.renders, onProgress: (done, total) => progress(total ? done / total : 0) }),
+    return this.job(projectId, "assemble", opts.chapterId ?? null, (progress, detail) =>
+      assemble(this.studio, projectId, { ...opts, concurrency: this.studio.config.studio.lanes.renders, ...sceneReports(progress, detail) }),
     );
   }
 
   /** Export the approved video, or one chapter, in one format. Clips the format still needs are rendered first. */
   export(projectId: string, opts: Omit<ExportOptions, "onProgress" | "log" | "concurrency"> = {}): Promise<ExportResult> {
-    return this.job(projectId, "export", opts.chapterId ?? null, (progress) =>
-      exportVideo(this.studio, projectId, { ...opts, concurrency: this.studio.config.studio.lanes.renders, onProgress: (done, total) => progress(total ? done / total : 0) }),
+    return this.job(projectId, "export", opts.chapterId ?? null, (progress, detail) =>
+      exportVideo(this.studio, projectId, { ...opts, concurrency: this.studio.config.studio.lanes.renders, ...sceneReports(progress, detail) }),
     );
   }
 
@@ -1245,7 +1245,7 @@ export class Orchestrator {
   }
 
   /** Run something in the render lane, with a row in the jobs table so the GUI can show it. */
-  private job<T>(projectId: string, kind: string, targetId: string | null, work: (progress: (p: number) => void) => Promise<T>): Promise<T> {
+  private job<T>(projectId: string, kind: string, targetId: string | null, work: (progress: (p: number) => void, detail: (d: unknown) => void) => Promise<T>): Promise<T> {
     const { studio } = this;
     const id = newId("job");
     studio.db.run("INSERT INTO jobs (id, project_id, kind, target_id, queued_at) VALUES (?, ?, ?, ?, ?)", [id, projectId, kind, targetId, nowIso()]);
@@ -1256,18 +1256,41 @@ export class Orchestrator {
         studio.db.run("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", [nowIso(), id]);
         changed("running");
         let last = 0;
+        // What the job is doing in more detail, such as where each scene is, kept in its result for the GUI.
+        let pending: unknown;
+        let timer: NodeJS.Timeout | undefined;
+        let lastDetail = 0;
+        const writeDetail = () => {
+          clearTimeout(timer);
+          timer = undefined;
+          if (pending === undefined) return;
+          lastDetail = Date.now();
+          studio.db.run("UPDATE jobs SET result_json = ? WHERE id = ?", [JSON.stringify(pending), id]);
+          pending = undefined;
+          studio.emit("job.progress", { projectId, targetId: id, data: { kind, target: targetId } });
+        };
         try {
-          const result = await work((p) => {
-            // Progress arrives every frame; the database only needs it a few times a second.
-            if (Date.now() - last < 400) return;
-            last = Date.now();
-            studio.db.run("UPDATE jobs SET progress = ? WHERE id = ?", [p, id]);
-            studio.emit("job.progress", { projectId, targetId: id, data: { kind, target: targetId, progress: p } });
-          });
+          const result = await work(
+            (p) => {
+              // Progress arrives every frame; the database only needs it a few times a second.
+              if (Date.now() - last < 400) return;
+              last = Date.now();
+              studio.db.run("UPDATE jobs SET progress = ? WHERE id = ?", [p, id]);
+              studio.emit("job.progress", { projectId, targetId: id, data: { kind, target: targetId, progress: p } });
+            },
+            (d) => {
+              pending = d;
+              const wait = 400 - (Date.now() - lastDetail);
+              if (wait <= 0) writeDetail();
+              else timer ??= setTimeout(writeDetail, wait);
+            },
+          );
+          writeDetail();
           studio.db.run("UPDATE jobs SET status = 'done', progress = 1, finished_at = ? WHERE id = ?", [nowIso(), id]);
           changed("done");
           return result;
         } catch (err) {
+          writeDetail();
           studio.db.run("UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?", [(err as Error).message, nowIso(), id]);
           changed("failed");
           throw err;
@@ -1318,4 +1341,18 @@ function releaseWorkspace(studio: Studio) {
   } catch {
     // Already gone.
   }
+}
+
+/**
+ * Report a video being put together scene by scene: the bar counts a scene being rendered by how
+ * far along it is, and the job keeps each scene's state so the GUI can list them.
+ */
+function sceneReports(progress: (p: number) => void, detail: (d: unknown) => void): Pick<AssembleOptions, "onScenes"> {
+  return {
+    onScenes: (scenes: SceneProgress[]) => {
+      const done = scenes.reduce((sum, s) => sum + (s.state === "rendering" ? (s.progress ?? 0) : ["reused", "done", "failed"].includes(s.state) ? 1 : 0), 0);
+      progress(scenes.length ? done / scenes.length : 0);
+      detail({ scenes, summary: summarizeScenes(scenes) });
+    },
+  };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assemble, gatherClips, listRenders } from "../packages/core/src/studio/assemble.js";
+import { assemble, gatherClips, listRenders, summarizeScenes, type SceneProgress } from "../packages/core/src/studio/assemble.js";
 import { FileServer } from "../packages/core/src/studio/media/fileServer.js";
 import { probe } from "../packages/core/src/studio/media/ffmpeg.js";
 import { layVoiceTrack, readWav, resample, writeWav } from "../packages/core/src/studio/media/wav.js";
@@ -175,14 +175,14 @@ test("final assembly refuses scenes you have not approved", async () => {
 });
 
 /** Record a preview clip for the scene as if it had just been rendered, with `bytes` as its file. */
-async function fakePreview(studio: Studio, sceneId: string, bytes: string) {
+async function fakePreview(studio: Studio, sceneId: string, bytes: string, scale = 1) {
   const ctx = await sceneContext(studio, sceneId);
   const file = versionPaths(studio, ctx.project, ctx.version).clip("preview");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, bytes);
   const key = await clipCacheKey(ctx, qualitySettings(studio, "preview", ctx.project));
   const frames = ctx.data.scenes[0]!.durationInFrames;
-  return saveClip(studio, { sceneVersionId: ctx.version.id, quality: "preview", cacheKey: key, path: projectPaths(studio, ctx.project).rel(file), durationFrames: frames, width: ctx.project.width, height: ctx.project.height });
+  return saveClip(studio, { sceneVersionId: ctx.version.id, quality: "preview", cacheKey: key, path: projectPaths(studio, ctx.project).rel(file), durationFrames: frames, width: Math.round(ctx.project.width * scale), height: Math.round(ctx.project.height * scale) });
 }
 
 test("a preview made with the final render's settings is reused as the final clip", async () => {
@@ -213,6 +213,76 @@ test("a preview made with the final render's settings is reused as the final cli
   const version = currentVersion(studio, getScene(studio, scenes[0]!.id))!;
   studio.db.run("DELETE FROM clips WHERE scene_version_id = ? AND quality = 'preview'", [version.id]);
   assert.equal((await renderSceneClip(studio, scenes[0]!.id, "preview")).cached, true);
+  studio.close();
+});
+
+test("the list of scenes says which clips were reused while the video is put together", async () => {
+  const studio = await tempStudio();
+  const { project, scenes } = codeProject(studio, 2);
+  const crf = getProject(studio, project.id).settings.quality.crf;
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "quality.previewScale": 1, "quality.previewCrf": crf } });
+  for (const scene of scenes) await fakePreview(studio, scene.id, scene.title);
+  for (const scene of scenes) approveScene(studio, scene.id);
+
+  const reports: SceneProgress[][] = [];
+  await gatherClips(studio, project.id, { quality: "final", onScenes: (s) => reports.push(s) });
+  assert.deepEqual(reports[0]!.map((s) => s.state), ["waiting", "waiting"], "every scene starts out waiting");
+  assert.ok(reports.some((r) => r[0]!.state === "checking"));
+  const last = reports.at(-1)!;
+  assert.deepEqual(last.map((s) => [s.label, s.title, s.state]), [["1.1", "Scene 1", "reused"], ["1.2", "Scene 2", "reused"]]);
+  assert.equal(summarizeScenes(last), "2 reused");
+  studio.close();
+});
+
+test("a scene that cannot reuse its preview says why, and a failed render shows on its row", async () => {
+  const studio = await tempStudio();
+  const { project, scenes } = codeProject(studio, 2);
+  const { width, height } = getProject(studio, project.id);
+  // A half-size preview made before previews were switched to full size and the final quality.
+  await fakePreview(studio, scenes[0]!.id, "small", 0.5);
+  const crf = getProject(studio, project.id).settings.quality.crf;
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "quality.previewScale": 1, "quality.previewCrf": crf } });
+  await fakePreview(studio, scenes[1]!.id, "full");
+  for (const scene of scenes) approveScene(studio, scene.id);
+
+  const renderer = rendererFor("remotion-2d");
+  const render = renderer.render;
+  renderer.render = async (_ctx, _q, _out, onProgress) => {
+    onProgress(0.5);
+    throw new Error("the GPU ran out of memory\nmore detail");
+  };
+  const reports: SceneProgress[][] = [];
+  try {
+    await assert.rejects(gatherClips(studio, project.id, { quality: "final", onScenes: (s) => reports.push(s) }), /Scene 1.1 Scene 1 could not be rendered/);
+  } finally {
+    renderer.render = render;
+  }
+  const rendering = reports.find((r) => r[0]!.state === "rendering")![0]!;
+  assert.equal(rendering.reason, `Its preview is ${width / 2}×${height / 2} and the final video is ${width}×${height}. Previews are full size now, so a new preview would be reused.`);
+  assert.ok(reports.some((r) => r[0]!.state === "rendering" && r[0]!.progress === 0.5), "the row follows the scene's own render");
+  const last = reports.at(-1)!;
+  assert.equal(last[0]!.state, "failed");
+  assert.equal(last[0]!.reason, "the GPU ran out of memory");
+  studio.close();
+});
+
+test("why a final clip is rendered: no preview, or previews made at another size and quality", async () => {
+  const studio = await tempStudio();
+  const { project, scenes } = codeProject(studio, 2);
+  await fakePreview(studio, scenes[1]!.id, "made with today's preview settings", getProject(studio, project.id).settings.quality.previewScale);
+  const reasons: string[] = [];
+  const renderer = rendererFor("remotion-2d");
+  const render = renderer.render;
+  renderer.render = async () => {
+    throw new Error("asked to render");
+  };
+  try {
+    for (const scene of scenes) await assert.rejects(renderSceneClip(studio, scene.id, "final", undefined, undefined, undefined, (why) => reasons.push(why)), /asked to render/);
+  } finally {
+    renderer.render = render;
+  }
+  assert.equal(reasons[0], "It has no preview to reuse.");
+  assert.match(reasons[1]!, /^Its preview is \d+×\d+ and the final video is \d+×\d+\.$/);
   studio.close();
 });
 

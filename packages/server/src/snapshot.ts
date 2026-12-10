@@ -463,7 +463,10 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       };
     }),
     runs: listRuns(studio, project.id, { limit: 60 }),
-    jobs: studio.db.all("SELECT id, kind, target_id AS targetId, status, progress, error, queued_at AS queuedAt FROM jobs WHERE project_id = ? ORDER BY queued_at DESC, id DESC LIMIT 30", [project.id]),
+    /** `detail` says more about what a job does: for a render or an export, where each scene is. */
+    jobs: studio.db
+      .all<{ id: string; kind: string; targetId: string | null; status: string; progress: number; error: string | null; queuedAt: string; finishedAt: string | null; result_json: string | null }>("SELECT id, kind, target_id AS targetId, status, progress, error, queued_at AS queuedAt, finished_at AS finishedAt, result_json FROM jobs WHERE project_id = ? ORDER BY queued_at DESC, id DESC LIMIT 30", [project.id])
+      .map(({ result_json, ...job }) => ({ ...job, detail: result_json ? JSON.parse(result_json) : null })),
     /** `changed` counts the scenes that are different now from the ones in the video. */
     renders: renders.map((r) => ({ ...r, url: fileUrl(studio, project, r.path), srtUrl: fileUrl(studio, project, r.srtPath), changed: scenesChangedSince(studio, r) })),
     /** The shapes the video can be exported in, each with the frame it would get. */
