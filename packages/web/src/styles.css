@@ -449,7 +449,10 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .setting-value input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
 .setting-from { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .setting-list { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.setting-idle { opacity: 0.55; }
+.settings-group { margin: 16px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.settings-section > h3 + .settings-group, .settings-section > .notice + .settings-group { margin-top: 6px; }
+.settings-group + .setting { border-top: 0; }
+.settings-hidden { margin: 10px 0 0; font-style: italic; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
 @media (max-width: 720px) {
   .setting { grid-template-columns: 1fr; }
