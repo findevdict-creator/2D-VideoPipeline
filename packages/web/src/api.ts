@@ -12,6 +12,7 @@ export interface ScriptPreview {
   scenes: number;
   notes: number;
   transitions: number;
+  sounds: number;
   leftOut: string[];
   ignored: string[];
   warnings: string[];
@@ -161,6 +162,8 @@ export const api = {
     request<PhotoSearch>("GET", `/api/projects/${encodeURIComponent(slug)}/photos?${new URLSearchParams({ query: search.query, page: String(search.page ?? 1), ...(search.orientation ? { orientation: search.orientation } : {}) })}`),
   addPhoto: (slug: string, photoId: string) => request<{ id: string; added: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/photos`, { photoId }),
   savePhotoKey: (key: string) => request("POST", "/api/photo-key", { key }),
+  saveSoundKey: (key: string) => request("POST", "/api/sound-key", { key }),
+  soundAgain: (key: string) => request("POST", `/api/sounds/${encodeURIComponent(key)}/again`),
   setVoice: (slug: string, choice: { voice?: string; pace?: string }) => request("POST", `/api/projects/${encodeURIComponent(slug)}/voice`, choice),
   saveVoice: (name: string, wav: Blob, baseVoice?: string) =>
     request<{ id: string; warnings: string[] }>("POST", "/api/voices", wav, { "x-voice-name": encodeURIComponent(name), ...(baseVoice ? { "x-base-voice": baseVoice } : {}), "content-type": "audio/wav" }),

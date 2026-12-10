@@ -23,6 +23,14 @@ export const SCENE_STATUSES = [
 ] as const;
 export type SceneStatus = (typeof SCENE_STATUSES)[number];
 
+/** The longest a described sound's words may be, and the longest such a sound may last. */
+export const MAX_SOUND_WORDS = 200;
+export const MAX_DESCRIBED_SEC = 15;
+/** How long a described sound is when nobody says. */
+export const DESCRIBED_SEC = 5;
+/** The longest sound made while watching a scene's picture. */
+export const MAX_SYNC_SEC = 12;
+
 const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/, "use a short id such as pin or signalPath");
 const unit = z.number().min(0).max(1);
 
@@ -104,10 +112,20 @@ const base = {
         .object({
           sound: z.enum(SOUNDS).optional().describe("One of the studio's own sounds"),
           assetId: z.string().optional().describe("Or a sound file of the project, by its asset id"),
+          describe: z
+            .string()
+            .trim()
+            .min(3)
+            .max(MAX_SOUND_WORDS)
+            .optional()
+            .describe('Or a sound the studio has not got, in a few plain words of what is heard: "jet airliner passing overhead, distant roar". It is made on the person\'s machine or found in a free library, once, and kept'),
+          durationSec: z.number().min(1).max(MAX_DESCRIBED_SEC).optional().describe("With describe: how long the sound lasts. Left out, 5 seconds"),
+          sync: z.boolean().optional().describe("With describe: make the sound while watching this scene's picture, so it follows what moves. It then starts with the scene and lasts as long as it, up to 12 seconds"),
           at: When.describe("When it is heard: on a cue, so it lands with the picture, or at a time in seconds"),
           volume: z.number().min(0).max(1).default(0.6),
         })
-        .refine((s) => (s.sound === undefined) !== (s.assetId === undefined), "give exactly one of sound or assetId"),
+        .refine((s) => [s.sound, s.assetId, s.describe].filter((v) => v !== undefined).length === 1, "give exactly one of sound, assetId or describe")
+        .refine((s) => s.describe !== undefined || (s.durationSec === undefined && s.sync === undefined), "durationSec and sync go with describe only"),
     )
     .max(12)
     .default([])
@@ -198,6 +216,18 @@ export const ScenePlanSchema = z.object({
     .max(6)
     .optional()
     .describe("Where this scene's facts come from: pages of the documents project_get lists"),
+  /** Sound effects asked for when the scene was planned: by the person in their own script, or by the planner for something with a sound of its own. */
+  sounds: z
+    .array(
+      z.object({
+        cue: z.string().trim().min(2).max(MAX_SOUND_WORDS).describe('What is heard, in a few plain words: "jet airliner passing overhead"'),
+        at: z.string().trim().max(120).optional().describe('When: "start", "end", seconds from the scene\'s start as a number, or the words of the narration it lands on'),
+        volume: z.number().min(0).max(1).optional().describe("From 0 to 1. Left out, the usual 0.6"),
+      }),
+    )
+    .max(4)
+    .optional()
+    .describe("Sound effects heard in this scene. Only for something that has a sound of its own in the world: an engine, rain, a door, a crowd"),
   /** In a Short built from the long video's scenes: the number of the source scene this one is redrawn from. */
   from: z.number().int().min(1).max(60).optional().describe("Only in a Short built from scenes of its long video: the number of the source scene this scene is redrawn from, as your task lists them"),
 });

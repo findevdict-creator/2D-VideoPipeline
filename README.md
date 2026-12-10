@@ -14,6 +14,7 @@ npm run setup:voice     # once: installs Kokoro for the narration
 npm run setup:clone     # once, optional: adds voice cloning, to narrate in your own voice
 npm run setup:manim     # once, optional: installs Manim for mathematical scenes
 npm run setup:blender   # once, optional: installs Blender as a Python module, to render 3D scenes with it
+npm run setup:sfx       # once, optional: installs a model that makes sound effects from words on your graphics card
 npm run studio          # opens the studio at http://localhost:4600
 ```
 
@@ -123,7 +124,7 @@ If the script already exists, written by you or by ChatGPT, tick **I already hav
 
 The video is then built backwards from your words. Claude reads the script, writes the outline that describes it and says at which paragraph each chapter begins; the studio cuts your own text there, so nothing is retyped. The bible and the shared parts come from what the script and its visual notes keep coming back to. There is no script stage, and each scene list is its chapter's paragraphs cut into scenes: a list that changes a word of them is refused. The video is as long as the script.
 
-The format is plain text: paragraphs of narration with an empty line between them, an optional line `[Visual: …]` under a paragraph for what is on screen while it is said, and an optional `## ` heading where a chapter begins. [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md) describes it, with the request to paste into ChatGPT so the script arrives in this form; the form shows the same text with a **Copy the request** button.
+The format is plain text: paragraphs of narration with an empty line between them, an optional line `[Visual: …]` under a paragraph for what is on screen while it is said, and an optional `## ` heading where a chapter begins. A line `[Sound: airplane flyover | start | low]` under a paragraph asks for a sound effect in it: what is heard, then optionally when (`start`, `end`, `at 2.5s` or `on "words of the narration"`) and how loud (`low`, `medium`, `high` or a percentage). In a JSON script the same is a scene's `"sfx": { "cue": "airplane flyover", "at": "start", "volume": "low" }`, or a list of them. [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md) describes it, with the request to paste into ChatGPT so the script arrives in this form; the form shows the same text with a **Copy the request** button.
 
 What the checks find is advice and holds nothing back. Under **Plan → Outline** and **Plan → Script**, "Your own script" lists it: the length against one you asked for, an opening that greets before it promises, filler, an ending that recaps, long stretches with nothing new, and visual notes that are hard to build, such as filmed footage. Change the script and paste it again while the outline is not approved, after which the outline is written again from it, or press **Keep as written**. Where a visual note cannot be built, the scene's plan starts "Instead of the note:" and says why. After the outline is approved, "Ask for changes to the script" still works as for any script, and has Claude rewrite what you ask.
 
@@ -441,6 +442,21 @@ Changing the look, the colours or the font marks the scenes already drawn as out
 ### Sound effects and music
 
 **Sound effects.** A scene can put a short sound on a phrase of its narration, such as a pop as a label appears. The sound starts so that it is heard on the word, including a whoosh, whose loudest moment lands on the cue. Six sounds are built in (pop, click, tick, ding, thud, whoosh) and any sound you added under Assets can be used too. The scene drawer lists a scene's effects and when they play.
+
+**Sounds from a description.** A scene can also ask for a sound in words, such as "jet airliner passing overhead, distant roar", for something on screen that has a sound of its own. Claude suggests these while it plans and builds scenes, and your own script can carry them (see [Bringing your own script](#bringing-your-own-script)). Each one is made or found once and kept in the workspace's `sounds/` folder, so the same words give the same sound in every scene, video and Short at no further cost; it also appears under **Assets**, where you can listen to it. The scene drawer says where each came from and has **Make another one**. Where a sound comes from, in order:
+
+1. **A model on your own graphics card**, installed with `npm run setup:sfx`. It runs in half precision, which fits a card with 8 GB such as an RTX 3060 Ti, and takes the card for itself while it works: it waits for Blender renders and narration that are running, they wait for it, and its memory is free again as soon as the sounds are written.
+
+   | Model | Licence | Notes | Setup |
+   |---|---|---|---|
+   | **Stable Audio Open** (default) | Stability AI Community License: free, also for videos that earn money, under one million US dollars of yearly revenue | Its download asks you to accept the licence once on Hugging Face, with a free account | `npm run setup:sfx -- --hf-token <token>` |
+   | **MMAudio** | Code MIT, model weights **CC-BY-NC 4.0**: for videos that do not earn money | Can also watch the scene's finished picture (`"sync": true` in a scene's sound), so the sound follows what moves | `npm run setup:sfx -- --engine mmaudio`, then `"studio": { "sounds": { "engine": "mmaudio" } }` in `pipeline.config.json` |
+
+2. **[Freesound](https://freesound.org)**, searched for public-domain (Creative Commons 0) sounds only, when no model is installed or the model fails. It needs a free API key, pasted under **Plan → Sound** or set as `FREESOUND_API_KEY`.
+
+All of it is optional. With no model and no key, described sounds are left out, the log says so, and everything else works as before. `npm run studio -- sfx <project> status` says what this machine has.
+
+**Effects under the voice.** An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses; pops and clicks keep their level, because they are meant to land on a word. Under **Plan → Sound**, next to the voice volume, you set how loud effects are, whether the longer ones dip, and how much of them is left under the voice.
 
 **Music.** Under **Plan → Sound**, choose one of your sounds as music. It is repeated to the length of the video, fades in at the start and out at the end, plays quietly under the narration and comes up where nobody speaks for a moment, then goes back down before the next words. Short gaps between sentences are ignored, so it does not pump. You set both levels, or keep the music at one level.
 
@@ -807,6 +823,10 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `render.gl` | empty | Pins how Chrome draws. Empty follows `render.gpu`: the graphics card (`angle`), with software (`swangle`) as the fallback for 3D scenes. Also `REMOTION_GL` |
 | `render.concurrency` | empty | Frames drawn at once inside one render. Empty is half your processor threads, up to 8 |
 | `render.manim.python` | empty | Python to run Manim with. Empty means the one `setup:manim` installed. Also `MANIM_PYTHON` |
+| `studio.sounds.engine` | `stable-audio` | The model that makes sounds described in words: `stable-audio`, `mmaudio` (weights CC-BY-NC) or `off`. Also `STUDIO_SOUND_ENGINE` |
+| `studio.sounds.fullPrecision` | `false` | Run the sound model at full precision. Half precision is what fits 8 GB |
+| `studio.sounds.waitForGpuMin` | `20` | How long the sound model waits for the graphics card while Blender or a voice uses it, before leaving the sounds for the next time |
+| `studio.sounds.freesound.apiKey` | empty | A Freesound API key. Better set as `FREESOUND_API_KEY` or pasted under Plan → Sound |
 | `render.blender.python` | empty | Python to run Blender with. Empty means the one `setup:blender` installed. Also `BLENDER_PYTHON` |
 | `render.manim.timeoutSec` | `600` | How long Manim may take to draw one scene before it is stopped |
 | `render.manim.latex` | `auto` | `off` shows equations as plain text even when LaTeX is installed |

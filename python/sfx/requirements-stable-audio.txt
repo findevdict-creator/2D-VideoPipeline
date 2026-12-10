@@ -1,0 +1,9 @@
+# Stable Audio Open through diffusers (npm run setup:sfx). PyTorch is installed first by the setup script.
+diffusers>=0.30
+transformers>=4.44
+accelerate>=0.33
+torchsde>=0.2.6
+sentencepiece
+protobuf
+soundfile>=0.12
+huggingface_hub

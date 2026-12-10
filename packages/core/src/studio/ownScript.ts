@@ -10,11 +10,12 @@
  * The format is plain text: paragraphs of narration with an empty line between them, an
  * optional "[Visual: ...]" line under a paragraph for what the viewer should see while it is
  * said, and optional "## " headings where the person wants a chapter to begin. Under a
- * paragraph there may also be "[Ends on: ...]" for the last frame of its picture, and
- * "[Transition: continue]" for how its picture picks up from the one before.
+ * paragraph there may also be "[Ends on: ...]" for the last frame of its picture,
+ * "[Transition: continue]" for how its picture picks up from the one before, and
+ * "[Sound: jet airliner passing overhead | start | low]" for a sound effect heard in it.
  *
  * A script may also be pasted as JSON: chapters of scenes, each with its narration, its
- * visual note, what it ends on and its transition. Only those named fields are read, so
+ * visual note, what it ends on, its transition and its sound effects ("sfx"). Only those named fields are read, so
  * nothing else in the paste (a page number, a header, the chat around it) can become
  * narration. It is turned into the plain text above, which is what the studio keeps.
  * Both forms are described for the person in packages/lib/guides/own-script.md.
@@ -47,7 +48,22 @@ export interface OwnParagraph {
   endsOn?: string;
   /** How its picture picks up from the paragraph before, when the person said. */
   transition?: Transition;
+  /** Sound effects the person wants heard in it. */
+  sounds?: SoundCue[];
 }
+
+/** A sound effect as the person asks for it in their script: what is heard, and optionally when and how loud. */
+export interface SoundCue {
+  /** What is heard, in the person's words: "airplane flyover". */
+  cue: string;
+  /** When: "start", "end", a time in seconds from the start of the paragraph, or words of the narration it lands on. */
+  at?: string;
+  /** From 0 to 1. "low" is 0.3, "medium" 0.6, "high" 0.9. */
+  volume?: number;
+}
+
+/** The most sound effects one paragraph may ask for. */
+export const MAX_SOUNDS = 4;
 
 export interface ParsedOwnScript {
   paragraphs: OwnParagraph[];
@@ -104,6 +120,8 @@ const HEADING = /^\s*#{1,6}\s+(.+?)\s*#*\s*$/;
 const ENDS_ON = /^\s*[\[(]\s*\**\s*(?:ends? on|end state|last frame)\s*\**\s*[:\-–—]\s*\**\s*(.+?)\s*[\])]\s*$/i;
 /** "[Transition: continue]": how the paragraph's picture picks up from the one before. */
 const TRANSITION = /^\s*[\[(]\s*\**\s*transition(?: in)?\s*\**\s*[:\-–—]\s*\**\s*([^\])]+?)\s*[\])]\s*$/i;
+/** "[Sound: jet airliner passing overhead | start | low]": a sound effect heard during the paragraph. */
+const SOUND = /^\s*[\[(]\s*\**\s*(?:sounds?|sfx|sound effects?|sound cue)\s*\**\s*[:\-–—]\s*\**\s*(.+?)\s*[\])]\s*$/i;
 /** A page number standing by itself: "3", "Page 3", "Page 3 of 12", "3 / 12", "- 3 -". */
 const PAGE_NUMBER = /^\s*(?:[-–—|]\s*)?(?:page\s+)?\d{1,4}(?:\s*(?:\/|of)\s*\d{1,4})?(?:\s*[-–—|])?\s*$/i;
 
@@ -115,6 +133,48 @@ export function readTransition(word: string): Transition | undefined {
   if (/^(match|matchcut|transform|transforms|morph|morphs|reshape|reshapes)$/.test(w)) return "match";
   return undefined;
 }
+
+/** How loud, from the words people use for it or a number: "low", "60%", 0.4. Undefined for anything else. */
+export function readVolume(given: unknown): number | undefined {
+  if (typeof given === "number") return Number.isFinite(given) && given >= 0 ? Math.min(1, given > 1 ? given / 100 : given) : undefined;
+  const w = String(given ?? "").toLowerCase().replace(/^(?:volume|vol|level)\s*[:=]?\s*/, "").trim();
+  if (/^(low|quiet|soft|subtle|faint|background)$/.test(w)) return 0.3;
+  if (/^(medium|mid|normal|moderate)$/.test(w)) return 0.6;
+  if (/^(high|loud|strong|full)$/.test(w)) return 0.9;
+  const m = /^(\d+(?:\.\d+)?)\s*(%)?$/.exec(w);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Math.min(1, m[2] || n > 1 ? n / 100 : n);
+}
+
+/** When a sound is heard, tidied: "start", "end", seconds as a number in text, or the words it lands on. */
+function readWhen(given: unknown): string | undefined {
+  if (typeof given === "number") return Number.isFinite(given) && given >= 0 ? String(given) : undefined;
+  const w = String(given ?? "").replace(/^\s*(?:at|on|when)\s+/i, "").replace(/^["“'‘]+|["”'’]+$/g, "").replace(/\s+/g, " ").trim();
+  if (!w) return undefined;
+  if (/^(?:the\s+)?(start|beginning|opening|open)$/i.test(w)) return "start";
+  if (/^(?:the\s+)?(end|ending|close)$/i.test(w)) return "end";
+  const sec = /^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?$/i.exec(w);
+  return sec ? String(Number(sec[1])) : w.slice(0, 120);
+}
+
+/** One "[Sound: ...]" note read: what is heard, then after "|" when and how loud, in either order. */
+export function readSoundNote(note: string): SoundCue | undefined {
+  const [first, ...rest] = note.replace(/\*+/g, "").split("|").map((part) => part.trim());
+  const cue = (first ?? "").replace(/\s+/g, " ").slice(0, 200);
+  if (cue.length < 2) return undefined;
+  const sound: SoundCue = { cue };
+  for (const part of rest) {
+    if (!part) continue;
+    const volume = /^(?:at|on)\s/i.test(part) ? undefined : readVolume(part);
+    if (volume !== undefined && !/^\d+(?:\.\d+)?\s*(?:s|sec|secs|seconds?)$/i.test(part) && sound.volume === undefined) sound.volume = volume;
+    else if (sound.at === undefined) sound.at = readWhen(part);
+  }
+  return sound;
+}
+
+/** A sound cue as the line the studio keeps it in. */
+const soundLine = (s: SoundCue) => `[Sound: ${[inBrackets(s.cue).replace(/\|/g, "/"), s.at ? (/^(start|end)$/.test(s.at) ? s.at : /^\d+(\.\d+)?$/.test(s.at) ? `at ${s.at}s` : `on "${inBrackets(s.at).replace(/[|"]/g, "")}"`) : "", s.volume !== undefined ? `${Math.round(s.volume * 100)}%` : ""].filter(Boolean).join(" | ")}]`;
 
 /**
  * Lines a document carries from page to page and nobody says: a header or footer. A short
@@ -153,6 +213,8 @@ const NARRATION_KEYS = ["narration", "audio", "voiceover", "voiceOver", "voice_o
 const VISUAL_KEYS = ["visual", "visuals", "video", "visualNote", "visual_note", "visualNotes", "onScreen", "on_screen", "picture"];
 const ENDS_KEYS = ["endsOn", "ends_on", "endState", "end_state", "lastFrame", "last_frame", "ends"];
 const TRANSITION_KEYS = ["transition", "transitionIn", "transition_in", "join"];
+const SFX_KEYS = ["sfx", "sound", "sounds", "soundEffects", "sound_effects", "soundEffect", "sound_effect"];
+const CUE_KEYS = ["cue", "describe", "description", "prompt", "sound", "name", "effect"];
 const TITLE_KEYS = ["title", "name", "heading"];
 const SCENES_KEYS = ["scenes", "paragraphs", "rows", "shots", "beats"];
 /** Fields a script may carry that say nothing to read and are no surprise. */
@@ -213,7 +275,27 @@ export function readJsonScript(raw: string): JsonScript | null {
     for (const key of Object.keys(o)) if (!read.includes(key) && !QUIET_KEYS.includes(key)) ignored.set(key, (ignored.get(key) ?? 0) + 1);
   };
   const warnings: string[] = [];
-  type Row = { narration: string; visual: string; endsOn: string; transition?: Transition };
+  type Row = { narration: string; visual: string; endsOn: string; transition?: Transition; sounds: SoundCue[] };
+  // A scene's "sfx" is one sound or a list; each is its words alone, or { "cue", "at", "volume" }.
+  const readSounds = (value: unknown, at: string): SoundCue[] => {
+    if (value === undefined || value === null || value === "" || value === false) return [];
+    const sounds: SoundCue[] = [];
+    for (const item of Array.isArray(value) ? value : [value]) {
+      const o = isObject(item) ? item : { cue: item };
+      const cue = oneLine(firstOf(o, CUE_KEYS)).slice(0, 200);
+      if (cue.length < 2) {
+        warnings.push(`${at}: a sound effect says nothing of what is heard and was left out. Write it as { "cue": "airplane flyover", "at": "start", "volume": "low" }.`);
+        continue;
+      }
+      const loud = firstOf(o, ["volume", "level", "loudness"]);
+      const volume = loud === undefined ? undefined : readVolume(loud);
+      if (loud !== undefined && volume === undefined) warnings.push(`${at}: "${oneLine(loud)}" is not a volume. Use low, medium or high, or a number from 0 to 1. The sound "${cue}" was read at the usual volume.`);
+      const when = readWhen(firstOf(o, ["at", "when", "timing", "on"]));
+      sounds.push({ cue, ...(when ? { at: when } : {}), ...(volume !== undefined ? { volume } : {}) });
+    }
+    if (sounds.length > MAX_SOUNDS) warnings.push(`${at} asks for ${sounds.length} sound effects. The first ${MAX_SOUNDS} were kept: more than that in one scene is noise.`);
+    return sounds.slice(0, MAX_SOUNDS);
+  };
   const chapters: { title: string; scenes: Row[] }[] = [];
   const readScenes = (list: unknown, where: string): Row[] => {
     const rows: Row[] = [];
@@ -221,7 +303,7 @@ export function readJsonScript(raw: string): JsonScript | null {
       const at = `${where}scene ${i + 1}`;
       // A scene given as a bare string is its narration.
       const o = isObject(item) ? item : { narration: item };
-      note(o, [...NARRATION_KEYS, ...VISUAL_KEYS, ...ENDS_KEYS, ...TRANSITION_KEYS]);
+      note(o, [...NARRATION_KEYS, ...VISUAL_KEYS, ...ENDS_KEYS, ...TRANSITION_KEYS, ...SFX_KEYS]);
       const narration = oneLine(firstOf(o, NARRATION_KEYS)).replace(/^#+\s*/, "");
       if (!/[\p{L}\p{N}]/u.test(narration)) {
         warnings.push(`${at} has no narration and was left out. A scene is as long as its words.`);
@@ -230,7 +312,7 @@ export function readJsonScript(raw: string): JsonScript | null {
       const word = oneLine(firstOf(o, TRANSITION_KEYS));
       const transition = word ? readTransition(word) : undefined;
       if (word && !transition) warnings.push(`${at}: "${word}" is not a transition. Use cut, continue or match. It was read as cut.`);
-      rows.push({ narration, visual: oneLine(firstOf(o, VISUAL_KEYS)), endsOn: oneLine(firstOf(o, ENDS_KEYS)), ...(transition ? { transition } : {}) });
+      rows.push({ narration, visual: oneLine(firstOf(o, VISUAL_KEYS)), endsOn: oneLine(firstOf(o, ENDS_KEYS)), ...(transition ? { transition } : {}), sounds: readSounds(firstOf(o, SFX_KEYS), at) });
     });
     return rows;
   };
@@ -252,7 +334,7 @@ export function readJsonScript(raw: string): JsonScript | null {
   const filled = chapters.filter((c) => c.scenes.length);
   const scenes = filled.flatMap((c) => c.scenes);
   if (!scenes.length) {
-    return { ok: false, problems: ['This JSON has no scenes with narration. A script is { "chapters": [ { "title": "...", "scenes": [ { "narration": "...", "visual": "...", "endsOn": "...", "transition": "cut" } ] } ] }.', ...warnings.slice(0, 5)] };
+    return { ok: false, problems: ['This JSON has no scenes with narration. A script is { "chapters": [ { "title": "...", "scenes": [ { "narration": "...", "visual": "...", "endsOn": "...", "transition": "cut", "sfx": { "cue": "...", "at": "start", "volume": "low" } } ] } ] }.', ...warnings.slice(0, 5)] };
   }
   if (scenes[0]!.transition && scenes[0]!.transition !== "cut") {
     warnings.push(`The first scene cannot ${scenes[0]!.transition} from anything, because nothing comes before it. It was read as cut.`);
@@ -260,7 +342,7 @@ export function readJsonScript(raw: string): JsonScript | null {
   }
   const title = isObject(root) ? oneLine(firstOf(root, TITLE_KEYS)) : "";
   const headed = filled.some((c) => c.title);
-  const block = (r: Row) => [r.narration, r.visual ? `[Visual: ${inBrackets(r.visual)}]` : "", r.endsOn ? `[Ends on: ${inBrackets(r.endsOn)}]` : "", r.transition ? `[Transition: ${r.transition}]` : ""].filter(Boolean).join("\n");
+  const block = (r: Row) => [r.narration, r.visual ? `[Visual: ${inBrackets(r.visual)}]` : "", r.endsOn ? `[Ends on: ${inBrackets(r.endsOn)}]` : "", r.transition ? `[Transition: ${r.transition}]` : "", ...r.sounds.map(soundLine)].filter(Boolean).join("\n");
   const body = filled.map((c) => [...(headed ? [`## ${c.title}`] : []), ...c.scenes.map(block)].join("\n\n")).join("\n\n");
   return {
     ok: true,
@@ -294,6 +376,7 @@ export function previewOwnScript(raw: string) {
     scenes: parsed?.paragraphs.length ?? 0,
     notes: parsed?.notes ?? 0,
     transitions: parsed?.paragraphs.filter((p) => p.transition && p.transition !== "cut").length ?? 0,
+    sounds: parsed?.paragraphs.reduce((n, p) => n + (p.sounds?.length ?? 0), 0) ?? 0,
     leftOut: parsed?.leftOut ?? [],
     ignored: json?.ok ? json.ignored : [],
     warnings: json?.ok ? json.warnings : [],
@@ -318,6 +401,7 @@ export function parseOwnScript(given: string): ParsedOwnScript {
   let early: string[] = [];
   let endsOn: string | undefined;
   let transition: Transition | undefined;
+  let sounds: SoundCue[] = [];
   const repeated = repeatedLines(text);
   const close = () => {
     const said = lines.join(" ").replace(/\s+/g, " ").trim();
@@ -325,9 +409,10 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     const about = said ? undefined : heading ? undefined : paragraphs[paragraphs.length - 1];
     if (about && endsOn) about.endsOn = endsOn;
     if (about && transition) about.transition = transition;
+    if (about && sounds.length) about.sounds = [...(about.sounds ?? []), ...sounds].slice(0, MAX_SOUNDS);
     if (said) {
       const visual = [...early, ...notes].join(" ").trim();
-      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}) });
+      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}), ...(sounds.length ? { sounds: sounds.slice(0, MAX_SOUNDS) } : {}) });
       heading = undefined;
       early = [];
     } else if (notes.length) {
@@ -340,6 +425,7 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     notes = [];
     endsOn = undefined;
     transition = undefined;
+    sounds = [];
   };
   for (const line of text.split("\n")) {
     if (!line.trim() || RULE.test(line)) {
@@ -359,6 +445,12 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     if (join) {
       // A word that is no transition leaves the picture to whoever plans the scenes.
       transition = readTransition(join[1]!) ?? transition;
+      continue;
+    }
+    const heard = SOUND.exec(line);
+    if (heard) {
+      const sound = readSoundNote(heard[1]!);
+      if (sound) sounds.push(sound);
       continue;
     }
     const title = HEADING.exec(line);
@@ -597,11 +689,11 @@ export function cutOwnScript(studio: Studio, projectId: string, cuts: ChapterCut
  * chapter's scene list is cut from. Found by the words, so it still holds for the paragraphs
  * a later revision of the script left alone.
  */
-export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition }[] {
+export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition; sounds?: SoundCue[] }[] {
   const own = ownScript(studio, chapter.projectId);
   if (!own) return [];
   const said = ` ${norm(section)} `;
-  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}) }));
+  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}) }));
 }
 
 /** The person says the script stays as it is where a flag points, or takes that back. */
@@ -628,6 +720,7 @@ export function ownScriptView(studio: Studio, projectId: string) {
     paragraphs: own.paragraphs.length,
     notes: own.notes,
     transitions: own.paragraphs.filter((p) => p.transition && p.transition !== "cut").length,
+    sounds: own.paragraphs.reduce((n, p) => n + (p.sounds?.length ?? 0), 0),
     headings: own.paragraphs.filter((p) => p.heading).length,
     leftOut: own.leftOut,
     wantedSec: own.wantedSec,

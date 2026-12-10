@@ -226,7 +226,16 @@ export const ProjectSettingsSchema = z.object({
     })
     .prefault({}),
   /** Sound effects: the ones scenes name in their specs. Switching them off keeps them in the specs and leaves them out of the sound. */
-  sfx: z.object({ enabled: z.boolean().default(true), volume: z.number().min(0).max(2).default(1) }).prefault({}),
+  sfx: z
+    .object({
+      enabled: z.boolean().default(true),
+      volume: z.number().min(0).max(2).default(1),
+      /** Turn longer effects (a described sound, a sound file) down while the narrator speaks. The short built-in sounds are left alone: they are meant to land on a word. */
+      duck: z.boolean().default(true),
+      /** How much of such an effect is left under the voice, as a share of its level in the pauses. */
+      underVoice: z.number().min(0).max(1).default(0.4),
+    })
+    .prefault({}),
   /** AI-generated images. Off unless the person allows it for this video, because each image costs money. */
   images: z
     .object({

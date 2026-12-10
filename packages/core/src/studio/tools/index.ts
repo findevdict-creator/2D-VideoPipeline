@@ -16,11 +16,13 @@ import { renderSharedPreview, typecheckScene } from "../renderers/remotion.js";
 import { checkScene, renderSceneStills, sceneContext } from "../scenes/render.js";
 import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
 import { SOUND_GUIDE } from "../sound/builtin.js";
+import { soundInfo, soundStatus } from "../sound/described.js";
 import type { ModelInfo } from "../assets/gltf.js";
 import { listAssets, listProjectReferences, listSceneReferences, type Asset } from "../store/assets.js";
 import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
-import { getProject, projectPaths } from "../store/projects.js";
+import { getProject, projectPaths, type Project } from "../store/projects.js";
+import type { Studio } from "../studio.js";
 import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, thumbnailSize } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import { countLook, looksTaken, type RunKind } from "../store/runs.js";
@@ -57,6 +59,32 @@ import { screenplayLines, screenplaySpoken } from "../script.js";
 import { pushSharedDetails } from "../store/groups.js";
 import { VOICES } from "../voices.js";
 import { defineTool, ToolRefusal, type ToolContext, type ToolDef } from "./types.js";
+
+/** How a scene run puts sound effects in its spec: the studio's own sounds, the project's files, and sounds described in words. */
+function soundGuide(studio: Studio, project: Project, asked: { cue: string; at?: string; volume?: number }[] | undefined) {
+  if (!project.settings.sfx.enabled) return { howToUse: 'Sound effects are switched off for this video. Leave "sfx" empty.' };
+  const status = soundStatus(studio);
+  // A sound that was made from words is asked for by those words again, not as a file: that is what finds it in every video.
+  const files = listAssets(studio, project.id, "audio_sfx").filter((a) => !soundInfo(a));
+  return {
+    howToUse:
+      'Sound effects go in the spec under "sfx", each on a cue: { "sound": "pop", "at": { "cue": "pin" } }, or { "assetId": "<id>", ... } for one of the project\'s own. Use a few, where something on screen lands, appears or changes. A calm scene needs none.',
+    builtIn: SOUND_GUIDE,
+    ofTheProject: files.map((a) => ({ assetId: a.id, label: a.label, durationSec: a.durationSec })),
+    described: status.ready
+      ? {
+          available: true,
+          howToUse: `For a sound the lists above do not have, and that the thing on screen makes in the world (an engine, rain, a door, footsteps, a crowd), describe it instead: { "describe": "jet airliner passing overhead, distant roar", "durationSec": 6, "at": { "sec": 0 }, "volume": 0.4 }. Say what is heard in plain words, the source first and then how it sounds; no music and no speech. One or two in a scene at most, from 1 to 15 seconds, and quieter than a pop (0.3 to 0.5) when it runs under the narrator. The same words give the same sound in every scene, so repeat them exactly for a sound that comes back.${status.canWatch ? ' With "sync": true the sound is made while watching your finished picture and follows what moves in it; it then runs from the scene\'s start for as long as the scene, up to 12 seconds. Use that for one continuous movement, such as something crossing the screen.' : ""}`,
+        }
+      : { available: false, note: 'Sounds cannot be made from a description on this machine. Use the built-in sounds and the project\'s files only, and leave "describe" out.' },
+    ...(asked?.length
+      ? {
+          askedFor: asked,
+          askedForNote: `The plan asks for these sounds in this scene. Put each in "sfx": as one of the built-in sounds when it plainly is one (a pop, a click, a tick, a ding, a thud, a whoosh), ${status.ready ? 'otherwise as { "describe": "<the cue, in a few plain words of what is heard>" }' : "otherwise leave it out, because sounds cannot be made from a description on this machine"}. "at" there says when: "start" is { "sec": 0 }, a number is seconds, "end" is a few seconds before the scene's end, and words of the narration mean a cue on that phrase, which you add if the scene has none there. Keep the volume it gives.`,
+        }
+      : {}),
+  };
+}
 
 export { ToolRefusal, type ToolContext, type ToolDef, type ToolOutput } from "./types.js";
 
@@ -299,7 +327,7 @@ const tools: ToolDef<any>[] = [
         markdown: readDocument(ctx.studio, doc),
         reviewNotes: notes,
         ...(own ? { yourChapter: own } : {}),
-        ...(paragraphs.length ? { yourParagraphs: paragraphs, paragraphsNote: 'The person wrote this script. "yourParagraphs" is your chapter as they wrote it; a "visualNote" is what they want the viewer to see while that paragraph is said, an "endsOn" is the last frame they want for it, and a "transition" is how they want its picture to pick up from the paragraph before.' } : {}),
+        ...(paragraphs.length ? { yourParagraphs: paragraphs, paragraphsNote: 'The person wrote this script. "yourParagraphs" is your chapter as they wrote it; a "visualNote" is what they want the viewer to see while that paragraph is said, an "endsOn" is the last frame they want for it, a "transition" is how they want its picture to pick up from the paragraph before, and "sounds" are sound effects they want heard in it.' } : {}),
       };
     },
   }),
@@ -371,13 +399,7 @@ const tools: ToolDef<any>[] = [
           const asset = listAssets(studio, project.id).find((a) => a.id === r.assetId);
           return { assetId: r.assetId, label: asset?.label, kind: asset?.kind, role: r.role, note: r.note, ...(r.atSec != null ? { atSec: r.atSec } : {}), howToUse: referenceGuide(asset, r.role, r.atSec, true) };
         }),
-        sounds: {
-          howToUse: project.settings.sfx.enabled
-            ? 'Sound effects go in the spec under "sfx", each on a cue: { "sound": "pop", "at": { "cue": "pin" } }, or { "assetId": "<id>", ... } for one of the project\'s own. Use a few, where something on screen lands, appears or changes. A calm scene needs none.'
-            : "Sound effects are switched off for this video. Leave \"sfx\" empty.",
-          builtIn: SOUND_GUIDE,
-          ofTheProject: listAssets(studio, project.id, "audio_sfx").map((a) => ({ assetId: a.id, label: a.label, durationSec: a.durationSec })),
-        },
+        sounds: soundGuide(studio, project, scene.plan.sounds),
         ...(scene.type === "cartoon"
           ? {
               stageGuide: CARTOON_README,
@@ -706,9 +728,9 @@ const tools: ToolDef<any>[] = [
         exists: true,
         words: own.words,
         estimatedSec: own.spokenSec,
-        paragraphs: own.paragraphs.map((p) => ({ n: p.n, ...(p.heading ? { underHeading: p.heading } : {}), narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}) })),
+        paragraphs: own.paragraphs.map((p) => ({ n: p.n, ...(p.heading ? { underHeading: p.heading } : {}), narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}) })),
         howToUse:
-          "The narration is settled: it is said word for word, in this order. A visualNote is the person's own idea of the picture for that paragraph; follow it wherever the studio can draw it, and where it cannot be built as described, plan the nearest picture that can and say so. An endsOn is the person's note on that picture's last frame, and a transition says how the picture picks up from the paragraph before: \"continue\" for the same picture carrying on, \"match\" for the last frame reshaping into the new picture, \"cut\" for a new picture. A heading marks where the person wants a chapter to begin.",
+          "The narration is settled: it is said word for word, in this order. A visualNote is the person's own idea of the picture for that paragraph; follow it wherever the studio can draw it, and where it cannot be built as described, plan the nearest picture that can and say so. An endsOn is the person's note on that picture's last frame, and a transition says how the picture picks up from the paragraph before: \"continue\" for the same picture carrying on, \"match\" for the last frame reshaping into the new picture, \"cut\" for a new picture. \"sounds\" are sound effects the person wants heard while the paragraph is said. A heading marks where the person wants a chapter to begin.",
       };
     },
   }),
@@ -988,7 +1010,7 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "scenes_propose",
     description:
-      "Set the scene list of your chapter: each scene's title, type, exact narration, a sentence on what the viewer sees, what its last frame shows (endsOn) and how its picture picks up from the scene before (transition). Replaces the earlier list of this chapter: a scene you leave out is removed, even if it was already built, and a scene you keep (same title, or the same narration under a new title) keeps what was built for it. Two scenes that say the same thing are refused.",
+      "Set the scene list of your chapter: each scene's title, type, exact narration, a sentence on what the viewer sees, what its last frame shows (endsOn), how its picture picks up from the scene before (transition), and any sound effects heard in it (sounds). Replaces the earlier list of this chapter: a scene you leave out is removed, even if it was already built, and a scene you keep (same title, or the same narration under a new title) keeps what was built for it. Two scenes that say the same thing are refused.",
     writers: ["chapter"],
     input: z.object({ scenes: z.array(ScenePlanSchema).min(1).max(60) }),
     handler: (ctx, { scenes }) => {

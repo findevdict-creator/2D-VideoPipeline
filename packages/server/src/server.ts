@@ -26,6 +26,7 @@ import { previewVoice, setVoice } from "@studio/core/studio/voices";
 import { cloneId, deleteClone, saveClone, setCloneBase } from "@studio/core/studio/clones";
 import { generateImage, saveImageKey, setImagesEnabled } from "@studio/core/studio/images";
 import { addPhoto, PHOTO_ORIENTATIONS, savePhotoKey, searchPhotos, type PhotoOrientation } from "@studio/core/studio/photos";
+import { forgetSound, saveFreesoundKey } from "@studio/core/studio/sound/described";
 import { prepareDocument, setDocumentUse } from "@studio/core/studio/documents";
 import { addLink } from "@studio/core/studio/links";
 import { saveYouTubeDetails, writeYouTubeDetails } from "@studio/core/studio/youtube";
@@ -832,6 +833,25 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   route("POST", "/api/photo-key", ({ body }) => {
     try {
       savePhotoKey(studio, String(body?.key ?? ""));
+      return { ok: true };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  // ---------- Sound effects described in words ----------
+  /** The Freesound key is written to the workspace and never sent back. */
+  route("POST", "/api/sound-key", ({ body }) => {
+    try {
+      saveFreesoundKey(studio, String(body?.key ?? ""));
+      return { ok: true };
+    } catch (err) {
+      throw new Refused((err as Error).message);
+    }
+  });
+  /** Throw a kept sound away. The next preview or video makes or finds another one for the same words. */
+  route("POST", "/api/sounds/:key/again", ({ params }) => {
+    try {
+      forgetSound(studio, params.key!);
       return { ok: true };
     } catch (err) {
       throw new Refused((err as Error).message);

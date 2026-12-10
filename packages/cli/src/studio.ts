@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { soundStatus } from "@studio/core/studio/sound/described";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -78,6 +79,7 @@ Usage:
   npm run studio -- colours <project> [scheme] [name=#hex ...] [font="Name"]   show or change the colours and font; "claude" lets Claude choose again
   npm run studio -- music <project> <asset|file|off>      choose the music (--volume under the voice, --pause-volume in pauses, --steady for no dipping)
   npm run studio -- sfx <project> <on|off>           play or leave out the sound effects scenes ask for
+  npm run studio -- sfx <project> status             what makes sounds described in words on this machine
   npm run studio -- voice-volume <project> <0.25 to 2>    how loud the narration is: 1 is the standard level, which a finished video measures -14 LUFS at
   npm run studio -- check <project> <scene>          report what would stop a scene from rendering
   npm run studio -- stills <project> <scene>         render still frames of a scene for a quick look
@@ -517,8 +519,16 @@ async function run(
   }
   if (command === "sfx") {
     const project = getProject(studio, required(rest[0], "project"));
-    const on = required(rest[1], "on or off");
-    if (on !== "on" && on !== "off") throw new Error("Say on or off.");
+    const on = required(rest[1], "on, off or status");
+    if (on === "status") {
+      const s = soundStatus(studio);
+      console.log(`Sound effects are ${project.settings.sfx.enabled ? "on" : "off"} for this video.`);
+      console.log(s.engine === "off" ? "No sound model is chosen (studio.sounds.engine in pipeline.config.json)." : s.modelReady ? `${s.engineName} makes described sounds on this machine. ${s.licence}` : `${s.engineName} is not installed. Run: ${s.setup}`);
+      console.log(s.freesoundReady ? "Freesound's public-domain sounds are searched as well." : "There is no Freesound key (FREESOUND_API_KEY, or paste one under Plan → Sound).");
+      if (!s.ready) console.log("Until one of the two is there, sounds a scene describes in words are left out. Everything else works.");
+      return;
+    }
+    if (on !== "on" && on !== "off") throw new Error("Say on, off or status.");
     updateProject(studio, project.id, { settings: { sfx: { ...project.settings.sfx, enabled: on === "on" } } });
     console.log(`Sound effects are ${on}.`);
     return;

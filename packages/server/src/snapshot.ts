@@ -12,6 +12,7 @@ import { PACES, VOICES } from "@studio/core/studio/voices";
 import { CLIP_MAX_SEC, CLIP_MIN_SEC, cloneEngines, cloneId, listClones } from "@studio/core/studio/clones";
 import { generatedInfo, IMAGE_ASPECTS, imageStatus } from "@studio/core/studio/images";
 import { photoInfo, photoStatus } from "@studio/core/studio/photos";
+import { soundInfo, soundStatus } from "@studio/core/studio/sound/described";
 import { documentInfo, documentUse, pageThumbnail } from "@studio/core/studio/documents";
 import { linkInfo } from "@studio/core/studio/links";
 import { getYouTubeDetails } from "@studio/core/studio/youtube";
@@ -385,6 +386,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     images: { ...imageStatus(studio, project.id), aspects: IMAGE_ASPECTS },
     /** Photographs from Unsplash: whether they can be searched for now. Never the key itself. */
     photos: photoStatus(studio),
+    /** Sound effects described in words: which model makes them here, and whether Freesound can be searched. Never the key itself. */
+    sounds: soundStatus(studio),
     /** Who can narrate. */
     voices: {
       list: VOICES,
@@ -453,6 +456,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
         generated: generatedInfo(a) ?? null,
         /** For a photograph from Unsplash: who took it, with the links its terms ask for. */
         unsplash: photoInfo(a) ?? null,
+        /** For a sound effect made or found from a description: the words, where it came from and what may be done with it. */
+        sound: soundInfo(a) ?? null,
         /** For something research found: where it came from, and for a picture whether it is for looking at only. */
         research: researchInfo(a) ?? null,
       };

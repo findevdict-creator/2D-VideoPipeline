@@ -91,7 +91,7 @@ function about(spec: SceneSpec, name: (assetId: string) => string): Record<strin
     "Text on screen": list(spec.visual.onScreenText),
     Cues: list(spec.cues.map((c) => `${c.id} on "${c.phrase}"`)),
     Overlays: list(spec.overlays.map((o) => ("text" in o && typeof o.text === "string" ? `${o.kind} "${o.text}"` : o.kind))),
-    "Sound effects": list(spec.sfx.map((s) => `${s.sound ?? name(s.assetId ?? "")} ${s.at.cue ? `on "${s.at.cue}"` : `at ${s.at.sec} s`}`)),
+    "Sound effects": list(spec.sfx.map((s) => `${s.sound ?? (s.describe ? `"${s.describe}"` : name(s.assetId ?? ""))} ${s.at.cue ? `on "${s.at.cue}"` : `at ${s.at.sec} s`}`)),
     "Files used": list(spec.assets.map(name)),
   };
   if (spec.type === "illustration") out.Pictures = list(spec.illustration.shots.map((shot) => name(shot.assetId)));

@@ -134,6 +134,8 @@ export const SETTINGS: SettingDef[] = [
   num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01),
   bool("sfx.enabled", "Sound", "Sound effects", "Play the sound effects scenes name.", "video"),
   num("sfx.volume", "Sound", "Sound effects volume", "1 is as scenes set them.", "video", 0, 2, 0.05),
+  bool("sfx.duck", "Sound", "Lower longer effects under the voice", "An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses. Pops and clicks are left alone.", "video"),
+  num("sfx.underVoice", "Sound", "Effects left under the voice", "From 0 to 1: how much of a longer effect stays while the narrator speaks.", "video", 0, 1, 0.05),
 
   { key: "sceneTypes", section: "Scenes", label: "Scene types Claude may use", help: "The kinds of scene the planner chooses from. 3D covers both three.js and Blender: the 3D engine above decides which.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t] })), lowest: "video" },
   bool("images.enabled", "Scenes", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"),

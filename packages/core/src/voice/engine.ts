@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { PYTHON_DIR, REPO_ROOT } from "../paths.js";
 import type { PipelineConfig } from "../config.js";
+import { withGpu } from "../studio/renderers/gpuGate.js";
 import type { TimedWord } from "./text.js";
 
 /** How a cloned voice is made: Kokoro re-voiced by Kanade (as KokoClone does), or Chatterbox speaking by itself. */
@@ -122,7 +123,12 @@ export class KokoroEngine implements SpeechEngine {
   readonly kind = "kokoro";
   constructor(private readonly config: PipelineConfig) {}
 
-  async speak(job: SpeechJob, log: (m: string) => void): Promise<SpeechOutput> {
+  /** Speech models share the graphics card with renders, and wait while a sound model has it to itself. */
+  speak(job: SpeechJob, log: (m: string) => void): Promise<SpeechOutput> {
+    return withGpu("shared", { who: "the narration", log }, () => this.speakNow(job, log));
+  }
+
+  private async speakNow(job: SpeechJob, log: (m: string) => void): Promise<SpeechOutput> {
     const own = job.items.filter((i) => i.clone?.engine === "chatterbox");
     const rest = job.items.filter((i) => i.clone?.engine !== "chatterbox");
     const spoken: SpeechResult[] = [];

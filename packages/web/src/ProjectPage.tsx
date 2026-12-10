@@ -1397,9 +1397,95 @@ function Sound({ snap }: { snap: Snapshot }) {
             <input type="range" min={0} max={2} step={0.05} defaultValue={sfx.volume} disabled={busy} onPointerUp={(e) => set({ sfx: { volume: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ sfx: { volume: Number(e.currentTarget.value) } })} />
           </label>
         )}
+        {sfx.enabled && (
+          <label className="check">
+            <input type="checkbox" checked={sfx.duck} disabled={busy} onChange={(e) => set({ sfx: { duck: e.target.checked } })} />
+            <span>
+              Turn longer effects down while the narrator speaks <span className="muted small">· an engine or rain under the words. Pops and clicks are left as they are</span>
+            </span>
+          </label>
+        )}
+        {sfx.enabled && sfx.duck && (
+          <label>
+            <span>
+              How much of them is left under the voice <span className="muted small">· {percent(sfx.underVoice)}</span>
+            </span>
+            <input type="range" min={0} max={1} step={0.05} defaultValue={sfx.underVoice} disabled={busy} onPointerUp={(e) => set({ sfx: { underVoice: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ sfx: { underVoice: Number(e.currentTarget.value) } })} />
+          </label>
+        )}
       </div>
+      {sfx.enabled && <DescribedSounds snap={snap} />}
       <p className="muted small">The voice's level and the music are set when a preview or the final video is put together. Effects are also in each scene's own clip the next time it is rendered. No scene has to be built again.</p>
     </section>
+  );
+}
+
+/** Where sounds a scene describes in words come from on this machine: a model, Freesound, or nowhere yet. */
+function DescribedSounds({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const [key, setKey] = useState("");
+  const [editKey, setEditKey] = useState(false);
+  const s = snap.sounds;
+  if (s.engine === "mock") return <p className="notice small">The stand-in sound engine is in use: a sound a scene describes in words is a plain tone.</p>;
+  return (
+    <details className="small" open={!s.ready}>
+      <summary>Sounds from a description, such as “jet airliner passing overhead”</summary>
+      <p>
+        A scene, or a <code>[Sound: …]</code> line in your own script, can ask for a sound in words. It is made or found once and kept for every video and Short.{" "}
+        {s.modelReady ? (
+          <>
+            <strong>{s.engineName}</strong> makes them on this computer's graphics card. {s.licence}
+          </>
+        ) : s.engine === "off" ? (
+          <>No sound model is chosen in <code>pipeline.config.json</code>.</>
+        ) : (
+          <>
+            <strong>{s.engineName} is not installed</strong>, so nothing is made on this computer yet. To install it, stop the studio and run <code>{s.setup}</code>. {s.licence}
+          </>
+        )}{" "}
+        {s.freesoundReady
+          ? `Freesound's public-domain library is searched ${s.modelReady ? "when the model fails" : "for them"}.`
+          : s.modelReady
+            ? ""
+            : "With a free Freesound key, such sounds are taken from its public-domain library instead. Without either, they are left out and everything else works."}
+      </p>
+      {(!s.freesoundKeyFrom || editKey) && (
+        <>
+          <div className="row wrap">
+            <label className="grow">
+              Freesound API key
+              <input type="password" value={key} placeholder="Paste the Client secret/Api key of your Freesound credentials" autoComplete="off" onChange={(e) => setKey(e.target.value)} />
+            </label>
+            <button className="btn" disabled={busy || !key.trim()} onClick={() => act(async () => (await api.saveSoundKey(key), setKey(""), setEditKey(false)), "Key saved")}>
+              Save key
+            </button>
+          </div>
+          <p className="muted">
+            The key is free: sign in at{" "}
+            <a href="https://freesound.org/apiv2/apply" target="_blank" rel="noreferrer">
+              freesound.org/apiv2/apply
+            </a>
+            , fill in the short form, and copy the <strong>Client secret/Api key</strong>. It is kept in your projects folder on this computer and is sent only to Freesound. Only sounds marked Creative Commons 0 are taken.
+          </p>
+        </>
+      )}
+      {s.freesoundKeyFrom && !editKey && (
+        <p className="muted">
+          A Freesound key is set{s.freesoundKeyFrom === "environment" ? " (FREESOUND_API_KEY)" : s.freesoundKeyFrom === "config" ? " (pipeline.config.json)" : ""}.{" "}
+          {s.freesoundKeyFrom === "studio" && (
+            <>
+              <button className="link" onClick={() => setEditKey(true)}>
+                Change it
+              </button>{" "}
+              ·{" "}
+              <button className="link danger" disabled={busy} onClick={() => confirm("Forget the key?") && act(() => api.saveSoundKey(""), "Key removed")}>
+                Forget it
+              </button>
+            </>
+          )}
+        </p>
+      )}
+    </details>
   );
 }
 
