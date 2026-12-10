@@ -67,7 +67,9 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
       // The tab is simply not remembered.
     }
   };
-  const inTab = (t: SettingsView["tabs"][number]) => view.settings.filter((s) => t.sections.includes(s.section));
+  // A setting that does not apply here (Cycles samples while the engine is Eevee) is left off the page.
+  const shown = view.settings.filter((s) => s.shown);
+  const inTab = (t: SettingsView["tabs"][number]) => shown.filter((s) => t.sections.includes(s.section));
   const ownHere = inTab(current).filter((s) => s.own);
   const count = ownHere.length === 1 ? "1 setting on this tab is" : `${ownHere.length} settings on this tab are`;
   const blenderChosen = String(view.settings.find((s) => s.key === "three.engine")?.value ?? "").startsWith("blender");
@@ -125,7 +127,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
             )}
           </div>
         )}
-        {current.sections.map((section) => (
+        {current.sections.filter((section) => shown.some((s) => s.section === section)).map((section) => (
           <section key={section} className="settings-section">
             {(current.sections.length > 1 || section !== current.name) && <h3>{section}</h3>}
             {section === "Claude" && (
@@ -141,13 +143,15 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
             )}
             {section === "Claude" && level === "video" && id && <UsageTable videoId={id} />}
             {section === "3D scenes" && <BlenderStatus view={view} chosen={blenderChosen} onChecked={load} />}
-            {view.settings
+            {shown
               .filter((s) => s.section === section)
-              .map((s) => {
-                // Blender's own settings only matter once Blender is the engine.
-                const idle = s.key.startsWith("three.blender.") && !blenderChosen;
-                return <Row key={s.key} s={s} level={level} busy={busy} idle={idle} onSet={(value) => change({ set: { [s.key]: value } })} onClear={() => change({ clear: [s.key] })} />;
-              })}
+              .map((s, i, all) => (
+                <React.Fragment key={s.key}>
+                  {s.group && s.group !== all[i - 1]?.group && <h4 className="settings-group">{s.group}</h4>}
+                  <Row s={s} level={level} busy={busy} onSet={(value) => change({ set: { [s.key]: value } })} onClear={() => change({ clear: [s.key] })} />
+                </React.Fragment>
+              ))}
+            <Hidden settings={view.settings.filter((s) => s.section === section && !s.shown)} visible={shown.filter((s) => s.section === section)} />
           </section>
         ))}
       </div>
@@ -175,9 +179,31 @@ function BlenderStatus({ view, chosen, onChecked }: { view: SettingsView; chosen
   );
 }
 
-function Row({ s, level, busy, idle, onSet, onClear }: { s: SettingValue; level: SettingsLevel; busy: boolean; idle: boolean; onSet: (value: unknown) => void; onClear: () => void }) {
+/** One quiet line for the settings a section leaves out, saying what brings them back. */
+function Hidden({ settings, visible }: { settings: SettingValue[]; visible: SettingValue[] }) {
+  if (!settings.length) return null;
+  const byReason = new Map<string, SettingValue[]>();
+  for (const s of settings) byReason.set(s.showsWhen ?? "", [...(byReason.get(s.showsWhen ?? "") ?? []), s]);
   return (
-    <div className={`setting ${idle ? "setting-idle" : ""}`}>
+    <p className="muted small settings-hidden">
+      {[...byReason].map(([why, list]) => {
+        const groups = [...new Set(list.map((s) => s.group).filter(Boolean))];
+        // A whole heading's worth is named by its heading; a few from a heading still on the page are counted.
+        const whole = groups.length && list.every((s) => s.group) && !visible.some((s) => groups.includes(s.group));
+        const what = whole ? `The ${groups.join(" and ")} settings show` : list.length === 1 ? `"${list[0]!.label}" shows` : `"${list[0]!.label}" and ${list.length - 1} more show`;
+        return (
+          <span key={why} className="settings-hidden-line" title={list.map((s) => s.label).join(", ")}>
+            {what} when {why}.{" "}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+function Row({ s, level, busy, onSet, onClear }: { s: SettingValue; level: SettingsLevel; busy: boolean; onSet: (value: unknown) => void; onClear: () => void }) {
+  return (
+    <div className="setting">
       <div className="setting-name">
         <label htmlFor={`set-${s.key}`}>{s.label}</label>
         <p className="muted small">{s.help}</p>
