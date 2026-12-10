@@ -54,13 +54,8 @@ function StudioSettingsPage() {
 // ---------- Everything: the projects, and the videos in none ----------
 
 function HomePage() {
-  const { go } = useRoute();
-  const [busy, act] = useAction();
   const load = useCallback(() => api.projects(), []);
   const [data, , refresh] = useLive(load);
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState("");
-  const [about, setAbout] = useState("");
   const [mode] = useMode();
   const story = mode === "story";
   const loose = data?.projects.filter((p) => !p.groupId && p.mode === mode) ?? [];
@@ -73,40 +68,16 @@ function HomePage() {
       <PageBar title={story ? "Your stories" : "Your projects"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
       <p className="muted lead">
         {story
-          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share."
-          : "A project holds the videos that belong together, such as a channel or a series, and the assets they share."}
+          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “New project” in the sidebar."
+          : "A project holds the videos that belong together, such as a channel or a series, and the assets they share. Start one with “New project” in the sidebar."}
       </p>
-      <div className="grid">
-        {data?.groups.map((g) => (
-          <GroupCard key={g.id} group={g} />
-        ))}
-        {naming ? (
-          <section className="card group-new">
-            <label>
-              Name
-              <input value={name} autoFocus placeholder="For example: Physics channel" onChange={(e) => setName(e.target.value)} />
-            </label>
-            <label>
-              <span>
-                What it is for <span className="muted">(optional)</span>
-              </span>
-              <input value={about} onChange={(e) => setAbout(e.target.value)} />
-            </label>
-            <div className="row">
-              <button className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={() => act(async () => go(`/g/${encodeURIComponent((await api.createGroup({ name: name.trim(), description: about.trim() })).slug)}`))}>
-                Create the project
-              </button>
-              <button className="btn btn-quiet" onClick={() => setNaming(false)}>
-                Cancel
-              </button>
-            </div>
-          </section>
-        ) : (
-          <button className="card group-add" onClick={() => setNaming(true)}>
-            <span className="group-plus">+</span> New project
-          </button>
-        )}
-      </div>
+      {data && data.groups.length > 0 && (
+        <div className="grid">
+          {data.groups.map((g) => (
+            <GroupCard key={g.id} group={g} />
+          ))}
+        </div>
+      )}
 
       {data && <NewVideoForm key={mode} mode={mode} groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
 

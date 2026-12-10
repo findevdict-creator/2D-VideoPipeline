@@ -150,14 +150,17 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
       <h2>{story ? "New story" : "New video"}</h2>
       {!story && (
         <div className="start-tabs" role="tablist" aria-label="How the video starts">
-          <button type="button" role="tab" aria-selected={!ownScript} className={`start-tab ${ownScript ? "" : "start-tab-on"}`} onClick={() => setOwnScript(false)}>
-            Describe it
-            <span className="muted small">Claude writes the script</span>
-          </button>
-          <button type="button" role="tab" aria-selected={ownScript} className={`start-tab ${ownScript ? "start-tab-on" : ""}`} onClick={() => setOwnScript(true)}>
-            I have a script
-            <span className="muted small">Paste it, with or without visual notes</span>
-          </button>
+          {(
+            [
+              [false, "Describe it", "Claude writes the script"],
+              [true, "I have a script", "Paste your own, or one from ChatGPT"],
+            ] as const
+          ).map(([own, name, hint]) => (
+            <button key={name} type="button" role="tab" aria-selected={ownScript === own} className={`start-tab ${ownScript === own ? "start-tab-on" : ""}`} onClick={() => setOwnScript(own)}>
+              <span className="start-tab-name">{name}</span>
+              <span className="start-tab-hint">{hint}</span>
+            </button>
+          ))}
         </div>
       )}
       {!ownScript && (
@@ -181,13 +184,13 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
       )}
       {ownScript && (
         <div className="own-script">
-          <p className="muted">
-            Paste the whole script, from ChatGPT or your own hand. Your narration is kept word for word, and the video is as long as the script. Claude cuts it into chapters and scenes and draws every scene from it, following your visual notes
-            and transitions where the script has them.
-          </p>
-          <ScriptBox value={script} onChange={setScript} rows={12} />
+          <div className="script-step">
+            <h3>Your script</h3>
+            <p className="muted small">Paste it here, whether you wrote it or ChatGPT did. Your narration is kept word for word, and the video is as long as the script. Claude cuts it into chapters and scenes and draws every scene from it, following your visual notes and transitions where the script has them.</p>
+            <ScriptBox value={script} onChange={setScript} rows={12} />
+          </div>
           <ScriptFormat />
-          <details>
+          <details className="script-more">
             <summary>Anything else Claude should know (optional)</summary>
             <textarea rows={3} value={description} placeholder="Who the video is for, the tone, what to stress. Left empty, Claude goes by the script alone." onChange={(e) => setDescription(e.target.value)} />
           </details>

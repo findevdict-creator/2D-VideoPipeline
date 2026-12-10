@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
-import { Link, ModeSwitch, useLive, useMode, useRoute, type Mode } from "./ui";
+import { Link, ModeSwitch, useAction, useLive, useMode, useRoute, type Mode } from "./ui";
 
 /**
  * The frame every page sits in. A top bar says where you are and holds what applies to the
@@ -87,6 +87,7 @@ const ICONS = {
   home: "M3 9.5 10 3l7 6.5M5 8.5V16h3.5v-4h3v4H15V8.5",
   folder: "M2.5 6V15a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V7.5a1 1 0 0 0-1-1H10L8.3 4.5H3.5a1 1 0 0 0-1 1Z",
   film: "M3.5 4h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.5 7.5v5l4-2.5Z",
+  plus: "M10 4.5v11M4.5 10h11",
   gear: "M10 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
 } as const;
 type IconName = keyof typeof ICONS;
@@ -198,10 +199,11 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
         <SideLink to="/" name={story ? "All stories" : "All projects"} on={path === "/"} icon="home" />
         <div ref={slot} />
         <div className="side-heading">Projects</div>
+        <NewProject />
         {data?.groups.map((g) => (
           <SideLink key={g.id} to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={(openGroup ? decodeURIComponent(openGroup[1]!) === g.slug : false) || groupOfVideo === g.id} />
         ))}
-        {data && !data.groups.length && <p className="side-empty muted small">No project yet. Make one on the home page.</p>}
+        {data && !data.groups.length && <p className="side-empty muted small">No project yet.</p>}
         {waiting.length > 0 && (
           <>
             <div className="side-heading">Needs your review</div>
@@ -217,5 +219,59 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
         </div>
       )}
     </aside>
+  );
+}
+
+/** Make a project from the sidebar, on any page: a name, what it is for, and it opens. */
+function NewProject() {
+  const { go } = useRoute();
+  const [busy, act] = useAction();
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [about, setAbout] = useState("");
+  const close = () => (setNaming(false), setName(""), setAbout(""));
+  if (!naming) {
+    return (
+      <button type="button" className="side-link side-new" onClick={() => setNaming(true)}>
+        <Icon name="plus" />
+        <span className="side-name">New project</span>
+      </button>
+    );
+  }
+  const ready = !busy && name.trim().length >= 2;
+  const create = () =>
+    act(async () => {
+      const made = await api.createGroup({ name: name.trim(), description: about.trim() });
+      close();
+      go(`/g/${encodeURIComponent(made.slug)}`);
+    });
+  return (
+    <form
+      className="side-new-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) void create();
+      }}
+      onKeyDown={(e) => e.key === "Escape" && close()}
+    >
+      <label>
+        Name
+        <input value={name} autoFocus placeholder="For example: Physics channel" onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        <span>
+          What it is for <span className="muted">(optional)</span>
+        </span>
+        <input value={about} onChange={(e) => setAbout(e.target.value)} />
+      </label>
+      <div className="row">
+        <button type="submit" className="btn btn-primary btn-small" disabled={!ready}>
+          Create
+        </button>
+        <button type="button" className="btn btn-quiet btn-small" onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
