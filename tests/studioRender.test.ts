@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assemble, gatherClips, listRenders, summarizeScenes, type SceneProgress } from "../packages/core/src/studio/assemble.js";
+import { assemble, gatherClips, listRenders, planRender, summarizeScenes, type SceneProgress } from "../packages/core/src/studio/assemble.js";
 import { FileServer } from "../packages/core/src/studio/media/fileServer.js";
 import { probe } from "../packages/core/src/studio/media/ffmpeg.js";
 import { layVoiceTrack, readWav, resample, writeWav } from "../packages/core/src/studio/media/wav.js";
@@ -263,6 +263,37 @@ test("a scene that cannot reuse its preview says why, and a failed render shows 
   const last = reports.at(-1)!;
   assert.equal(last[0]!.state, "failed");
   assert.equal(last[0]!.reason, "the GPU ran out of memory");
+  studio.close();
+});
+
+test("before a final render, the plan says which scenes will be reused and why the rest render again", async () => {
+  const studio = await tempStudio();
+  const { project, scenes } = codeProject(studio, 3);
+  const { width, height } = getProject(studio, project.id);
+  await fakePreview(studio, scenes[0]!.id, "small", 0.5);
+  const crf = getProject(studio, project.id).settings.quality.crf;
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "quality.previewScale": 1, "quality.previewCrf": crf } });
+  await fakePreview(studio, scenes[1]!.id, "full");
+  await fakePreview(studio, scenes[2]!.id, "full too");
+  approveScene(studio, scenes[0]!.id);
+  approveScene(studio, scenes[1]!.id);
+
+  const renderer = rendererFor("remotion-2d");
+  const render = renderer.render;
+  renderer.render = async () => {
+    throw new Error("a plan must not render");
+  };
+  try {
+    const plan = await planRender(studio, project.id);
+    assert.deepEqual(plan.scenes.map((s) => [s.label, s.reuse]), [["1.1", false], ["1.2", true]]);
+    assert.equal(plan.scenes[0]!.reason, `Its preview is ${width / 2}×${height / 2} and the final video is ${width}×${height}. Previews are full size now, so a new preview would be reused.`);
+    assert.deepEqual(plan.blocked.map((s) => s.label), ["1.3"]);
+    assert.equal(plan.summary, "1 will be reused, 1 will render again, 1 not approved yet");
+  } finally {
+    renderer.render = render;
+  }
+  const version = currentVersion(studio, getScene(studio, scenes[1]!.id))!;
+  assert.equal(getClip(studio, version.id, "final"), undefined, "the plan copies no clip either");
   studio.close();
 });
 

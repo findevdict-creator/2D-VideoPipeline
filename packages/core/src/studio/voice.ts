@@ -73,7 +73,12 @@ export function getVoiceTrack(studio: Studio, id: string): VoiceTrack | undefine
  * not changed. All missing scenes are spoken in one Kokoro run, because loading the model
  * is the slow part. Each scene's current version is pointed at its track.
  */
-export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: string) => void = () => {}): Promise<Map<string, VoiceTrack>> {
+/**
+ * With `record: false`, nothing is recorded: scenes whose narration is missing are left out of
+ * the map, so a caller can tell what a render would have to record first.
+ */
+export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: string) => void = () => {}, opts: { record?: boolean } = {}): Promise<Map<string, VoiceTrack>> {
+  const record = opts.record ?? true;
   const out = new Map<string, VoiceTrack>();
   if (!sceneIds.length) return out;
   const scenes = sceneIds.map((id) => getScene(studio, id));
@@ -105,7 +110,7 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
   // Scenes that share a voice are spoken in one run; a scene with a voice of its own gets a run of its own.
   const batches = new Map<string, typeof missing>();
   for (const m of missing) batches.set(m.settingsHash, [...(batches.get(m.settingsHash) ?? []), m]);
-  for (const [settingsHash, batch] of batches) {
+  for (const [settingsHash, batch] of record ? batches : new Map<string, typeof missing>()) {
     const settings = batch[0]!.settings;
     const narrator = resolveNarrator(studio, settings.voice);
     log(`Recording narration for ${batch.length} scene(s) with ${narrator.clone ? `your voice "${narrator.clone.voice.name}" (${narrator.clone.engine === "chatterbox" ? "Chatterbox" : "Kokoro, re-voiced"})` : settings.voice}${settings.engine === "mock" ? " (mock voice: silent audio)" : ""}`);
@@ -152,15 +157,17 @@ export async function ensureVoice(studio: Studio, sceneIds: string[], log: (m: s
     }
   }
 
-  let recorded = missing.length;
+  let recorded = record ? missing.length : 0;
   for (const scene of talking) {
-    const made = await recordDialogue(studio, project, scene, pronunciations, log);
+    const made = await recordDialogue(studio, project, scene, pronunciations, log, record);
+    if (!made) continue;
     out.set(scene.id, made.track);
     if (made.fresh) recorded++;
   }
 
   for (const scene of scenes) {
-    const track = out.get(scene.id)!;
+    const track = out.get(scene.id);
+    if (!track) continue;
     const version = currentVersion(studio, getScene(studio, scene.id));
     const frames = framesOf(track.durationSec, project.fps);
     if (version && (version.voiceTrackId !== track.id || version.durationFrames !== frames)) {
@@ -179,7 +186,7 @@ export const LINE_GAP_SEC = 0.28;
  * The track's words carry the number of the line they belong to, so a shot knows who is
  * speaking when, and each character's mouth can follow its own words.
  */
-async function recordDialogue(studio: Studio, project: Project, scene: Scene, pronunciations: Pronunciations, log: (m: string) => void): Promise<{ track: VoiceTrack; fresh: boolean }> {
+async function recordDialogue(studio: Studio, project: Project, scene: Scene, pronunciations: Pronunciations, log: (m: string) => void, record = true): Promise<{ track: VoiceTrack; fresh: boolean } | undefined> {
   const p = projectPaths(studio, project);
   const lines = sceneLines(studio, scene);
   const parts = lines.map((line, i) => {
@@ -197,6 +204,7 @@ async function recordDialogue(studio: Studio, project: Project, scene: Scene, pr
   const lookup = () => fromRow<VoiceTrack>(studio.db.get("SELECT * FROM voice_tracks WHERE scene_id = ? AND text_hash = ? AND settings_hash = ?", [scene.id, textHash, settingsHash]));
   const found = lookup();
   if (found && fs.existsSync(p.abs(found.audioPath))) return { track: found, fresh: false };
+  if (!record) return undefined;
 
   const file = path.join(p.voice(scene.id), `${textHash}-${settingsHash}.wav`);
   fs.mkdirSync(path.dirname(file), { recursive: true });

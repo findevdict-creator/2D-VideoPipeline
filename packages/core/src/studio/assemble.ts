@@ -7,7 +7,7 @@ import { newId, nowIso } from "./ids.js";
 import { bumpersFor, fitFilter, type Bumpers } from "./channelBumpers.js";
 import { ffmpeg, probe } from "./media/ffmpeg.js";
 import { captionPages } from "./renderers/sceneData.js";
-import { renderSceneClip } from "./scenes/render.js";
+import { planSceneClip, renderSceneClip } from "./scenes/render.js";
 import { buildSoundtrack, mixArgs } from "./sound/mix.js";
 import type { Studio } from "./studio.js";
 import { getChapter } from "./store/chapters.js";
@@ -248,6 +248,49 @@ export interface JoinOptions {
   bumpers?: Bumpers;
   /** The picture quality when the intro or outro make the picture be encoded again. Without it, the final video's. */
   crf?: number;
+}
+
+export interface RenderPlan {
+  quality: ClipQuality;
+  scenes: { sceneId: string; label: string; title: string; reuse: boolean; reason?: string }[];
+  /** Scenes that stop the render: for the final video, the ones not approved yet. */
+  blocked: { sceneId: string; label: string; title: string; reason: string }[];
+  reused: number;
+  rendered: number;
+  /** "41 will be reused, 12 will render again" */
+  summary: string;
+}
+
+/**
+ * What putting the video together would do now, without doing it: which scenes would reuse a clip
+ * they have and which would be rendered again, and why. Shown before a final render, so a slow
+ * render is no surprise and its cause, such as previews made at another size, can be fixed first.
+ */
+export async function planRender(studio: Studio, projectId: string, opts: Pick<AssembleOptions, "quality" | "chapterId" | "approvedOnly"> = {}): Promise<RenderPlan> {
+  const quality = opts.quality ?? "final";
+  const approvedOnly = opts.approvedOnly ?? quality === "final";
+  const plan: RenderPlan = { quality, scenes: [], blocked: [], reused: 0, rendered: 0, summary: "" };
+  for (const scene of listScenes(studio, projectId, opts.chapterId)) {
+    const label = sceneLabel(studio, scene);
+    const building = !approvedOnly && scene.status === "in_production";
+    const versionId = approvedOnly || building ? scene.approvedVersionId : scene.currentVersionId;
+    if (!versionId) {
+      plan.blocked.push({ sceneId: scene.id, label, title: scene.title, reason: approvedOnly ? "not approved yet" : building ? "still being built" : "not built yet" });
+      continue;
+    }
+    let row: RenderPlan["scenes"][number];
+    try {
+      const { reuse, reason } = await planSceneClip(studio, scene.id, quality, versionId);
+      row = { sceneId: scene.id, label, title: scene.title, reuse, ...(reason ? { reason } : {}) };
+    } catch (err) {
+      row = { sceneId: scene.id, label, title: scene.title, reuse: false, reason: `It cannot be checked: ${(err as Error).message.split("\n")[0]}` };
+    }
+    plan.scenes.push(row);
+    if (row.reuse) plan.reused++;
+    else plan.rendered++;
+  }
+  plan.summary = [plan.reused && `${plan.reused} will be reused`, plan.rendered && `${plan.rendered} will render again`, plan.blocked.length && `${plan.blocked.length} not approved yet`].filter(Boolean).join(", ");
+  return plan;
 }
 
 export interface Joined {

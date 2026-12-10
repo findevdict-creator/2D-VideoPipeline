@@ -427,4 +427,18 @@ export class BlenderRenderer implements Renderer {
     const engine = this.engineOf({ ...ctx, log: () => {} });
     return b.resolutionPercent === 100 && renderSettings(b, engine, true).samples === renderSettings(b, engine, false).samples;
   }
+
+  qualityDifference(ctx: RenderContext): string | undefined {
+    const b = ctx.settings.three.blender;
+    const engine = this.engineOf({ ...ctx, log: () => {} });
+    const name = engine === "cycles" ? "Cycles" : "EEVEE";
+    const preview = renderSettings(b, engine, false).samples;
+    const final = renderSettings(b, engine, true).samples;
+    const differs: string[] = [];
+    if (preview !== final) differs.push(`${name} draws previews with ${preview} samples and the final video with ${final}`);
+    if (b.resolutionPercent !== 100) differs.push(`final frames are drawn at ${b.resolutionPercent}% size and scaled up`);
+    if (!differs.length) return undefined;
+    const text = differs.join(", and ");
+    return `${text[0]!.toUpperCase()}${text.slice(1)}, so the preview cannot stand in for the final clip.`;
+  }
 }
