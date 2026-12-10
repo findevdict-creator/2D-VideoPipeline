@@ -103,11 +103,11 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <button
       type="button"
-      className="btn"
+      className="btn btn-primary"
       onClick={() =>
         navigator.clipboard.writeText(text).then(
           () => toast("Copied. Paste it into ChatGPT after the plan.", "good"),
-          () => toast("Could not copy. Select the text and copy it by hand."),
+          () => toast("Could not copy. Open “Read the request” and copy the text by hand."),
         )
       }
     >
@@ -116,26 +116,51 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** How a script is written for the studio, with the request to copy into ChatGPT. */
+/** One of the two requests that have ChatGPT answer in a form the studio reads. */
+function AskWay({ number, name, tag, children, prompt, copy }: { number: number; name: string; tag?: string; children: React.ReactNode; prompt: string; copy: string }) {
+  return (
+    <div className="ask-way">
+      <div className="ask-way-head">
+        <span className="ask-way-number">{number}</span>
+        <strong>{name}</strong>
+        {tag && <Chip tone="good">{tag}</Chip>}
+      </div>
+      <p className="small">{children}</p>
+      <CopyButton text={prompt} label={copy} />
+      <details>
+        <summary>Read the request</summary>
+        <pre className="brief small">{prompt}</pre>
+      </details>
+    </div>
+  );
+}
+
+/**
+ * The help under the script box, in two parts that are kept apart: how to have ChatGPT write
+ * the script, with the two requests to copy, and the format itself for a script written by hand.
+ */
 export function ScriptFormat() {
   return (
     <>
-      <details>
-        <summary>With pictures and transitions: the JSON script, and what to ask ChatGPT</summary>
+      <section className="ask-chatgpt">
+        <h3>No script yet? Have ChatGPT write it</h3>
         <p className="small">
-          The surest way. Each scene names its <code>narration</code>, its <code>visual</code>, what it <code>endsOn</code> and its <code>transition</code>: <code>cut</code> for a new picture, <code>continue</code> when the same picture carries
-          on, <code>match</code> when the last frame reshapes into the next picture. A scene may also carry <code>sfx</code>, a sound effect heard in it: what is heard, when (<code>start</code>, <code>end</code> or seconds) and how
-          loud (<code>low</code>, <code>medium</code>, <code>high</code>). Only these fields are read, so a page number, a header or the chat around the JSON never ends up in a scene. Only <code>narration</code> is required.
+          There are <strong>two ways</strong> to ask, and you need only one. Plan the video with ChatGPT first, then copy one of these requests, paste it into the same chat, and paste its answer into <strong>Your script</strong> above. In the
+          request, replace <code>[N]</code> with the number of words you want: 150 words is one minute.
         </p>
-        <pre className="brief small">{JSON_EXAMPLE}</pre>
-        <p className="small">
-          <strong>To have ChatGPT write it this way</strong>, plan the video with it, then paste this:
-        </p>
-        <pre className="brief small">{JSON_PROMPT}</pre>
-        <CopyButton text={JSON_PROMPT} label="Copy the request for a JSON script" />
-      </details>
-      <details>
-        <summary>As plain text</summary>
+        <div className="ask-ways">
+          <AskWay number={1} name="JSON script" tag="Recommended" prompt={JSON_PROMPT} copy="Copy the JSON request">
+            ChatGPT gives every scene its narration, its picture, its last frame and its transition, so scenes join up the way it planned them. Only those fields are read, so the chat around the answer never ends up in a scene.
+          </AskWay>
+          <AskWay number={2} name="Plain text script" prompt={SCRIPT_PROMPT} copy="Copy the plain text request">
+            ChatGPT writes paragraphs of narration with a <code>[Visual: …]</code> line under each. Easier to read and to change by hand. Claude chooses how the scenes join.
+          </AskWay>
+        </div>
+      </section>
+      <details className="script-more">
+        <summary>Writing it by hand? The two formats the studio reads</summary>
+        <p className="small muted">This is only about how a script is laid out. Whichever you use, it goes in the same box above.</p>
+        <h4>Plain text</h4>
         <p className="small">
           Paragraphs of narration with an empty line between them: every word is spoken as written. Under a paragraph you may put a line <code>[Visual: …]</code> saying what is on screen while it is said, <code>[Ends on: …]</code> for its last
           frame, <code>[Transition: continue]</code> for how its picture starts, <code>[Sound: airplane flyover | start | low]</code> for a sound effect heard in it, and a line starting with <code>## </code> where a chapter begins. All are optional. Any other line in square brackets, such as <code>[music]</code>, is left out, and
@@ -143,8 +168,13 @@ export function ScriptFormat() {
         </p>
         <pre className="brief small">{EXAMPLE}</pre>
         <p className="small muted">Scenes are drawn in code, so a visual note works best when it describes a diagram, shapes, a chart, a map or a simple character, names one thing that moves, and calls a returning thing by the same name each time.</p>
-        <pre className="brief small">{SCRIPT_PROMPT}</pre>
-        <CopyButton text={SCRIPT_PROMPT} label="Copy the request for a plain text script" />
+        <h4>JSON</h4>
+        <p className="small">
+          Each scene names its <code>narration</code>, its <code>visual</code>, what it <code>endsOn</code> and its <code>transition</code>: <code>cut</code> for a new picture, <code>continue</code> when the same picture carries
+          on, <code>match</code> when the last frame reshapes into the next picture. A scene may also carry <code>sfx</code>, a sound effect heard in it: what is heard, when (<code>start</code>, <code>end</code> or seconds) and how
+          loud (<code>low</code>, <code>medium</code>, <code>high</code>). Only these fields are read, so a page number, a header or the chat around the JSON never ends up in a scene. Only <code>narration</code> is required.
+        </p>
+        <pre className="brief small">{JSON_EXAMPLE}</pre>
       </details>
     </>
   );
@@ -179,9 +209,9 @@ export function ScriptBox({ value, onChange, rows = 10 }: { value: string; onCha
   const toast = useToast();
   return (
     <>
-      <textarea rows={rows} value={value} placeholder={"Paste the whole script here: a JSON script, or plain text.\n\n" + EXAMPLE} onChange={(e) => onChange(e.target.value)} />
+      <textarea rows={rows} value={value} aria-label="Your script" placeholder="Paste the whole script here. Plain text and JSON are both read." className="script-paste" onChange={(e) => onChange(e.target.value)} />
       <label className="small muted script-file">
-        Or open a file{" "}
+        Or open it from a file{" "}
         <input
           type="file"
           accept=".json,.txt,.md,.fountain,application/json,text/plain,text/markdown"
@@ -329,7 +359,10 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
       )}
       {editing && (
         <>
-          <ScriptBox value={text} onChange={setText} rows={14} />
+          <div className="script-step">
+            <h3>Your script</h3>
+            <ScriptBox value={text} onChange={setText} rows={14} />
+          </div>
           <div className="row wrap">
             <button
               className="btn btn-primary"
