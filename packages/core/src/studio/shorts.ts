@@ -3,6 +3,7 @@
  * subject. A Short has its own scenes and its own render, and lives inside the long video
  * it was planned from: it is listed there, and takes that video's research and assets.
  */
+import { isFilmStyle } from "./model/filmStyle.js";
 import { askClaude } from "./length.js";
 import { latestDocument, readDocument } from "./store/documents.js";
 import { getResearch } from "./research.js";
@@ -137,8 +138,8 @@ export async function createShorts(
         mode: of.mode,
         targetDurationSec: lengthSec,
         fps: of.fps,
-        // The look is carried over only when the person chose it; otherwise each Short's bible chooses for a vertical frame.
-        settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked ? { theme } : {}) },
+        // The look is carried over when the person chose it, and when the video is made in a film style, which every Short of it shares. Otherwise each Short's bible chooses for a vertical frame.
+        settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked || isFilmStyle(theme.filmStyle) ? { theme } : {}) },
         groupId: of.groupId ?? undefined,
       },
       { shortOf: of.id, shortIdea: idea.angle, sharesLook: opts.sharesLook !== false },
@@ -208,7 +209,7 @@ export async function createShortFromPrompt(studio: Studio, projectId: string, r
       aspect: "9:16",
       targetDurationSec: lengthSec,
       fps: of.fps,
-      settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked ? { theme } : {}) },
+      settings: { voice, tone, audience, captions, sfx, images, sceneTypes, ...(theme.locked || isFilmStyle(theme.filmStyle) ? { theme } : {}) },
       groupId: of.groupId ?? undefined,
     },
     { shortOf: of.id, shortIdea: clean(asked).slice(0, 300), sharesLook },

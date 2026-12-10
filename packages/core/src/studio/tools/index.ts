@@ -8,6 +8,7 @@ import { loadPronunciations } from "../../voice/text.js";
 import { clock, referenceKeyframes } from "../assets/keyframes.js";
 import { assetPreview } from "../assets/preview.js";
 import { ASSET_KINDS } from "../model/asset.js";
+import { filmStyle, filmStyleBrief, isFilmStyle } from "../model/filmStyle.js";
 import { ThemeSchema } from "../model/project.js";
 import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from "../model/scene.js";
 import { availableSceneTypes, rendererFor } from "../renderers/registry.js";
@@ -253,6 +254,17 @@ const tools: ToolDef<any>[] = [
         tone: project.settings.tone,
         audience: project.settings.audience,
         theme: project.settings.theme,
+        ...(isFilmStyle(project.settings.theme.filmStyle)
+          ? {
+              filmStyle: {
+                name: filmStyle(project.settings.theme.filmStyle).name,
+                suits: filmStyle(project.settings.theme.filmStyle).sceneTypes,
+                guide: filmStyleBrief(filmStyle(project.settings.theme.filmStyle)),
+                howToUse:
+                  "The look this whole video is made in. The theme's colours, font and line style are this style's own and are kept: build every picture in it, and follow the bible where it says what the style means for this video's subject. It never changes the narration.",
+              },
+            }
+          : {}),
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
         generatedImages: imageGuide(studio, project.id),
         /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
@@ -786,11 +798,18 @@ const tools: ToolDef<any>[] = [
       scopeOf(ctx, ["bible"]);
       const current = getProject(ctx.studio, ctx.projectId).settings.theme;
       // The person's own colours and font outrank Claude's. Only they can lock or unlock them.
-      const kept = current.locked ? { palette: current.palette, fontFamily: current.fontFamily } : undefined;
-      const stale = setTheme(ctx.studio, ctx.projectId, { ...theme, ...kept, locked: current.locked });
+      // A film style's colours, font and line style are kept the same way: they are the style.
+      const style = isFilmStyle(current.filmStyle) ? filmStyle(current.filmStyle) : undefined;
+      const kept = current.locked
+        ? { palette: current.palette, fontFamily: current.fontFamily }
+        : style
+          ? { palette: current.palette, fontFamily: current.fontFamily, look: current.look }
+          : undefined;
+      const stale = setTheme(ctx.studio, ctx.projectId, { ...theme, ...kept, filmStyle: current.filmStyle, locked: current.locked });
       return {
         saved: true,
-        ...(kept ? { kept, note: "The person chose these colours and this font themselves, so they were kept instead of yours. Write the bible, the visual style and everything else around them." } : {}),
+        ...(kept && current.locked ? { kept, note: "The person chose these colours and this font themselves, so they were kept instead of yours. Write the bible, the visual style and everything else around them." } : {}),
+        ...(kept && !current.locked && style ? { kept, note: `This video is made in the film style "${style.name}", so its colours, font and line style are the style's own and were kept instead of yours. Write the bible around them.` }: {}),
         ...(stale.length ? { scenesNowStale: stale.length } : {}),
       };
     },

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { listen, settingsApi, type SettingsLevel, type SettingsView, type SettingValue } from "./api";
+import { StylePicker } from "./StylePicker";
 import { Chip, Link, useAction, useToast } from "./ui";
 import { UsageTable } from "./Usage";
 
@@ -225,6 +226,7 @@ function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (v
       </select>
     );
   }
+  if (s.kind === "style") return <StylePicker id={id} value={String(s.value ?? "studio-default")} disabled={busy} onChange={(style) => onSet(style)} />;
   if (s.kind === "list") {
     const on = new Set(Array.isArray(s.value) ? (s.value as string[]) : []);
     // 3D is one box, whichever of its two types the list holds.

@@ -4,6 +4,7 @@ import { LANGUAGES, LANGUAGE_CODES } from "./language.js";
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a hex colour like #1A2B3C");
 
 export const LOOKS = ["clean", "hand-drawn"] as const;
+export type Look = (typeof LOOKS)[number];
 
 /** The six colours of a video, and what each is for. */
 export const PALETTE_KEYS = ["background", "surface", "primary", "secondary", "accent", "text"] as const;
@@ -82,6 +83,12 @@ export const ThemeSchema = z.object({
   iconStyle: z.string().default("Rounded line icons, 2px stroke"),
   /** "hand-drawn" gives everything scenes draw a slight wobble that changes a few times a second. Real footage and Manim scenes keep their own look. */
   look: z.enum(LOOKS).default("clean"),
+  /**
+   * The film style the whole video is made in, by its id: the look its scenes are drawn to.
+   * "studio-default" is the studio's own clean explainer look, which is what a video without
+   * a chosen style has. See model/filmStyle.ts.
+   */
+  filmStyle: z.string().default("studio-default"),
   /** True once the person has chosen the colours or the font themselves. Claude then keeps both and writes the bible around them. */
   locked: z.boolean().default(false),
 });

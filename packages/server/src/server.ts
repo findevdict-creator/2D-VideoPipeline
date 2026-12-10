@@ -46,7 +46,8 @@ import { getVersion } from "@studio/core/studio/store/scenes";
 import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { createShortFromScenes, suggestScenes } from "@studio/core/studio/fromScenes";
 import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, createShorts } from "@studio/core/studio/shorts";
-import { blenderView, changeSettings, describeSettings, promoteSettings, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
+import { filmStyleCards, isFilmStyle } from "@studio/core/studio/model/filmStyle";
+import { blenderView, changeSettings, describeSettings, promoteSettings, setFilmStyle, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import type { Asset } from "@studio/core/studio/store/assets";
 import { castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
@@ -146,6 +147,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     set: body?.set && typeof body.set === "object" && !Array.isArray(body.set) ? body.set : undefined,
     clear: Array.isArray(body?.clear) ? body.clear.filter((k: unknown): k is string => typeof k === "string") : undefined,
   });
+  // Every style a video can be made in, by group, for the style picker. The guides themselves are for the makers of a video, not for the page.
+  route("GET", "/api/film-styles", () => ({ groups: filmStyleCards() }));
   route("GET", "/api/settings/studio", () => describeSettings(studio, { level: "studio" }));
   route("PUT", "/api/settings/studio", ({ body }) => refuse(() => changeSettings(studio, { level: "studio" }, changes(body))));
   route("GET", "/api/settings/:level/:id", ({ params }) => refuse(() => describeSettings(studio, { level: level(params.level!), id: params.id })));
@@ -220,6 +223,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const shortFirst = body?.shortFirst === true;
     if (shortFirst && parsed.data.aspect === "9:16") throw new Refused("Short first is for a long video that gets Shorts. A vertical video is made as it is.");
     const project = await refuse(() => createProject(studio, parsed.data, { shortFirst }));
+    // The style the video is made in, chosen on the form: it brings its own colours, font and line style.
+    if (typeof body?.filmStyle === "string" && isFilmStyle(body.filmStyle)) await refuse(() => setFilmStyle(studio, { level: "video", id: project.id }, body.filmStyle as string));
     if (shortFirst && shorts) updateProject(studio, project.id, { settings: { shorts } });
     if (ownScript) await refuse(() => setOwnScript(studio, project.id, ownScript, { wantedSec: wantedLength(body?.wantedSec) }));
     for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);

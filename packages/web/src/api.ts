@@ -1,3 +1,4 @@
+import type { FilmStyle } from "../../core/src/studio/model/filmStyle";
 import type { assetKeyframes, castSheetView, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
 
 export type Snapshot = ReturnType<typeof projectSnapshot>;
@@ -45,6 +46,8 @@ export interface NewVideo {
   ownScript?: string;
   /** With a script: the length the person asked for, when they chose one. It is only compared with the script's. */
   wantedSec?: number;
+  /** The film style the video is made in, by its id. Left out, the studio's own look. */
+  filmStyle?: string;
 }
 /** A video noted in the backlog: a title is enough. */
 export interface BacklogEntry {
@@ -213,6 +216,12 @@ export type { UsageReport } from "../../core/src/studio/usage";
 import type { UsageReport } from "../../core/src/studio/usage";
 /** What a video's Claude runs cost, by stage and by scene. */
 export const usageApi = { get: (videoId: string) => request<UsageReport>("GET", `/api/projects/${encodeURIComponent(videoId)}/usage`) };
+
+/** A film style as the picker shows it: everything but its guide, which only the makers of a video read. */
+export type FilmStyleCard = Omit<FilmStyle, "guide">;
+
+/** Every look a video can be made in, by family. */
+export const filmStylesApi = { list: () => request<{ groups: { group: string; styles: FilmStyleCard[] }[] }>("GET", "/api/film-styles") };
 
 /** Settings at one level: the studio, a project, a video or a scene. */
 export const settingsApi = {
