@@ -31,19 +31,20 @@ export function qualitySettings(studio: Studio, quality: ClipQuality, project?: 
  * the data the library draws from, and where its files are. `versionId` picks an older
  * version; without it, the scene's current one.
  */
-export async function sceneContext(studio: Studio, sceneId: string, log: Log = quiet, versionId?: string): Promise<RenderContext> {
+export async function sceneContext(studio: Studio, sceneId: string, log: Log = quiet, versionId?: string, opts: { record?: boolean } = {}): Promise<RenderContext> {
   let scene = getScene(studio, sceneId);
   const project = getProject(studio, scene.projectId);
   if (!scene.currentVersionId) throw new Error(`Scene "${scene.title}" has no spec yet. Save a spec before checking or rendering it.`);
-  const tracks = await ensureVoice(studio, [sceneId], log);
+  const tracks = await ensureVoice(studio, [sceneId], log, opts);
   scene = getScene(studio, sceneId);
   let version: SceneVersion = versionId ? getVersion(studio, versionId) : currentVersion(studio, scene)!;
   let track = tracks.get(sceneId)!;
-  if (versionId && version.voiceTrackId && version.voiceTrackId !== track.id) {
+  if (versionId && version.voiceTrackId && version.voiceTrackId !== track?.id) {
     // An older version keeps the narration it was made with.
     const old = fromRow<typeof track>(studio.db.get("SELECT * FROM voice_tracks WHERE id = ?", [version.voiceTrackId]));
     if (old) track = old;
   }
+  if (!track) throw new NarrationMissing(scene.title);
   const paths = versionPaths(studio, project, version);
   if (paths.source && fs.existsSync(paths.source)) {
     const hash = hashText(fs.readFileSync(paths.source, "utf8"));
@@ -62,6 +63,13 @@ export async function sceneContext(studio: Studio, sceneId: string, log: Log = q
     workDir: path.join(projectPaths(studio, project).work, sceneId),
     log,
   };
+}
+
+/** Asked not to record, a scene's narration was not there yet. */
+export class NarrationMissing extends Error {
+  constructor(title: string) {
+    super(`The narration of "${title}" has not been recorded yet.`);
+  }
 }
 
 /** Scene types whose code can import the project's shared components. */
@@ -206,6 +214,34 @@ export async function renderSceneClip(
   return { clip, cached: false };
 }
 
+export interface ClipPlan {
+  /** True when a clip the scene already has would be used, so nothing is rendered. */
+  reuse: boolean;
+  /** Why it would be rendered. */
+  reason?: string;
+}
+
+/**
+ * What `renderSceneClip` would do for this scene, without doing it: reuse a clip it has, or
+ * render, and why. Nothing is recorded or rendered, so it is quick enough to show before a render.
+ */
+export async function planSceneClip(studio: Studio, sceneId: string, quality: ClipQuality, versionId?: string): Promise<ClipPlan> {
+  let ctx: RenderContext;
+  try {
+    ctx = await sceneContext(studio, sceneId, quiet, versionId, { record: false });
+  } catch (err) {
+    if (err instanceof NarrationMissing) return { reuse: false, reason: "Its narration has to be recorded first, and the scene is drawn again to fit it." };
+    throw err;
+  }
+  const q = qualitySettings(studio, quality, ctx.project);
+  const key = await clipCacheKey(ctx, q);
+  const p = projectPaths(studio, ctx.project);
+  const existing = getClip(studio, ctx.version.id, quality);
+  if (existing && existing.cacheKey === key && fs.existsSync(p.abs(existing.path))) return { reuse: true };
+  if (sameClips(ctx, key, quality).some((c) => fs.existsSync(p.abs(c.path)))) return { reuse: true };
+  return { reuse: false, reason: await notReusedReason(ctx, quality, existing) };
+}
+
 const size = (w: number, h: number) => `${w}×${h}`;
 const share = (scale: number) => (scale >= 1 ? "full size" : `${Math.round(scale * 100)}% size`);
 
@@ -221,8 +257,9 @@ export async function notReusedReason(ctx: RenderContext, quality: ClipQuality, 
 
   const preview = getClip(studio, version.id, "preview");
   if (!preview) return "It has no preview to reuse.";
-  if (!(rendererFor(version.spec.type).sameAtEveryQuality?.(ctx) ?? true)) {
-    return "Blender draws the final clip with its own samples and size, so its preview cannot stand in for it.";
+  const renderer = rendererFor(version.spec.type);
+  if (!(renderer.sameAtEveryQuality?.(ctx) ?? true)) {
+    return renderer.qualityDifference?.(ctx) ?? "This kind of scene draws its final clip differently from its preview, so the preview cannot stand in for it.";
   }
   const now = qualitySettings(studio, "preview", project);
   const final = qualitySettings(studio, "final", project);

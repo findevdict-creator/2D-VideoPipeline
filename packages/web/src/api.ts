@@ -187,6 +187,7 @@ export const api = {
   approveStage: (slug: string) => request<{ stage: Stage; shorts?: string[]; shortsError?: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/stage/approve`, {}),
   /** Hold a video at its outline so only its Shorts are made first, or with `on: false` carry on with the full video. */
   shortFirst: (slug: string, input: { on: boolean; shorts?: { count: number; lengthSec: number } }) => request<{ shortFirst: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/short-first`, input),
+  renderPlan: (slug: string) => request<RenderPlan>("GET", `/api/projects/${encodeURIComponent(slug)}/render-plan?quality=final`),
   assemble: (slug: string, quality: "preview" | "final") => request("POST", `/api/projects/${encodeURIComponent(slug)}/assemble`, { quality }),
   rebuildStale: (slug: string) => request<{ scenes: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/stale/rebuild`, {}),
   resumeUsage: () => request("POST", "/api/usage/resume", {}),
@@ -260,4 +261,13 @@ export function listen(onEvent: (event: StudioEvent) => void): () => void {
     }
   };
   return () => source.close();
+}
+
+/** What a final render would do now: which scenes reuse a clip and which render again, and why. */
+export interface RenderPlan {
+  scenes: { sceneId: string; label: string; title: string; reuse: boolean; reason?: string }[];
+  blocked: { sceneId: string; label: string; title: string; reason: string }[];
+  reused: number;
+  rendered: number;
+  summary: string;
 }

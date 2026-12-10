@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { REPO_ROOT } from "@studio/core/paths";
+import { planRender } from "@studio/core/studio/assemble";
 import { serve } from "@studio/core/studio/media/fileServer";
 import { REFERENCE_ROLES } from "@studio/core/studio/model/asset";
 import { BacklogEntrySchema, NewProjectSchema, ProjectSettingsSchema, type ProjectSettings } from "@studio/core/studio/model/project";
@@ -789,6 +790,12 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   );
   // Files this video can take from the project's shared assets, from other projects and from other videos.
   // What the video's runs cost, by stage and by scene.
+  // Before a render: which scenes would reuse a clip they have and which would render again, and why.
+  route("GET", "/api/projects/:project/render-plan", ({ params, url }) => {
+    const project = getProject(studio, params.project!);
+    const chapterId = url.searchParams.get("chapter") ? getChapter(studio, url.searchParams.get("chapter")!).id : undefined;
+    return planRender(studio, project.id, { quality: url.searchParams.get("quality") === "preview" ? "preview" : "final", chapterId });
+  });
   route("GET", "/api/projects/:project/usage", ({ params }) => refuse(() => usageReport(studio, getProject(studio, params.project!).id)));
   route("GET", "/api/projects/:project/sources", ({ params }) => ({ sources: sourceList(studio, params.project!) }));
   route("POST", "/api/projects/:project/assets/copy", ({ params, body }) =>

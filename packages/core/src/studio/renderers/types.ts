@@ -67,4 +67,6 @@ export interface Renderer {
    * so one cannot stand in for the other even at the same size and CRF. Left out when they never do.
    */
   sameAtEveryQuality?(ctx: RenderContext): boolean;
+  /** When `sameAtEveryQuality` is false: what differs, in words, such as the sample counts. */
+  qualityDifference?(ctx: RenderContext): string | undefined;
 }

@@ -152,5 +152,10 @@ test("a Blender preview stands in for the final clip only when both are drawn wi
   assert.equal(await same(), true);
   changeSettings(studio, { level: "video", id: project.id }, { set: { "three.blender.resolutionPercent": 50 } });
   assert.equal(await same(), false, "the final clip is drawn at half size");
+  const why = rendererFor("blender").qualityDifference!(await sceneContext(studio, scene.id));
+  assert.equal(why, "Final frames are drawn at 50% size and scaled up, so the preview cannot stand in for the final clip.");
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "three.blender.cyclesPreviewSamples": 24, "three.blender.cyclesSamples": 128, "three.blender.resolutionPercent": 100 } });
+  const samples = rendererFor("blender").qualityDifference!(await sceneContext(studio, scene.id));
+  assert.match(samples!, /^(Cycles draws previews with 24 samples and the final video with 128|EEVEE draws previews with \d+ samples and the final video with \d+), so the preview cannot stand in for the final clip\.$/);
   studio.close();
 });

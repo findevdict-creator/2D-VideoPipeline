@@ -1,6 +1,6 @@
 import { LanguagesCard } from "./Languages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, listen, type Snapshot } from "./api";
+import { api, type RenderPlan, listen, type Snapshot } from "./api";
 import { AssetsTab } from "./Assets";
 import { EditEntry } from "./Backlog";
 import { ChecksTab } from "./Checks";
@@ -2328,6 +2328,61 @@ function SceneProgressList({ job, what }: { job: RenderJob; what: string }) {
   );
 }
 
+/**
+ * Before the final render: how many scenes will reuse a clip they have and how many will render
+ * again, each with why, so a long render is no surprise and its cause can be fixed first.
+ */
+function RenderPlanView({ snap, slug }: { snap: Snapshot; slug: string }) {
+  const [plan, setPlan] = useState<RenderPlan | null>(null);
+  const [failed, setFailed] = useState("");
+  // Asked again whenever a scene, a setting or a finished job could have changed the answer.
+  const finished = (snap.jobs as RenderJob[]).filter((j) => j.status === "done" || j.status === "failed").length;
+  const key = JSON.stringify([snap.scenes.map((s) => [s.id, s.status, s.reason]), snap.project.settings, finished]);
+  useEffect(() => {
+    let live = true;
+    api.renderPlan(slug).then(
+      (p) => live && (setPlan(p), setFailed("")),
+      (err) => live && setFailed((err as Error).message),
+    );
+    return () => {
+      live = false;
+    };
+  }, [slug, key]);
+  if (failed) return <p className="muted small">Could not check which scenes the final render would reuse: {failed}</p>;
+  if (!plan) return <p className="muted small">Checking which scenes the final render can reuse…</p>;
+  if (!plan.scenes.length) return null;
+  const again = plan.scenes.filter((s) => !s.reuse);
+  return (
+    <details className="scene-progress-wrap render-plan" open={again.length > 0 && again.length <= 8}>
+      <summary>
+        <strong>Final render:</strong> {plan.summary}
+        {!again.length && plan.blocked.length === 0 && " (it only joins the clips, which takes seconds)"}
+      </summary>
+      <ol className="scene-progress">
+        {[...again, ...plan.scenes.filter((s) => s.reuse)].map((s) => (
+          <li key={s.sceneId} className={`scene-progress-row ${s.reuse ? "is-reused" : "is-rendering"}`}>
+            <span className="scene-progress-label">{s.label}</span>
+            <span className="scene-progress-title">
+              {s.title}
+              {s.reason && <span className="muted small scene-progress-reason">{s.reason}</span>}
+            </span>
+            <span />
+            <span className={`chip chip-${s.reuse ? "good" : "warn"}`}>{s.reuse ? "Reused" : "Renders again"}</span>
+          </li>
+        ))}
+        {plan.blocked.map((s) => (
+          <li key={s.sceneId} className="scene-progress-row">
+            <span className="scene-progress-label">{s.label}</span>
+            <span className="scene-progress-title">{s.title}</span>
+            <span />
+            <span className="chip chip-quiet">Not approved</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 /** The running job of a kind, or else the last one that finished, for its list of scenes. */
 function renderJob(snap: Snapshot, kind: string, wholeVideo = false): { job?: RenderJob; last?: RenderJob } {
   const jobs = (snap.jobs as RenderJob[]).filter((j) => j.kind === kind && (!wholeVideo || !j.targetId));
@@ -2557,6 +2612,7 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
             <span className="muted small">{Math.round(job.progress * 100)}%</span>
           </div>
         )}
+        {!job && snap.scenes.length > 0 && <RenderPlanView snap={snap} slug={slug} />}
         {job ? <SceneProgressList job={job} what="The render" /> : last && <SceneProgressList job={last} what="The last render" />}
       </section>
       <ThumbnailCard snap={snap} slug={slug} />
