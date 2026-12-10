@@ -78,6 +78,19 @@ test("settings come from global, then the channel, then the project, the video a
     assert.equal(channelView.settings.find((s) => s.key === "tone")!.own, true);
     assert.deepEqual(channelView.parents.map((p) => p.level), ["studio"]);
 
+    // Only the settings that apply are shown, at the channel level too: with no intro and no outro, how long they last does not matter.
+    const pictureSec = (v: ReturnType<typeof describeSettings>) => v.settings.find((s) => s.key === "branding.pictureSec")!;
+    assert.equal(pictureSec(channelView).shown, true);
+    changeSettings(studio, { level: "channel", id: other.id }, { set: { "branding.intro": false, "branding.outro": false } });
+    const off = describeSettings(studio, { level: "channel", id: other.id });
+    assert.equal(pictureSec(off).shown, false);
+    assert.match(pictureSec(off).showsWhen!, /intro.*or.*outro.*is on/);
+    assert.equal(pictureSec(describeSettings(studio, { level: "video", id: video.id })).shown, false, "a video in the channel follows it");
+    changeSettings(studio, { level: "video", id: video.id }, { set: { "branding.outro": true } });
+    assert.equal(pictureSec(describeSettings(studio, { level: "video", id: video.id })).shown, true);
+    changeSettings(studio, { level: "video", id: video.id }, { clear: ["branding.outro"] });
+    changeSettings(studio, { level: "channel", id: other.id }, { clear: ["branding.intro", "branding.outro"] });
+
     // Moving the project to the first channel: it follows that channel from then on.
     changeSettings(studio, { level: "channel", id: first.id }, { set: { tone: "first channel tone" } });
     await moveGroup(studio, group.id, first.id);

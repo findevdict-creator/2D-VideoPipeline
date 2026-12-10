@@ -224,7 +224,7 @@ test("every setting is on exactly one tab, at every level", async () => {
   for (const scope of [{ level: "studio" }, { level: "video", id: video.id }, { level: "scene", id: scene.id }] as const) {
     const view = describeSettings(studio, scope);
     const shown = view.tabs.flatMap((t) => t.sections);
-    assert.deepEqual([...new Set(view.settings.map((s) => s.section))].filter((s) => !shown.includes(s)), []);
+    assert.deepEqual([...new Set(view.settings.filter((s) => s.shown).map((s) => s.section))].filter((s) => !shown.includes(s)), []);
     assert.ok(view.tabs.every((t) => t.sections.length > 0), "a tab with nothing to set at this level is not shown");
   }
   assert.ok(describeSettings(studio, { level: "scene", id: scene.id }).tabs.length < describeSettings(studio, { level: "studio" }).tabs.length);
@@ -263,4 +263,50 @@ test("the settings are read and changed over the API", async () => {
     await server.close();
     studio.close();
   }
+});
+
+test("a settings page lists only what applies: the chosen engine's settings, and what a switch or a ticked language turns on", async () => {
+  const studio = await tempStudio(NO_BLENDER);
+  const shown = (scope: Parameters<typeof describeSettings>[1]) => new Set(describeSettings(studio, scope).settings.filter((s) => s.shown).map((s) => s.key));
+  const video = createProject(studio, { description: DESCRIPTION });
+  const chapter = addChapter(studio, video.id, { title: "Only chapter" });
+  const flat = addScene(studio, chapter.id, { title: "Flat", type: "remotion-2d", narration: SAMPLE_SPEC.narration });
+  const deep = addScene(studio, chapter.id, { title: "Deep", type: "r3f", narration: SAMPLE_SPEC.narration });
+
+  // three.js: the engine alone, with a line saying what brings the rest.
+  let studioView = shown({ level: "studio" });
+  assert.ok(studioView.has("three.engine"));
+  assert.ok(!studioView.has("three.blender.eeveeSamples") && !studioView.has("three.blender.cyclesSamples") && !studioView.has("three.blender.motionBlur"));
+  const hidden = setting(describeSettings(studio, { level: "studio" }), "three.blender.cyclesSamples");
+  assert.equal(hidden.showsWhen, "the 3D engine is Blender Cycles");
+  assert.equal(setting(describeSettings(studio, { level: "studio" }), "languages.voices.es").showsWhen, "their language is ticked in \"Narrate also in\"");
+
+  // Eevee: Blender's shared settings and Eevee's, none of Cycles'.
+  changeSettings(studio, { level: "studio" }, { set: { "three.engine": "blender-eevee" } });
+  studioView = shown({ level: "studio" });
+  assert.ok(studioView.has("three.blender.eeveeSamples") && studioView.has("three.blender.motionBlur"));
+  assert.ok(!studioView.has("three.blender.cyclesSamples") && !studioView.has("three.blender.denoise") && !studioView.has("three.blender.device"));
+
+  // A video that changes to Cycles sees Cycles' settings, while the studio still sees Eevee's.
+  changeSettings(studio, { level: "video", id: video.id }, { set: { "three.engine": "blender-cycles" } });
+  const videoView = shown({ level: "video", id: video.id });
+  assert.ok(videoView.has("three.blender.cyclesSamples") && !videoView.has("three.blender.eeveeSamples"));
+  assert.ok(shown({ level: "studio" }).has("three.blender.eeveeSamples"));
+
+  // A 2D scene has no 3D settings at all; a 3D scene follows its video's engine.
+  assert.ok(!shown({ level: "scene", id: flat.id }).has("three.engine"));
+  assert.ok(shown({ level: "scene", id: deep.id }).has("three.blender.cyclesSamples"));
+  assert.ok(!describeSettings(studio, { level: "scene", id: flat.id }).tabs.some((t) => t.id === "scenes"), "a tab left with nothing that applies is not shown");
+
+  // A hidden value is kept and applies again once its setting shows again.
+  changeSettings(studio, { level: "video", id: video.id }, { set: { "three.blender.cyclesSamples": 64 } });
+  changeSettings(studio, { level: "video", id: video.id }, { set: { "three.engine": "blender-eevee" } });
+  assert.equal((readLayer(studio, "video", video.id) as { three?: { blender?: { cyclesSamples?: number } } }).three?.blender?.cyclesSamples, 64);
+
+  // Switches: caption style with captions on, the gap volume with ducking, a language's voice once it is ticked.
+  changeSettings(studio, { level: "video", id: video.id }, { set: { captions: false, "music.duck": false, "sfx.enabled": false, "languages.codes": ["hi"] } });
+  const after = shown({ level: "video", id: video.id });
+  assert.ok(!after.has("captionStyle.fontSize") && !after.has("music.gapVolume") && !after.has("sfx.volume") && !after.has("sfx.underVoice"));
+  assert.ok(after.has("languages.voices.hi") && !after.has("languages.voices.es") && after.has("languages.format"));
+  studio.close();
 });

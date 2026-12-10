@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Box, CaptionPage, VideoData } from "@pipeline/lib/types";
 import { slugify } from "../production.js";
-import { gatherClips, joinClips, type Render } from "./assemble.js";
+import { gatherClips, joinClips, type ClipHooks, type Render, type SceneProgress } from "./assemble.js";
 import { bumpersFor } from "./channelBumpers.js";
 import { newId, nowIso } from "./ids.js";
 import { ffmpeg } from "./media/ffmpeg.js";
@@ -195,10 +195,10 @@ async function withCaptions(studio: Studio, ctx: RenderContext, on: boolean): Pr
  * has them, it is the scene's own clip. Otherwise it is rendered once and kept, so every
  * export made from the scene starts from the same picture.
  */
-async function sceneClip(studio: Studio, ctx: RenderContext, captions: boolean, log: (m: string) => void): Promise<{ file: string; key: string; frames: number; cached: boolean }> {
+async function sceneClip(studio: Studio, ctx: RenderContext, captions: boolean, log: (m: string) => void, hooks?: ClipHooks): Promise<{ file: string; key: string; frames: number; cached: boolean }> {
   const p = projectPaths(studio, ctx.project);
   if (ctx.data.captions.enabled === captions) {
-    const { clip, cached } = await renderSceneClip(studio, ctx.scene.id, "final", () => {}, log, ctx.version.id);
+    const { clip, cached } = await renderSceneClip(studio, ctx.scene.id, "final", hooks?.progress, log, ctx.version.id, hooks?.rendering);
     return { file: p.abs(clip.path), key: clip.cacheKey, frames: clip.durationFrames, cached };
   }
   const q = qualitySettings(studio, "final", ctx.project);
@@ -213,14 +213,15 @@ async function sceneClip(studio: Studio, ctx: RenderContext, captions: boolean, 
   const problems = checkSpecAssets(studio, ctx.project.id, ctx.version.spec);
   if (problems.length) throw new Error(`The scene cannot be rendered:\n  - ${problems.join("\n  - ")}`);
   prune(dir, prefix);
-  const result = await rendererFor(ctx.version.spec.type).render({ ...changed, data: { ...data, assetBase: await studio.assetBase(ctx.project.slug) } }, q, file, () => {});
+  hooks?.rendering(captions ? "This export draws subtitles in the picture, which the scene's own clip has not." : "This export leaves the subtitles out of the picture, which the scene's own clip has.");
+  const result = await rendererFor(ctx.version.spec.type).render({ ...changed, data: { ...data, assetBase: await studio.assetBase(ctx.project.slug) } }, q, file, hooks?.progress ?? (() => {}));
   if (result.durationFrames !== frames) throw new Error(`The clip is ${result.durationFrames} frames long but the narration needs ${frames}.`);
   return { file, key, frames, cached: false };
 }
 
 /** A scene's clip in the project's own shape, with captions switched the way this export wants them. */
-export async function captionedClip(studio: Studio, scene: Scene, versionId: string, captions: boolean, log: (m: string) => void = () => {}): Promise<{ file: string; frames: number; cached: boolean }> {
-  return sceneClip(studio, await sceneContext(studio, scene.id, log, versionId), captions, log);
+export async function captionedClip(studio: Studio, scene: Scene, versionId: string, captions: boolean, log: (m: string) => void = () => {}, hooks?: ClipHooks): Promise<{ file: string; frames: number; cached: boolean }> {
+  return sceneClip(studio, await sceneContext(studio, scene.id, log, versionId), captions, log, hooks);
 }
 
 export interface Framing {
@@ -241,12 +242,13 @@ export async function reframedClip(
   target: Size,
   framing: number | Framing,
   log: (m: string) => void = () => {},
+  hooks?: ClipHooks,
 ): Promise<{ file: string; frames: number; cached: boolean }> {
   const base = await sceneContext(studio, scene.id, log, versionId);
   const { zoom, fit, captions = base.data.captions.enabled } = typeof framing === "number" ? ({ zoom: framing, fit: "whole" } as Framing) : framing;
   const p = projectPaths(studio, base.project);
   const q = qualitySettings(studio, "final", base.project);
-  const clean = await sceneClip(studio, base, false, log);
+  const clean = await sceneClip(studio, base, false, log, hooks);
   const ctx = await withCaptions(studio, base, captions);
   const layout = reframeLayout(ctx.project, target, { zoom, fit, captions, fontSize: ctx.project.settings.captionStyle.fontSize });
   const data: VideoData = {
@@ -263,8 +265,9 @@ export async function reframedClip(
   const file = path.join(dir, `${prefix}${key}.mp4`);
   if (fs.existsSync(file)) return { file, frames: clean.frames, cached: clean.cached };
   prune(dir, prefix);
+  hooks?.rendering(`The scene is placed in the ${target.width}×${target.height} frame for this shape, which is made once and then kept.`);
   const serveUrl = await templateBundle(studio, ctx.project);
-  const result = await renderClip({ ...ctx, data: { ...data, assetBase: await studio.assetBase(ctx.project.slug) } }, serveUrl, q, file, () => {});
+  const result = await renderClip({ ...ctx, data: { ...data, assetBase: await studio.assetBase(ctx.project.slug) } }, serveUrl, q, file, hooks?.progress ?? (() => {}));
   if (result.durationFrames !== clean.frames) throw new Error(`The reframed clip is ${result.durationFrames} frames long but the scene is ${clean.frames}.`);
   return { file, frames: result.durationFrames, cached: false };
 }
@@ -302,6 +305,7 @@ export interface ExportOptions {
   languages?: string[] | false;
   concurrency?: number;
   onProgress?: (done: number, total: number, label: string) => void;
+  onScenes?: (scenes: SceneProgress[]) => void;
   log?: (message: string) => void;
 }
 
@@ -364,11 +368,12 @@ export async function exportVideo(studio: Studio, projectId: string, opts: Expor
     chapterId: opts.chapterId,
     concurrency: opts.concurrency,
     onProgress: opts.onProgress,
+    onScenes: opts.onScenes,
     log,
     clipFor: !asBuilt
-      ? (scene, versionId) => reframedClip(studio, scene, versionId, size, { zoom: fit === "fill" ? 1 : layout!.zoom, fit, captions }, log)
+      ? (scene, versionId, hooks) => reframedClip(studio, scene, versionId, size, { zoom: fit === "fill" ? 1 : layout!.zoom, fit, captions }, log, hooks)
       : captions !== ownCaptions
-        ? (scene, versionId) => captionedClip(studio, scene, versionId, captions, log)
+        ? (scene, versionId, hooks) => captionedClip(studio, scene, versionId, captions, log, hooks)
         : undefined,
   });
 

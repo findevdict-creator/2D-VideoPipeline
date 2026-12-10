@@ -256,6 +256,17 @@ summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 .run-on { border-color: var(--accent); background: var(--panel-2); }
 .job { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .job progress { flex: 1; height: 8px; accent-color: var(--accent); }
+.scene-progress-wrap { margin-top: 12px; }
+.scene-progress-wrap > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.scene-progress { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
+.scene-progress-row { display: grid; grid-template-columns: 44px 1fr minmax(0, 180px) 108px; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; }
+.scene-progress-row.is-rendering, .scene-progress-row.is-failed { background: var(--panel-2); }
+.scene-progress-label { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.scene-progress-title { display: flex; flex-direction: column; min-width: 0; }
+.scene-progress-reason { margin-top: 2px; }
+.scene-progress-bar { display: flex; align-items: center; gap: 6px; }
+.scene-progress-bar progress { flex: 1; height: 6px; accent-color: var(--accent); }
+.scene-progress-row .chip { justify-self: end; }
 .log { background: #0b0f17; color: #c9d1e0; border-radius: 8px; padding: 10px 12px; height: 380px; overflow-y: auto; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin-top: 8px; }
 .drawer .log { height: 240px; }
 .log-line { display: flex; gap: 10px; }
@@ -438,7 +449,10 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .setting-value input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
 .setting-from { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .setting-list { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.setting-idle { opacity: 0.55; }
+.settings-group { margin: 16px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.settings-section > h3 + .settings-group, .settings-section > .notice + .settings-group { margin-top: 6px; }
+.settings-group + .setting { border-top: 0; }
+.settings-hidden { margin: 10px 0 0; font-style: italic; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
 @media (max-width: 720px) {
   .setting { grid-template-columns: 1fr; }

@@ -159,6 +159,8 @@ export async function renderSceneClip(
   onProgress: (progress: number) => void = () => {},
   log: Log = quiet,
   versionId?: string,
+  /** Told, just before a render starts, why no existing clip could be used. */
+  onRender: (reason: string) => void = () => {},
 ): Promise<RenderedClip> {
   const ctx = await sceneContext(studio, sceneId, log, versionId);
   const q = qualitySettings(studio, quality, ctx.project);
@@ -184,6 +186,7 @@ export async function renderSceneClip(
 
   const problems = checkSpecAssets(studio, ctx.project.id, ctx.version.spec);
   if (problems.length) throw new Error(`The scene cannot be rendered:\n  - ${problems.join("\n  - ")}`);
+  onRender(await notReusedReason(ctx, quality, existing));
   const data = { ...ctx.data, assetBase: await studio.assetBase(ctx.project.slug) };
   const result = await rendererFor(ctx.version.spec.type).render({ ...ctx, data }, q, output, onProgress);
   const expected = ctx.data.scenes[0]!.durationInFrames;
@@ -201,6 +204,41 @@ export async function renderSceneClip(
   });
   afterRender(studio, sceneId, versionId);
   return { clip, cached: false };
+}
+
+const size = (w: number, h: number) => `${w}×${h}`;
+const share = (scale: number) => (scale >= 1 ? "full size" : `${Math.round(scale * 100)}% size`);
+
+/**
+ * Why a scene has to be rendered instead of reusing a clip it already has, in words for the
+ * person waiting on it. Most often a final render that cannot reuse the preview, because the
+ * preview was made at another size or quality.
+ */
+export async function notReusedReason(ctx: RenderContext, quality: ClipQuality, existing?: Clip): Promise<string> {
+  const { studio, project, version } = ctx;
+  if (existing) return quality === "final" ? "The scene changed since its last final clip." : "The scene changed since its last preview.";
+  if (quality === "preview") return "It has no preview yet.";
+
+  const preview = getClip(studio, version.id, "preview");
+  if (!preview) return "It has no preview to reuse.";
+  if (!(rendererFor(version.spec.type).sameAtEveryQuality?.(ctx) ?? true)) {
+    return "Blender draws the final clip with its own samples and size, so its preview cannot stand in for it.";
+  }
+  const now = qualitySettings(studio, "preview", project);
+  const final = qualitySettings(studio, "final", project);
+  if (preview.width !== project.width || preview.height !== project.height) {
+    const later = now.scale >= 1 && now.crf === final.crf ? " Previews are full size now, so a new preview would be reused." : "";
+    return `Its preview is ${size(preview.width, preview.height)} and the final video is ${size(project.width, project.height)}.${later}`;
+  }
+  const previewKey = await clipCacheKey(ctx, now);
+  if (preview.cacheKey === previewKey) {
+    // The preview is up to date, so what differs is how previews are set to be made.
+    const differs = [now.scale !== final.scale && `${share(now.scale)} instead of ${share(final.scale)}`, now.crf !== final.crf && `quality (CRF) ${now.crf} instead of ${final.crf}`].filter(Boolean);
+    if (differs.length) return `Previews are made at ${differs.join(" and ")}.`;
+  }
+  return now.crf !== final.crf || now.scale !== final.scale
+    ? `Its preview was made with other settings: previews are at ${share(now.scale)}, quality (CRF) ${now.crf}; the final video at ${share(final.scale)}, quality (CRF) ${final.crf}.`
+    : "Its preview was made before the scene or the quality settings last changed.";
 }
 
 /**

@@ -54,7 +54,34 @@ export interface SettingDef {
   unit?: string;
   /** The most specific level this can be set at. One that only makes sense for a whole video cannot be set on a scene. */
   lowest: Level;
+  /** A heading inside the section that gathers settings that belong together, such as the Cycles ones under "3D scenes". */
+  group?: string;
+  /** Shown only while every one of these holds, so a page lists only what applies. A hidden value is kept, and applies again when it shows again. */
+  when?: ShowWhen[];
 }
+
+/**
+ * When a setting applies. Each is read from the values that apply at the level being shown,
+ * so picking Blender Eevee on a page shows the Eevee settings there at once.
+ */
+export type ShowWhen =
+  /** The setting at key is one of these values. */
+  | { key: string; is: unknown[] }
+  /** The switch at key is on. */
+  | { key: string; on: true }
+  /** The list at key holds this value. */
+  | { key: string; has: string }
+  /** The list at key holds anything. */
+  | { key: string; filled: true }
+  /** Any of the switches at these keys is on. */
+  | { anyOn: string[] }
+  /** 3D is in play: on a scene, the scene is a 3D one; on a video, the video allows 3D scenes. Projects and the studio always show it. */
+  | { threeD: true };
+
+/** Put settings under one heading of their section. */
+const grouped = (group: string, defs: SettingDef[], ...when: ShowWhen[]): SettingDef[] => defs.map((d) => ({ ...d, group, when: [...(d.when ?? []), ...when] }));
+/** Show settings only while a condition holds. */
+const only = (when: ShowWhen[], defs: SettingDef[]): SettingDef[] => defs.map((d) => ({ ...d, when: [...(d.when ?? []), ...when] }));
 
 const ENGINE_LABELS: Record<ThreeEngine, string> = { three: "three.js", "blender-eevee": "Blender Eevee", "blender-cycles": "Blender Cycles" };
 const TYPE_LABELS: Record<SceneType, string> = { "remotion-2d": "2D animation", r3f: "3D", blender: "3D", manim: "Maths (Manim)", illustration: "Images", footage: "Video clips", cartoon: "Cartoon (Grease Pencil)" };
@@ -85,30 +112,41 @@ const claudeSettings = (): SettingDef[] =>
     const { label, does } = STAGE_LABELS[stage];
     // One scene can be built with more thought than the rest. Every other stage belongs to a whole video.
     const lowest: Level = stage === "scene" ? "scene" : "video";
-    return [
-      text(`claude.${stage}.model`, "Claude", `${label}: model`, does, lowest, MODEL_ALIASES),
-      choice(`claude.${stage}.effort`, "Claude", `${label}: effort`, "How much thinking goes into this stage. Higher is slower and uses more of your plan's limit.", lowest, EFFORTS.map((e) => [e, EFFORT_LABELS[e]])),
-    ];
+    return grouped(label, [
+      text(`claude.${stage}.model`, "Claude", "Model", does, lowest, MODEL_ALIASES),
+      choice(`claude.${stage}.effort`, "Claude", "Effort", "How much thinking goes into this stage. Higher is slower and uses more of your plan's limit.", lowest, EFFORTS.map((e) => [e, EFFORT_LABELS[e]])),
+    ]);
   });
 
 /** Everything that can be set, in the order the settings pages show it. */
 export const SETTINGS: SettingDef[] = [
   ...claudeSettings(),
 
-  choice("three.engine", "3D scenes", "3D engine", "What draws a scene that has 3D in it. three.js is fast and runs anywhere. Blender gives real light, shadow and materials: Eevee is quick and needs a graphics card, Cycles is the most realistic and the slowest. A scene already built for one family is built again when you switch to the other.", "scene", THREE_ENGINES.map((e) => [e, ENGINE_LABELS[e]])),
-  num("three.blender.cyclesSamples", "3D scenes", "Cycles samples, final video", "More samples give a cleaner picture and take longer. With denoising on, 128 is plenty for most scenes.", "scene", 1, 4096),
-  num("three.blender.cyclesPreviewSamples", "3D scenes", "Cycles samples, previews", "For previews and the still frames Claude checks. Low on purpose, so a preview is quick.", "scene", 1, 1024),
-  num("three.blender.eeveeSamples", "3D scenes", "Eevee samples, final video", "More samples give smoother edges and softer shadows.", "scene", 1, 1024),
-  num("three.blender.eeveePreviewSamples", "3D scenes", "Eevee samples, previews", "For previews and still frames.", "scene", 1, 256),
-  bool("three.blender.denoise", "3D scenes", "Denoise (Cycles)", "Cleans up the grain that few samples leave. Leave on unless a picture looks smeared.", "scene"),
-  choice("three.blender.device", "3D scenes", "Render on (Cycles)", "Auto uses the graphics card when Blender finds one and the processor when it does not. Graphics card stops with an error instead of falling back.", "scene", [["auto", "Auto"], ["gpu", "Graphics card"], ["cpu", "Processor"]]),
-  num("three.blender.resolutionPercent", "3D scenes", "Blender picture size", "Final frames are rendered at this share of the video's size and scaled up. 100 is full size; 75 renders almost twice as fast.", "scene", 25, 100, 5, "%"),
-  choice("three.blender.textureLimit", "3D scenes", "Largest texture", "Textures larger than this are scaled down while rendering, which saves graphics memory. 2048 suits a card with 8 GB.", "scene", [["off", "No limit"], ["1024", "1024 px"], ["2048", "2048 px"], ["4096", "4096 px"], ["8192", "8192 px"]]),
-  num("three.blender.tileSize", "3D scenes", "Tile size (Cycles)", "Cycles renders a frame in tiles of this size so it fits in graphics memory. Smaller uses less memory.", "scene", 128, 4096, 128, "px"),
-  num("three.blender.maxBounces", "3D scenes", "Light bounces (Cycles)", "How many times light bounces. Fewer is faster and flatter.", "scene", 0, 32),
-  bool("three.blender.motionBlur", "3D scenes", "Motion blur", "Blur what moves fast, as a camera would.", "scene"),
-  choice("three.blender.colour", "3D scenes", "Colour look", "Standard shows the video's colours exactly as chosen, so a Blender scene matches the scenes around it. AgX is Blender's filmic look.", "scene", [["standard", "Standard"], ["agx", "AgX (filmic)"]]),
-  num("three.blender.timeoutMin", "3D scenes", "Time limit for one scene", "Blender is stopped when one scene takes longer than this. The frames it finished are kept.", "scene", 1, 1440, 1, "min"),
+  // 3D: the engine first, then only the settings of the engine chosen.
+  ...only([{ threeD: true }], [
+    ...grouped("Engine", [
+      choice("three.engine", "3D scenes", "3D engine", "What draws a scene that has 3D in it. three.js is fast and runs anywhere. Blender gives real light, shadow and materials: Eevee is quick and needs a graphics card, Cycles is the most realistic and the slowest. A scene already built for one family is built again when you switch to the other.", "scene", THREE_ENGINES.map((e) => [e, ENGINE_LABELS[e]])),
+    ]),
+    ...grouped("Blender", [
+      num("three.blender.resolutionPercent", "3D scenes", "Blender picture size", "Final frames are rendered at this share of the video's size and scaled up. 100 is full size; 75 renders almost twice as fast.", "scene", 25, 100, 5, "%"),
+      choice("three.blender.textureLimit", "3D scenes", "Largest texture", "Textures larger than this are scaled down while rendering, which saves graphics memory. 2048 suits a card with 8 GB.", "scene", [["off", "No limit"], ["1024", "1024 px"], ["2048", "2048 px"], ["4096", "4096 px"], ["8192", "8192 px"]]),
+      bool("three.blender.motionBlur", "3D scenes", "Motion blur", "Blur what moves fast, as a camera would.", "scene"),
+      choice("three.blender.colour", "3D scenes", "Colour look", "Standard shows the video's colours exactly as chosen, so a Blender scene matches the scenes around it. AgX is Blender's filmic look.", "scene", [["standard", "Standard"], ["agx", "AgX (filmic)"]]),
+      num("three.blender.timeoutMin", "3D scenes", "Time limit for one scene", "Blender is stopped when one scene takes longer than this. The frames it finished are kept.", "scene", 1, 1440, 1, "min"),
+    ], { key: "three.engine", is: ["blender-eevee", "blender-cycles"] }),
+    ...grouped("Eevee", [
+      num("three.blender.eeveeSamples", "3D scenes", "Eevee samples, final video", "More samples give smoother edges and softer shadows.", "scene", 1, 1024),
+      num("three.blender.eeveePreviewSamples", "3D scenes", "Eevee samples, previews", "For previews and still frames.", "scene", 1, 256),
+    ], { key: "three.engine", is: ["blender-eevee"] }),
+    ...grouped("Cycles", [
+      num("three.blender.cyclesSamples", "3D scenes", "Cycles samples, final video", "More samples give a cleaner picture and take longer. With denoising on, 128 is plenty for most scenes.", "scene", 1, 4096),
+      num("three.blender.cyclesPreviewSamples", "3D scenes", "Cycles samples, previews", "For previews and the still frames Claude checks. Low on purpose, so a preview is quick.", "scene", 1, 1024),
+      bool("three.blender.denoise", "3D scenes", "Denoise", "Cleans up the grain that few samples leave. Leave on unless a picture looks smeared.", "scene"),
+      choice("three.blender.device", "3D scenes", "Render on", "Auto uses the graphics card when Blender finds one and the processor when it does not. Graphics card stops with an error instead of falling back.", "scene", [["auto", "Auto"], ["gpu", "Graphics card"], ["cpu", "Processor"]]),
+      num("three.blender.tileSize", "3D scenes", "Tile size", "Cycles renders a frame in tiles of this size so it fits in graphics memory. Smaller uses less memory.", "scene", 128, 4096, 128, "px"),
+      num("three.blender.maxBounces", "3D scenes", "Light bounces", "How many times light bounces. Fewer is faster and flatter.", "scene", 0, 32),
+    ], { key: "three.engine", is: ["blender-cycles"] }),
+  ]),
 
   text("voice.kokoroVoice", "Voice", "Narrator", "A Kokoro voice such as af_heart or bm_george, or clone.<name> for a voice you cloned.", "scene", VOICES.map((v) => v.id)),
   choice("voice.pace", "Voice", "Pace", "How fast the narrator speaks.", "scene", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]]),
@@ -117,11 +155,14 @@ export const SETTINGS: SettingDef[] = [
   num("voice.padAfterSec", "Voice", "Pause after", "Silence after each scene's narration.", "scene", 0, 5, 0.05, "s"),
 
   bool("captions", "Captions", "Show captions", "Burn the narration into the picture as captions.", "scene"),
+  ...only([{ key: "captions", on: true }], [
   num("captionStyle.fontSize", "Captions", "Size", "The caption text's size in a 1080p frame.", "scene", 16, 160, 1, "px"),
   choice("captionStyle.position", "Captions", "Position", "Where captions sit in the frame.", "scene", [["bottom", "Bottom"], ["top", "Top"]]),
   text("captionStyle.highlight", "Captions", "Spoken-word colour", "The colour of the word being spoken: one of the video's colours by name (accent, primary, secondary, text) or a hex colour.", "scene", ["accent", "primary", "secondary", "text"]),
   num("captionStyle.combineWithinMs", "Captions", "Words per line", "Words spoken within this many milliseconds share a caption line. Higher gives longer lines.", "scene", 200, 5000, 100, "ms"),
+  ]),
 
+  ...grouped("Style", [
   {
     key: "theme.filmStyle",
     section: "Look",
@@ -132,50 +173,74 @@ export const SETTINGS: SettingDef[] = [
   },
   choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble. A chosen style sets this itself.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
   text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another.", "video", [...FONTS]),
-  ...PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" })),
+  ]),
+  ...grouped("Colours", PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" }))),
+  ...grouped("How scenes are drawn", [
   text("theme.visualStyle", "Look", "Visual style", "One sentence on how scenes are drawn.", "video"),
   text("theme.iconStyle", "Look", "Icon style", "One sentence on how icons are drawn.", "video"),
   num("transitionSec", "Look", "Scene entrance", "How long each scene takes to come in.", "scene", 0, 2, 0.05, "s"),
+  ]),
 
   text("tone", "Writing", "Tone", "How the narration sounds.", "video"),
   text("audience", "Writing", "Audience", "Who the video is written for.", "video"),
 
+  ...grouped("Narration", [
   num("voice.volume", "Sound", "Voice volume", "1 is the standard level: every narration is evened out to it and the finished video measures -14 LUFS, which is what YouTube plays at. Raise or lower it to taste.", "video", 0.25, 2, 0.05),
+  ]),
+  ...grouped("Music", [
   num("music.volume", "Sound", "Music volume under the voice", "From 0 to 1.", "video", 0, 1, 0.01),
   bool("music.duck", "Sound", "Lower music under the voice", "Bring the music up in pauses and down while the narrator speaks.", "video"),
-  num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01),
+  ...only([{ key: "music.duck", on: true }], [num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01)]),
+  ]),
+  ...grouped("Sound effects", [
   bool("sfx.enabled", "Sound", "Sound effects", "Play the sound effects scenes name.", "video"),
+  ...only([{ key: "sfx.enabled", on: true }], [
   num("sfx.volume", "Sound", "Sound effects volume", "1 is as scenes set them.", "video", 0, 2, 0.05),
   bool("sfx.duck", "Sound", "Lower longer effects under the voice", "An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses. Pops and clicks are left alone.", "video"),
-  num("sfx.underVoice", "Sound", "Effects left under the voice", "From 0 to 1: how much of a longer effect stays while the narrator speaks.", "video", 0, 1, 0.05),
+  ...only([{ key: "sfx.duck", on: true }], [num("sfx.underVoice", "Sound", "Effects left under the voice", "From 0 to 1: how much of a longer effect stays while the narrator speaks.", "video", 0, 1, 0.05)]),
+  ]),
+  ]),
 
   { key: "sceneTypes", section: "Scenes", label: "Scene types Claude may use", help: "The kinds of scene the planner chooses from. 3D covers both three.js and Blender: the 3D engine above decides which.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t] })), lowest: "video" },
   bool("images.enabled", "Scenes", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"),
-  num("images.maxPerVideo", "Scenes", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000),
+  ...only([{ key: "images.enabled", on: true }], [num("images.maxPerVideo", "Scenes", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000)]),
 
+  ...grouped("Final video", [
   num("quality.crf", "Quality", "Final video quality (CRF)", "Lower is better and bigger. 18 is visually lossless for most pictures.", "video", 0, 51),
+  ]),
+  ...grouped("Previews", [
   num("quality.previewCrf", "Quality", "Preview quality (CRF)", "Lower is better and bigger.", "video", 0, 51),
   num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size. At 1 with the same CRF as the final video, a preview is reused for the final video instead of being rendered again.", "video", 0.1, 1, 0.05),
+  ]),
+  ...grouped("Still frames Claude checks", [
   num("quality.stillScale", "Quality", "Still frame size", "Still frames for review are rendered at this share of full size.", "video", 0.1, 1, 0.05),
   num("quality.stillsPerScene", "Quality", "Still frames per check", "How many frames Claude looks at when it checks a scene.", "video", 1, 8),
+  ]),
 
   { key: "languages.codes", section: "Languages", label: "Narrate also in", help: "The video is rendered once. Each language ticked here gets its own audio file of the video's exact length, with the same music and sound effects, to add to the video on YouTube as another audio track.", kind: "list", choices: LANGUAGES.map((l) => ({ value: l.code, label: l.name })), lowest: "video" },
-  ...LANGUAGES.map((l) => text(`languages.voices.${l.code}`, "Languages", `${l.name} voice`, `Who speaks ${l.name}: a Kokoro voice of that language, or clone.<name> for a voice you cloned.`, "scene", l.voices)),
+  // A language's voice shows once the language is ticked; the rest once any is.
+  ...grouped("Voices", LANGUAGES.map((l): SettingDef => ({ ...text(`languages.voices.${l.code}`, "Languages", `${l.name} voice`, `Who speaks ${l.name}: a Kokoro voice of that language, or clone.<name> for a voice you cloned.`, "scene", l.voices), when: [{ key: "languages.codes", has: l.code }] }))),
+  ...grouped("Translation", [
   num("languages.maxSpeedUp", "Languages", "Fastest a line may be sped up", "A translated line that runs longer than its scene is first spoken faster, up to this much. 1.15 is hard to notice. Past it, Claude shortens the line instead.", "scene", 1, 1.5, 0.01, "x"),
   text("languages.keepTerms", "Languages", "Words kept as they are", "Names, formulas and words the picture shows as text, separated by commas. They are said the same in every language.", "scene"),
   text("languages.style", "Languages", "How translations should read", "One sentence for the translator, such as: everyday spoken Hindi, with common English technical words kept.", "scene"),
+  ], { key: "languages.codes", filled: true }),
+  ...grouped("Files", [
   bool("languages.subtitles", "Languages", "Translated subtitles", "Write a subtitle file (.srt) for each language.", "video"),
   bool("languages.uploadDetails", "Languages", "Translated title and description", "Translate the upload title and description for each language, when they have been written.", "video"),
   choice("languages.format", "Languages", "Audio file", "M4A is small and is what YouTube takes. WAV is uncompressed.", "video", [["m4a", "M4A (AAC)"], ["mp3", "MP3"], ["wav", "WAV"]]),
+  ], { key: "languages.codes", filled: true }),
 
   bool("thumbnail.draw", "Thumbnail", "Also draw the thumbnail", "Every video gets a prompt to paste into an image model such as Nano Banana. Switched on, Claude also draws the thumbnail itself as a picture, which takes a few minutes longer.", "video"),
   text("upload.descriptionFooter", "Upload", "Ends every description", "Your channel's own closing lines, such as one sentence on what the channel is and links to its playlists. They are added under the chapter times of every description, so each upload points to more of your videos. Empty adds nothing.", "video"),
 
   bool("branding.intro", "Intro and outro", "Open with the channel's intro", "The picture or clip chosen as the intro on the channel's page plays before the first scene. Switch it off for a project or a video that should start straight away.", "video"),
   bool("branding.outro", "Intro and outro", "Close with the channel's outro", "The picture or clip chosen as the outro on the channel's page plays after the last scene.", "video"),
-  bool("branding.onShorts", "Intro and outro", "Also on Shorts", "A Short has a second or two to hold someone, so the intro and outro are left off Shorts unless this is on.", "video"),
-  num("branding.pictureSec", "Intro and outro", "A picture stays for", "How long an intro or outro that is a picture, such as the channel's logo, is shown. A clip plays for its own length.", "video", 0.5, 15, 0.5, "s"),
-  num("branding.maxClipSec", "Intro and outro", "Longest clip", "An intro or outro clip longer than this is cut at this length.", "video", 1, 60, 1, "s"),
+  ...only([{ anyOn: ["branding.intro", "branding.outro"] }], [
+    bool("branding.onShorts", "Intro and outro", "Also on Shorts", "A Short has a second or two to hold someone, so the intro and outro are left off Shorts unless this is on.", "video"),
+    num("branding.pictureSec", "Intro and outro", "A picture stays for", "How long an intro or outro that is a picture, such as the channel's logo, is shown. A clip plays for its own length.", "video", 0.5, 15, 0.5, "s"),
+    num("branding.maxClipSec", "Intro and outro", "Longest clip", "An intro or outro clip longer than this is cut at this length.", "video", 1, 60, 1, "s"),
+  ]),
 
   num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
   num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
@@ -249,6 +314,10 @@ export interface SettingValue extends SettingDef {
   /** What it would be without this level's own value: what "use inherited" goes back to. */
   inherited: unknown;
   inheritedFrom: Origin;
+  /** False while a setting it depends on makes it not apply here, such as the Cycles settings while the engine is Eevee. */
+  shown: boolean;
+  /** For a hidden setting: when it shows, in a few words, such as "the 3D engine is Blender Cycles". */
+  showsWhen?: string;
 }
 
 export interface SettingsView {
@@ -256,7 +325,7 @@ export interface SettingsView {
   id: string;
   name: string;
   settings: SettingValue[];
-  /** The tabs the settings are shown in, each with its sections in order. Only tabs that hold a setting at this level. */
+  /** The tabs the settings are shown in, each with its sections in order. Only tabs that hold a setting shown at this level. */
   tabs: { id: string; name: string; sections: string[] }[];
   /** The levels above this one, nearest first, for showing where values come from. */
   parents: { level: Level; id: string; name: string }[];
@@ -279,6 +348,45 @@ export function blenderView(studio: Studio): BlenderView {
   return { available: s.available, version: s.version, cards: s.cards.map((c) => `${c.name} (${c.kind})`), why: s.why, setup: "npm run setup:blender" };
 }
 
+/** What a condition looks at besides the values: the level shown, and on a scene, its type. */
+interface ShowContext {
+  level: Level;
+  values: Tree;
+  sceneType?: string;
+}
+
+const labelOf = (key: string) => DEF.get(key)?.label ?? key;
+const choiceLabel = (key: string, value: unknown) => DEF.get(key)?.choices?.find((c) => c.value === value)?.label ?? String(value);
+const orList = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
+
+/** Whether one condition holds, and if not, when it would, in words. */
+function holds(w: ShowWhen, ctx: ShowContext): { ok: boolean; text: string } {
+  if ("threeD" in w) {
+    if (ctx.level === "scene") return { ok: ctx.sceneType !== undefined && is3d(ctx.sceneType), text: "the scene is a 3D one" };
+    if (ctx.level === "video") {
+      const types = getPath(ctx.values, "sceneTypes");
+      return { ok: Array.isArray(types) && types.some((t) => is3d(String(t))), text: "3D is ticked in the scene types" };
+    }
+    return { ok: true, text: "" };
+  }
+  if ("anyOn" in w) return { ok: w.anyOn.some((k) => Boolean(getPath(ctx.values, k))), text: `${orList(w.anyOn.map((k) => `"${labelOf(k)}"`))} is on` };
+  const value = getPath(ctx.values, w.key);
+  const name = labelOf(w.key);
+  if ("is" in w) return { ok: w.is.includes(value), text: `the ${name.charAt(0).toLowerCase()}${name.slice(1)} is ${orList(w.is.map((v) => choiceLabel(w.key, v)))}` };
+  if ("on" in w) return { ok: Boolean(value), text: `"${name}" is on` };
+  if ("has" in w) return { ok: Array.isArray(value) && value.includes(w.has), text: `their language is ticked in "${name}"` };
+  return { ok: Array.isArray(value) && value.length > 0, text: `a language is ticked in "${name}"` };
+}
+
+/** Whether a setting applies with these values, and if not, the first reason. */
+export function showsHere(def: SettingDef, ctx: ShowContext): { shown: boolean; showsWhen?: string } {
+  for (const w of def.when ?? []) {
+    const h = holds(w, ctx);
+    if (!h.ok) return { shown: false, showsWhen: h.text };
+  }
+  return { shown: true };
+}
+
 /** Every setting that can be set at a level, with its value there and where the value comes from. */
 export function describeSettings(studio: Studio, scope: SettingsScope): SettingsView {
   const r = resolveScope(studio, scope);
@@ -287,9 +395,10 @@ export function describeSettings(studio: Studio, scope: SettingsScope): Settings
   const own = layers[layers.length - 1]!.values;
   const all = resolveLayers(layers) as unknown as Tree;
   const without = resolveLayers(above) as unknown as Tree;
+  const ctx: ShowContext = { level: r.scope.level, values: all, sceneType: r.scope.level === "scene" ? getScene(studio, r.scope.id).type : undefined };
   const settings = SETTINGS.filter((d) => rank(d.lowest) >= rank(r.scope.level)).map((d): SettingValue => {
     const isOwn = getPath(own, d.key) !== undefined;
-    return { ...d, value: getPath(all, d.key), origin: originOf(layers, d.key), own: isOwn, inherited: getPath(without, d.key), inheritedFrom: originOf(above, d.key) };
+    return { ...d, value: getPath(all, d.key), origin: originOf(layers, d.key), own: isOwn, inherited: getPath(without, d.key), inheritedFrom: originOf(above, d.key), ...showsHere(d, ctx) };
   });
   const parents: SettingsView["parents"] = [];
   if (r.scope.level === "scene" && r.target.projectId) parents.push({ level: "video", id: r.target.projectId, name: getProject(studio, r.target.projectId).title });
@@ -297,7 +406,7 @@ export function describeSettings(studio: Studio, scope: SettingsScope): Settings
   const channelId = r.scope.level === "channel" ? null : r.target.channelId;
   if (channelId) parents.push({ level: "channel", id: channelId, name: getChannel(studio, channelId).name });
   if (r.scope.level !== "studio") parents.push({ level: "studio", id: "", name: "Studio" });
-  const used = new Set(settings.map((s) => s.section));
+  const used = new Set(settings.filter((s) => s.shown).map((s) => s.section));
   const tabs = SETTING_TABS.map((t) => ({ ...t, sections: t.sections.filter((section) => used.has(section)) })).filter((t) => t.sections.length);
   return { level: r.scope.level, id: r.scope.id, name: r.name, settings, tabs, parents, blender: blenderView(studio), modelOverride: studio.config.modelOverride ?? null };
 }

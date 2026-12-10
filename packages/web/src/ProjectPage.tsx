@@ -2264,6 +2264,78 @@ const FRAMINGS = [
   { id: "closer", fit: "blur", zoom: 1.5, name: "Halfway: closer, on a blurred copy (crops a third of the width)" },
 ] as const;
 
+type SceneState = "waiting" | "checking" | "reused" | "rendering" | "done" | "failed";
+type SceneRow = { sceneId: string; label: string; title: string; state: SceneState; progress?: number; reason?: string };
+type RenderJob = { id: string; kind: string; targetId: string | null; status: string; progress: number; error?: string | null; finishedAt?: string | null; detail?: { scenes?: SceneRow[]; summary?: string } | null };
+
+const SCENE_STATE: Record<SceneState, { text: string; tone: string }> = {
+  waiting: { text: "Waiting", tone: "quiet" },
+  checking: { text: "Checking", tone: "busy" },
+  reused: { text: "Reused", tone: "good" },
+  rendering: { text: "Rendering", tone: "busy" },
+  done: { text: "Rendered", tone: "good" },
+  failed: { text: "Failed", tone: "bad" },
+};
+
+/**
+ * Where each scene is while a video is put together or exported: reused from a clip it has,
+ * rendering, done or failed, with why a scene could not reuse its preview. While the job runs
+ * the list is open; afterwards it folds into one line under the card.
+ */
+function SceneProgressList({ job, what }: { job: RenderJob; what: string }) {
+  const scenes = job.detail?.scenes ?? [];
+  const live = job.status === "running" || job.status === "queued";
+  if (!scenes.length) return null;
+  const rows = (
+    <ol className="scene-progress">
+      {scenes.map((s) => {
+        const state = SCENE_STATE[s.state] ?? SCENE_STATE.waiting;
+        return (
+          <li key={s.sceneId} className={`scene-progress-row is-${s.state}`}>
+            <span className="scene-progress-label">{s.label}</span>
+            <span className="scene-progress-title">
+              {s.title}
+              {s.reason && <span className="muted small scene-progress-reason">{s.reason}</span>}
+            </span>
+            {s.state === "rendering" ? (
+              <span className="scene-progress-bar">
+                <progress value={s.progress ?? 0} max={1} /> <span className="muted small">{Math.round((s.progress ?? 0) * 100)}%</span>
+              </span>
+            ) : (
+              <span />
+            )}
+            <span className={`chip chip-${state.tone}`}>{state.text}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+  if (live) {
+    return (
+      <div className="scene-progress-wrap">
+        <div className="muted small">{job.detail?.summary}</div>
+        {rows}
+      </div>
+    );
+  }
+  return (
+    <details className="scene-progress-wrap">
+      <summary>
+        {what} {job.status === "failed" ? "stopped" : "finished"} {job.finishedAt ? ago(job.finishedAt) : ""}: {job.detail?.summary}
+      </summary>
+      {rows}
+    </details>
+  );
+}
+
+/** The running job of a kind, or else the last one that finished, for its list of scenes. */
+function renderJob(snap: Snapshot, kind: string, wholeVideo = false): { job?: RenderJob; last?: RenderJob } {
+  const jobs = (snap.jobs as RenderJob[]).filter((j) => j.kind === kind && (!wholeVideo || !j.targetId));
+  const job = jobs.find((j) => j.status === "running" || j.status === "queued");
+  const last = job ? undefined : jobs.find((j) => (j.status === "done" || j.status === "failed") && j.detail?.scenes?.length);
+  return { job, last };
+}
+
 /** Export the approved video in a shape, as a package: the video, subtitles, a thumbnail and a description. */
 function ExportCard({ snap, slug, ready }: { snap: Snapshot; slug: string; ready: boolean }) {
   const [busy, act] = useAction();
@@ -2273,8 +2345,7 @@ function ExportCard({ snap, slug, ready }: { snap: Snapshot; slug: string; ready
   const [captions, setCaptions] = useState(snap.project.settings.captions);
   // The project's own switch is where this starts; changing it there moves this one too.
   useEffect(() => setCaptions(snap.project.settings.captions), [snap.project.settings.captions]);
-  const jobs = snap.jobs as { id: string; kind: string; status: string; progress: number }[];
-  const job = jobs.find((j) => j.kind === "export" && (j.status === "running" || j.status === "queued"));
+  const { job, last } = renderJob(snap, "export");
   const chosen = snap.exportFormats.find((f) => f.format === format)!;
   const reshaped = !chosen.asBuilt;
   const frame = FRAMINGS.find((f) => f.id === framing)!;
@@ -2352,6 +2423,7 @@ function ExportCard({ snap, slug, ready }: { snap: Snapshot; slug: string; ready
             <progress value={job.progress} max={1} />
           </div>
         )}
+        {job ? <SceneProgressList job={job} what="The export" /> : last && <SceneProgressList job={last} what="The last export" />}
       </section>
       {snap.exports.map((e) => {
         const f = snap.exportFormats.find((x) => x.format === e.format);
@@ -2456,8 +2528,7 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
   const [busy, act] = useAction();
   const approved = snap.scenes.filter((s) => s.status === "approved").length;
   const built = snap.scenes.filter((s) => s.current).length;
-  const jobs = snap.jobs as { id: string; kind: string; targetId: string | null; status: string; progress: number }[];
-  const job = jobs.find((j) => j.kind === "assemble" && !j.targetId && (j.status === "running" || j.status === "queued"));
+  const { job, last } = renderJob(snap, "assemble", true);
   const allApproved = snap.scenes.length > 0 && approved === snap.scenes.length;
   return (
     <>
@@ -2481,10 +2552,12 @@ function VideoTab({ snap, slug, onOpenScenes }: { snap: Snapshot; slug: string; 
         </div>
         {job && (
           <div className="job">
-            <span className="spinner" /> <span>Working</span>
+            <span className="spinner" /> <span>{job.status === "queued" ? "Waiting for the render lane" : "Working"}</span>
             <progress value={job.progress} max={1} />
+            <span className="muted small">{Math.round(job.progress * 100)}%</span>
           </div>
         )}
+        {job ? <SceneProgressList job={job} what="The render" /> : last && <SceneProgressList job={last} what="The last render" />}
       </section>
       <ThumbnailCard snap={snap} slug={slug} />
       <UploadDetails snap={snap} slug={slug} />

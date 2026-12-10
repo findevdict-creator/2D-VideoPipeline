@@ -44,7 +44,45 @@ export interface AssembleOptions {
   /** How many missing clips are rendered at once. */
   concurrency?: number;
   onProgress?: (done: number, total: number, label: string) => void;
+  /** Each scene's state, sent again whenever one changes. */
+  onScenes?: (scenes: SceneProgress[]) => void;
   log?: (message: string) => void;
+}
+
+/**
+ * Where one scene is while a video is put together: waiting its turn, being checked for a clip
+ * it already has, reused, being rendered, done, or failed.
+ */
+export type SceneState = "waiting" | "checking" | "reused" | "rendering" | "done" | "failed";
+
+export interface SceneProgress {
+  sceneId: string;
+  /** "1.2" */
+  label: string;
+  title: string;
+  state: SceneState;
+  /** How far the scene's own render is, from 0 to 1, while it renders. */
+  progress?: number;
+  /** Why it is rendered instead of reusing a clip it has, or why it failed. */
+  reason?: string;
+}
+
+/** "12 reused, 3 rendered, 1 rendering, 4 waiting" */
+export function summarizeScenes(scenes: SceneProgress[]): string {
+  const count = (states: SceneState[]) => scenes.filter((s) => states.includes(s.state)).length;
+  return (
+    [
+      [count(["reused"]), "reused"],
+      [count(["done"]), "rendered"],
+      [count(["rendering"]), "rendering"],
+      [count(["checking"]), "checking"],
+      [count(["waiting"]), "waiting"],
+      [count(["failed"]), "failed"],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, what]) => `${n} ${what}`)
+    .join(", ");
 }
 
 export interface AssembleResult {
@@ -86,7 +124,15 @@ export interface ClipPart {
 
 export interface GatherOptions extends AssembleOptions {
   /** Where a scene's clip comes from. Without it, the scene's own clip in the asked quality. */
-  clipFor?: (scene: Scene, versionId: string) => Promise<{ file: string; frames: number; cached: boolean }>;
+  clipFor?: (scene: Scene, versionId: string, hooks: ClipHooks) => Promise<{ file: string; frames: number; cached: boolean }>;
+}
+
+/** What a clip maker may tell the list of scenes while it works. Both are optional to call. */
+export interface ClipHooks {
+  /** A render starts now, for this reason, instead of a clip being reused. */
+  rendering: (reason: string) => void;
+  /** How far that render is, from 0 to 1. */
+  progress: (fraction: number) => void;
 }
 
 export interface Gathered {
@@ -131,8 +177,8 @@ export async function gatherClips(studio: Studio, projectId: string, opts: Gathe
 
   const clipFor =
     opts.clipFor ??
-    (async (scene: Scene, versionId: string) => {
-      const result = await renderSceneClip(studio, scene.id, quality, () => {}, log, versionId);
+    (async (scene: Scene, versionId: string, hooks: ClipHooks) => {
+      const result = await renderSceneClip(studio, scene.id, quality, hooks.progress, log, versionId, hooks.rendering);
       return { file: p.abs(result.clip.path), frames: result.clip.durationFrames, cached: result.cached };
     });
   let rendered = 0;
@@ -141,26 +187,53 @@ export async function gatherClips(studio: Studio, projectId: string, opts: Gathe
   let next = 0;
   let finished = 0;
   let failure: Error | undefined;
+  const states: SceneProgress[] = chosen.map(({ scene }) => ({ sceneId: scene.id, label: sceneLabel(studio, scene), title: scene.title, state: "waiting" }));
+  const tell = () => opts.onScenes?.(states.map((s) => ({ ...s })));
+  const set = (i: number, change: Partial<SceneProgress>) => {
+    Object.assign(states[i]!, change);
+    tell();
+  };
   const worker = async () => {
     while (next < chosen.length && !failure) {
       const i = next++;
       const item = chosen[i]!;
       const label = `${sceneLabel(studio, item.scene)} ${item.scene.title}`;
+      set(i, { state: "checking" });
+      // A render reports every frame; the list needs to hear about whole percents only.
+      let shown = -1;
+      const hooks: ClipHooks = {
+        rendering: (reason) => {
+          set(i, { state: "rendering", progress: 0, reason });
+          log(`Rendering ${label}: ${reason}`);
+        },
+        progress: (fraction) => {
+          const percent = Math.floor(fraction * 100);
+          if (percent === shown || states[i]!.state !== "rendering") return;
+          shown = percent;
+          set(i, { progress: fraction });
+        },
+      };
       try {
-        const result = await clipFor(item.scene, item.versionId);
-        if (result.cached) reused++;
-        else {
+        const result = await clipFor(item.scene, item.versionId, hooks);
+        if (result.cached) {
+          reused++;
+          set(i, { state: "reused", progress: undefined, reason: undefined });
+        } else {
           rendered++;
           log(`Rendered ${label}`);
+          set(i, { state: "done", progress: undefined });
         }
         slots[i] = { ...item, file: result.file, frames: result.frames };
       } catch (err) {
-        if (quality === "final") failure ??= new Error(`Scene ${label} could not be rendered: ${(err as Error).message}`);
-        else skip(item.scene, `could not be rendered: ${(err as Error).message.split("\n")[0]}`);
+        const message = (err as Error).message;
+        set(i, { state: "failed", progress: undefined, reason: message.split("\n")[0] });
+        if (quality === "final") failure ??= new Error(`Scene ${label} could not be rendered: ${message}`);
+        else skip(item.scene, `could not be rendered: ${message.split("\n")[0]}`);
       }
       opts.onProgress?.(++finished, chosen.length, label);
     }
   };
+  tell();
   opts.onProgress?.(0, chosen.length, "");
   await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 1, chosen.length)) }, worker));
   if (failure) throw failure;
