@@ -420,4 +420,11 @@ export class BlenderRenderer implements Renderer {
     // Both qualities are named, so a clip is rendered again when either changes; which engine is asked for matters, not which card draws it.
     return { code: sha(this.source(ctx) ?? ""), helper: this.helperHash(), blender: status.version, engine: three.engine, settings: { ...three.blender, device: undefined, timeoutMin: undefined }, assets, lib: libHash() };
   }
+
+  /** Blender draws a final clip with its own sample count and size share, so a preview only matches when those are the same. */
+  sameAtEveryQuality(ctx: RenderContext): boolean {
+    const b = ctx.settings.three.blender;
+    const engine = this.engineOf({ ...ctx, log: () => {} });
+    return b.resolutionPercent === 100 && renderSettings(b, engine, true).samples === renderSettings(b, engine, false).samples;
+  }
 }

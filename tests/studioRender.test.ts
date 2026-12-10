@@ -3,15 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assemble, listRenders } from "../packages/core/src/studio/assemble.js";
+import { assemble, gatherClips, listRenders } from "../packages/core/src/studio/assemble.js";
 import { FileServer } from "../packages/core/src/studio/media/fileServer.js";
 import { probe } from "../packages/core/src/studio/media/ffmpeg.js";
 import { layVoiceTrack, readWav, resample, writeWav } from "../packages/core/src/studio/media/wav.js";
 import { fitFootage } from "../packages/core/src/studio/renderers/sceneData.js";
-import { availableSceneTypes, knownSceneTypes, unavailableSceneTypes } from "../packages/core/src/studio/renderers/registry.js";
+import { availableSceneTypes, knownSceneTypes, rendererFor, unavailableSceneTypes } from "../packages/core/src/studio/renderers/registry.js";
 import { checkScene, clipCacheKey, qualitySettings, renderSceneClip, renderSceneStills, sceneContext } from "../packages/core/src/studio/scenes/render.js";
+import { changeSettings } from "../packages/core/src/studio/settings.js";
 import { addChapter } from "../packages/core/src/studio/store/chapters.js";
-import { createProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
+import { getClip, saveClip } from "../packages/core/src/studio/store/clips.js";
+import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { addScene, approveScene, currentVersion, findScene, getScene, reviseScene, saveSpec, versionPaths } from "../packages/core/src/studio/store/scenes.js";
 import type { Studio } from "../packages/core/src/studio/studio.js";
 import { BROWSER, needsBrowser, SAMPLE_SPEC, sceneCode, tempStudio } from "./helpers/studio.js";
@@ -169,6 +171,68 @@ test("final assembly refuses scenes you have not approved", async () => {
   const studio = await tempStudio();
   const { project } = codeProject(studio, 2);
   await assert.rejects(assemble(studio, project.id, { quality: "final" }), /needs every scene approved[\s\S]*1\.1 Scene 1: not approved yet/);
+  studio.close();
+});
+
+/** Record a preview clip for the scene as if it had just been rendered, with `bytes` as its file. */
+async function fakePreview(studio: Studio, sceneId: string, bytes: string) {
+  const ctx = await sceneContext(studio, sceneId);
+  const file = versionPaths(studio, ctx.project, ctx.version).clip("preview");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, bytes);
+  const key = await clipCacheKey(ctx, qualitySettings(studio, "preview", ctx.project));
+  const frames = ctx.data.scenes[0]!.durationInFrames;
+  return saveClip(studio, { sceneVersionId: ctx.version.id, quality: "preview", cacheKey: key, path: projectPaths(studio, ctx.project).rel(file), durationFrames: frames, width: ctx.project.width, height: ctx.project.height });
+}
+
+test("a preview made with the final render's settings is reused as the final clip", async () => {
+  // No browser is set, so anything that tried to render would fail.
+  const studio = await tempStudio();
+  const { project, scenes } = codeProject(studio, 2);
+  const crf = getProject(studio, project.id).settings.quality.crf;
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "quality.previewScale": 1, "quality.previewCrf": crf } });
+  const p = projectPaths(studio, project);
+  const previews = [await fakePreview(studio, scenes[0]!.id, "picture one"), await fakePreview(studio, scenes[1]!.id, "picture two")];
+
+  const { clip, cached } = await renderSceneClip(studio, scenes[0]!.id, "final");
+  assert.equal(cached, true, "the preview stands in for the final clip");
+  assert.equal(clip.quality, "final");
+  assert.equal(clip.cacheKey, previews[0]!.cacheKey);
+  assert.notEqual(clip.path, previews[0]!.path, "the final clip is its own file, so a later preview cannot change it");
+  assert.equal(fs.readFileSync(p.abs(clip.path), "utf8"), "picture one");
+  assert.equal(clip.durationFrames, previews[0]!.durationFrames);
+
+  // The final video counts both scenes as reused: one already copied, one copied now.
+  for (const scene of scenes) approveScene(studio, scene.id);
+  const gathered = await gatherClips(studio, project.id, { quality: "final" });
+  assert.equal(gathered.rendered, 0);
+  assert.equal(gathered.reused, 2);
+  assert.equal(fs.readFileSync(gathered.parts[1]!.file, "utf8"), "picture two");
+
+  // It works the other way too: with the preview gone, the final clip is used for a preview.
+  const version = currentVersion(studio, getScene(studio, scenes[0]!.id))!;
+  studio.db.run("DELETE FROM clips WHERE scene_version_id = ? AND quality = 'preview'", [version.id]);
+  assert.equal((await renderSceneClip(studio, scenes[0]!.id, "preview")).cached, true);
+  studio.close();
+});
+
+test("a preview made with other settings is never used as the final clip", async () => {
+  const studio = await tempStudio();
+  const { scenes } = codeProject(studio, 1);
+  await fakePreview(studio, scenes[0]!.id, "a smaller picture");
+  // Stand in for the renderer, so the test sees a render being asked for without making one.
+  const renderer = rendererFor("remotion-2d");
+  const render = renderer.render;
+  renderer.render = async () => {
+    throw new Error("asked to render");
+  };
+  try {
+    await assert.rejects(renderSceneClip(studio, scenes[0]!.id, "final"), /asked to render/);
+  } finally {
+    renderer.render = render;
+  }
+  const version = currentVersion(studio, getScene(studio, scenes[0]!.id))!;
+  assert.equal(getClip(studio, version.id, "final"), undefined);
   studio.close();
 });
 
