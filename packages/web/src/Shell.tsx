@@ -72,9 +72,9 @@ export function SideSection({ kicker, title, groups }: { kicker: string; title: 
   );
 }
 
-function SideLink({ to, name, on, count, quiet, icon }: SideItem & { icon?: IconName }) {
+function SideLink({ to, name, on, count, quiet, icon, nested }: SideItem & { icon?: IconName; nested?: boolean }) {
   return (
-    <Link to={to} className={`side-link ${on ? "side-on" : ""}`}>
+    <Link to={to} className={`side-link ${on ? "side-on" : ""} ${nested ? "side-nested" : ""}`}>
       {icon && <Icon name={icon} />}
       <span className="side-name">{name}</span>
       {count ? <span className={`count ${quiet ? "count-quiet" : ""}`}>{count}</span> : null}
@@ -85,6 +85,7 @@ function SideLink({ to, name, on, count, quiet, icon }: SideItem & { icon?: Icon
 const ICONS = {
   menu: "M3 5h14M3 10h14M3 15h14",
   home: "M3 9.5 10 3l7 6.5M5 8.5V16h3.5v-4h3v4H15V8.5",
+  channel: "M3 6.5h14a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1ZM7 3l3 3.5L13 3",
   folder: "M2.5 6V15a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V7.5a1 1 0 0 0-1-1H10L8.3 4.5H3.5a1 1 0 0 0-1 1Z",
   film: "M3.5 4h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.5 7.5v5l4-2.5Z",
   plus: "M10 4.5v11M4.5 10h11",
@@ -189,21 +190,36 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
   const waiting = [...videos.values()].filter((v) => v.toReview > 0);
   const openVideo = /^\/p\/([^/]+)/.exec(path);
   const openGroup = /^\/g\/([^/]+)/.exec(path);
+  const openChannel = /^\/c\/([^/]+)/.exec(path);
   const openSlug = openVideo ? decodeURIComponent(openVideo[1]!) : undefined;
   // A video that is open marks the project it belongs to.
   const groupOfVideo = openSlug ? [...videos.values()].find((v) => v.slug === openSlug)?.groupId : undefined;
+  const groupOn = (g: { id: string; slug: string }) => (openGroup ? decodeURIComponent(openGroup[1]!) === g.slug : false) || groupOfVideo === g.id;
+  // The open channel, the channel of the open project, or of the open video's project: new projects go there.
+  const here =
+    data?.channels.find((c) => openChannel && decodeURIComponent(openChannel[1]!) === c.slug) ??
+    data?.channels.find((c) => data.groups.some((g) => g.channelId === c.id && groupOn(g))) ??
+    data?.channels[0];
 
   return (
     <aside className="side" hidden={hidden} aria-label="The studio">
       <div className="side-scroll">
         <SideLink to="/" name={story ? "All stories" : "All projects"} on={path === "/"} icon="home" />
         <div ref={slot} />
-        <div className="side-heading">Projects</div>
-        <NewProject />
-        {data?.groups.map((g) => (
-          <SideLink key={g.id} to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={(openGroup ? decodeURIComponent(openGroup[1]!) === g.slug : false) || groupOfVideo === g.id} />
-        ))}
-        {data && !data.groups.length && <p className="side-empty muted small">No project yet.</p>}
+        <div className="side-heading">Channels and projects</div>
+        {data?.channels.map((c) => {
+          const projects = data.groups.filter((g) => g.channelId === c.id);
+          return (
+            <div key={c.id} className="side-channel">
+              <SideLink to={`/c/${encodeURIComponent(c.slug)}`} name={c.name} icon="channel" count={projects.length} quiet on={openChannel ? decodeURIComponent(openChannel[1]!) === c.slug : false} />
+              {projects.map((g) => (
+                <SideLink key={g.id} nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
+              ))}
+            </div>
+          );
+        })}
+        {data && <NewProject channels={data.channels} here={here?.slug} />}
+        <NewChannel />
         {waiting.length > 0 && (
           <>
             <div className="side-heading">Needs your review</div>
@@ -223,13 +239,14 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
 }
 
 /** Make a project from the sidebar, on any page: a name, what it is for, and it opens. */
-function NewProject() {
+function NewProject({ channels, here }: { channels: { slug: string; name: string }[]; here?: string }) {
   const { go } = useRoute();
   const [busy, act] = useAction();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
-  const close = () => (setNaming(false), setName(""), setAbout(""));
+  const [channel, setChannel] = useState("");
+  const close = () => (setNaming(false), setName(""), setAbout(""), setChannel(""));
   if (!naming) {
     return (
       <button type="button" className="side-link side-new" onClick={() => setNaming(true)}>
@@ -241,7 +258,7 @@ function NewProject() {
   const ready = !busy && name.trim().length >= 2;
   const create = () =>
     act(async () => {
-      const made = await api.createGroup({ name: name.trim(), description: about.trim() });
+      const made = await api.createGroup({ name: name.trim(), description: about.trim(), channel: channel || here });
       close();
       go(`/g/${encodeURIComponent(made.slug)}`);
     });
@@ -263,6 +280,65 @@ function NewProject() {
           What it is for <span className="muted">(optional)</span>
         </span>
         <input value={about} onChange={(e) => setAbout(e.target.value)} />
+      </label>
+      {channels.length > 1 && (
+        <label>
+          Channel
+          <select value={channel || here || ""} onChange={(e) => setChannel(e.target.value)}>
+            {channels.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="row">
+        <button type="submit" className="btn btn-primary btn-small" disabled={!ready}>
+          Create
+        </button>
+        <button type="button" className="btn btn-quiet btn-small" onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Make a channel from the sidebar: a name, what it is about, and it opens. */
+function NewChannel() {
+  const { go } = useRoute();
+  const [busy, act] = useAction();
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const close = () => (setNaming(false), setName(""));
+  if (!naming) {
+    return (
+      <button type="button" className="side-link side-new" onClick={() => setNaming(true)}>
+        <Icon name="plus" />
+        <span className="side-name">New channel</span>
+      </button>
+    );
+  }
+  const ready = !busy && name.trim().length >= 2;
+  const create = () =>
+    act(async () => {
+      const made = await api.createChannel({ name: name.trim() });
+      close();
+      go(`/c/${encodeURIComponent(made.slug)}`);
+    });
+  return (
+    <form
+      className="side-new-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) void create();
+      }}
+      onKeyDown={(e) => e.key === "Escape" && close()}
+    >
+      <label>
+        Channel name
+        <input value={name} autoFocus placeholder="For example: Maths in motion" onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="row">
         <button type="submit" className="btn btn-primary btn-small" disabled={!ready}>

@@ -13,15 +13,19 @@ import fs from "node:fs";
 import { slugify } from "../../production.js";
 import { newId, nowIso } from "../ids.js";
 import type { Studio } from "../studio.js";
+import { channelOfLibrary, channelVideoIds, copiedToVideos, defaultChannel, findChannelLibrary, getChannel, listChannels } from "./channels.js";
 import { findAsset, getAsset, importAsset, listAssets, listProjectReferences, setProjectReference, updateAsset, type Asset } from "./assets.js";
 import { fromRow, fromRows } from "./mapping.js";
 import { createProject, getProject, projectPaths, type Project } from "./projects.js";
+import { channelOfVideo } from "./settingsLayers.js";
 
 export interface Group {
   id: string;
   slug: string;
   name: string;
   description: string;
+  /** The channel the project is in. */
+  channelId: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -36,16 +40,18 @@ export function getGroup(studio: Studio, idOrSlug: string): Group {
   return group;
 }
 
-export function createGroup(studio: Studio, input: { name: string; description?: string }): Group {
+/** Make a project in a channel. Without a channel, it goes into the first one. */
+export function createGroup(studio: Studio, input: { name: string; description?: string; channelId?: string | null }): Group {
   const name = (input.name ?? "").trim();
   if (name.length < 2) throw new Error("Give the project a name of at least two letters.");
   if (name.length > 120) throw new Error("A project's name is at most 120 characters.");
   const base = slugify(name, 6) || "project";
   let slug = base;
   for (let n = 2; studio.db.get("SELECT 1 FROM project_groups WHERE slug = ?", [slug]); n++) slug = `${base}-${n}`;
+  const channel = input.channelId ? getChannel(studio, input.channelId) : defaultChannel(studio);
   const id = newId("grp");
   const stamp = nowIso();
-  studio.db.run("INSERT INTO project_groups (id, slug, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [id, slug, name, (input.description ?? "").trim(), stamp, stamp]);
+  studio.db.run("INSERT INTO project_groups (id, slug, name, description, channel_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, slug, name, (input.description ?? "").trim(), channel.id, stamp, stamp]);
   studio.emit("group.changed", { targetId: id });
   return getGroup(studio, id);
 }
@@ -57,6 +63,24 @@ export function updateGroup(studio: Studio, idOrSlug: string, patch: { name?: st
   studio.db.run("UPDATE project_groups SET name = ?, description = ?, updated_at = ? WHERE id = ?", [name, patch.description === undefined ? group.description : patch.description.trim(), nowIso(), group.id]);
   studio.emit("group.changed", { targetId: group.id });
   return getGroup(studio, group.id);
+}
+
+/**
+ * Move a project to another channel. From then on it follows that channel's settings, intro
+ * and outro, and its videos are given the new channel's assets. What they were given by the
+ * old channel stays in them.
+ */
+export async function moveGroup(studio: Studio, idOrSlug: string, channelId: string): Promise<Asset[]> {
+  const group = getGroup(studio, idOrSlug);
+  const channel = getChannel(studio, channelId);
+  studio.db.run("UPDATE project_groups SET channel_id = ?, updated_at = ? WHERE id = ?", [channel.id, nowIso(), group.id]);
+  studio.emit("group.changed", { targetId: group.id });
+  const made: Asset[] = [];
+  for (const video of groupVideos(studio, group.id, { shorts: true })) {
+    made.push(...(await syncSharedAssets(studio, video.id)));
+    studio.emit("project.updated", { projectId: video.id });
+  }
+  return made;
 }
 
 /** Remove a project. Its videos are kept, in no project, with the shared assets they were given. */
@@ -141,12 +165,16 @@ const keep = (meta: Record<string, unknown>, keys: string[]) => Object.fromEntri
  */
 export async function syncSharedAssets(studio: Studio, projectId: string): Promise<Asset[]> {
   const project = getProject(studio, projectId);
-  if (!project.groupId || project.kind !== "video") return [];
-  const library = findLibrary(studio, project.groupId);
-  if (!library) return [];
+  if (project.kind !== "video") return [];
+  // The channel's assets come first, then the project's: a project's own file wins a name both use.
+  const channelId = channelOfVideo(studio, project.id);
+  const channelShelf = channelId ? findChannelLibrary(studio, channelId) : undefined;
+  const groupShelf = project.groupId ? findLibrary(studio, project.groupId) : undefined;
+  const offered = [...(channelShelf ? listAssets(studio, channelShelf.id).filter(copiedToVideos) : []), ...(groupShelf ? listAssets(studio, groupShelf.id) : [])];
+  if (!offered.length) return [];
   const given = new Set(studio.db.all<{ source_asset_id: string }>("SELECT source_asset_id FROM asset_copies WHERE project_id = ?", [project.id]).map((r) => r.source_asset_id));
   const made: Asset[] = [];
-  for (const asset of listAssets(studio, library.id)) {
+  for (const asset of offered) {
     if (given.has(asset.id)) continue;
     const before = listAssets(studio, project.id).length;
     const copy = await copyAsset(studio, asset.id, project.id);
@@ -155,10 +183,17 @@ export async function syncSharedAssets(studio: Studio, projectId: string): Promi
   return made;
 }
 
-/** After a shared asset was added: copy it into every video of the project. Returns the copies made. */
+/** After a shared asset was added: copy it into every video of the project, or of the channel for a channel's asset. Returns the copies made. */
 export async function shareWithGroup(studio: Studio, libraryId: string): Promise<Asset[]> {
   const library = getProject(studio, libraryId);
-  if (library.kind !== "library" || !library.groupId) return [];
+  if (library.kind !== "library") return [];
+  const channelId = channelOfLibrary(studio, library.id);
+  if (channelId) {
+    const made: Asset[] = [];
+    for (const id of channelVideoIds(studio, channelId)) made.push(...(await syncSharedAssets(studio, id)));
+    return made;
+  }
+  if (!library.groupId) return [];
   const made: Asset[] = [];
   for (const video of groupVideos(studio, library.groupId, { shorts: true })) made.push(...(await syncSharedAssets(studio, video.id)));
   return made;
@@ -246,16 +281,20 @@ export function assetSources(studio: Studio, projectId: string) {
   const project = getProject(studio, projectId);
   const have = new Set(listAssets(studio, project.id).map((a) => a.sha256));
   const groups = new Map(listGroups(studio).map((g) => [g.id, g]));
+  const channels = new Map(listChannels(studio).map((c) => [c.id, c]));
+  const ownChannel = channelOfVideo(studio, project.id);
   const rows = studio.db.all<{ id: string }>("SELECT id FROM projects WHERE id != ? ORDER BY kind = 'library' DESC, created_at DESC", [project.id]).map((r) => getProject(studio, r.id));
   return rows
     .map((from) => {
       const group = from.groupId ? groups.get(from.groupId) : undefined;
+      const channelId = from.kind === "library" && !from.groupId ? channelOfLibrary(studio, from.id) : null;
+      const channel = channelId ? channels.get(channelId) : undefined;
       return {
         project: from,
-        name: from.kind === "library" ? `Shared assets of ${group?.name ?? "a project"}` : from.title,
+        name: channel ? `Assets of the channel ${channel.name}` : from.kind === "library" ? `Shared assets of ${group?.name ?? "a project"}` : from.title,
         group: group?.name ?? null,
-        /** True for what belongs to the same project as the video that asks. */
-        near: Boolean(project.groupId && from.groupId === project.groupId),
+        /** True for what belongs to the same project, or the same channel, as the video that asks. */
+        near: Boolean((project.groupId && from.groupId === project.groupId) || (channelId && channelId === ownChannel)),
         assets: listAssets(studio, from.id).filter((a) => !have.has(a.sha256)),
       };
     })

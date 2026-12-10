@@ -43,14 +43,15 @@ import { recommendLength } from "@studio/core/studio/length";
 import { getLanguage } from "@studio/core/studio/model/language";
 import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
-import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
+import { createChannel, deleteChannel, getChannel, setBumper, updateChannel } from "@studio/core/studio/store/channels";
+import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveGroup, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { createShortFromScenes, suggestScenes } from "@studio/core/studio/fromScenes";
 import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, createShorts } from "@studio/core/studio/shorts";
 import { filmStyleCards, isFilmStyle } from "@studio/core/studio/model/filmStyle";
 import { blenderView, changeSettings, describeSettings, promoteSettings, setFilmStyle, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import type { Asset } from "@studio/core/studio/store/assets";
-import { castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
+import { channelList, channelSnapshot, castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
 const WEB_DIR = path.join(REPO_ROOT, "packages", "web");
 const MAX_JSON = 2 * 1024 * 1024;
@@ -164,8 +165,10 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   });
 
   // ---------- Projects, which group videos ----------
-  route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, groups: groupList(studio), projects: projectList(studio), archived: projectList(studio, true) }));
-  route("POST", "/api/groups", ({ body }) => refuse(() => ({ slug: createGroup(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined }).slug })));
+  route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, channels: channelList(studio), groups: groupList(studio), projects: projectList(studio), archived: projectList(studio, true) }));
+  route("POST", "/api/groups", ({ body }) =>
+    refuse(() => ({ slug: createGroup(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined, channelId: typeof body?.channel === "string" && body.channel ? body.channel : undefined }).slug })),
+  );
   route("GET", "/api/groups/:group", ({ params }) => groupSnapshot(studio, params.group!));
   route("PATCH", "/api/groups/:group", ({ params, body }) =>
     refuse(() => ({ slug: updateGroup(studio, params.group!, { name: typeof body?.name === "string" ? body.name : undefined, description: typeof body?.description === "string" ? body.description : undefined }).slug })),
@@ -174,6 +177,31 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     deleteGroup(studio, params.group!);
     return { ok: true };
   });
+  // A project moves to another channel with its videos, which are given that channel's assets.
+  route("POST", "/api/groups/:group/channel", ({ params, body }) =>
+    refuse(async () => {
+      const channel = getChannel(studio, String(body?.channel ?? ""));
+      for (const copy of await moveGroup(studio, params.group!, channel.id)) prepare(copy);
+      return { channel: channel.slug };
+    }),
+  );
+
+  // ---------- Channels, which hold projects ----------
+  route("POST", "/api/channels", ({ body }) => refuse(() => ({ slug: createChannel(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined }).slug })));
+  route("GET", "/api/channels/:channel", ({ params }) => refuse(() => channelSnapshot(studio, params.channel!)));
+  route("PATCH", "/api/channels/:channel", ({ params, body }) =>
+    refuse(() => ({ slug: updateChannel(studio, params.channel!, { name: typeof body?.name === "string" ? body.name : undefined, description: typeof body?.description === "string" ? body.description : undefined }).slug })),
+  );
+  route("DELETE", "/api/channels/:channel", ({ params }) => refuse(() => (deleteChannel(studio, params.channel!), { ok: true })));
+  // The picture or clip that opens (intro) or closes (outro) every video of the channel. An empty asset takes it away.
+  route("PUT", "/api/channels/:channel/:slot", ({ params, body }) =>
+    refuse(() => {
+      const slot = params.slot === "intro" || params.slot === "outro" ? params.slot : undefined;
+      if (!slot) throw new Error("Choose the intro or the outro.");
+      return setBumper(studio, params.channel!, slot, typeof body?.asset === "string" && body.asset ? body.asset : null);
+    }),
+  );
+
   route("POST", "/api/projects/:project/move", ({ params, body }) =>
     refuse(async () => {
       const group = body?.group ? getGroup(studio, String(body.group)) : null;

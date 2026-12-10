@@ -130,7 +130,8 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
   return (
     <main className={`page ${openScene ? "with-drawer" : ""}`}>
       <Crumbs>
-        <Link to="/">Projects</Link> <span>›</span> {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span>{" "}
+        <Link to="/">Projects</Link> <span>›</span> {snap.channel && <><Link to={`/c/${encodeURIComponent(snap.channel.slug)}`}>{snap.channel.name}</Link> <span>›</span>{" "}</>}
+        {snap.group ? <Link to={`/g/${encodeURIComponent(snap.group.slug)}`}>{snap.group.name}</Link> : <span className="muted">No project</span>} <span>›</span>{" "}
         {snap.shortOf && (
           <>
             <Link to={`/p/${encodeURIComponent(snap.shortOf.slug)}/shorts`}>{snap.shortOf.title}</Link> <span>›</span>{" "}

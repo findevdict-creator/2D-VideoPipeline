@@ -4,11 +4,11 @@ import { StylePicker } from "./StylePicker";
 import { Chip, Link, useAction, useToast } from "./ui";
 import { UsageTable } from "./Usage";
 
-const LEVEL_NAME: Record<string, string> = { studio: "the global settings", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
-const HERE: Record<SettingsLevel, string> = { studio: "Set globally", project: "Set for this project", video: "Set for this video", scene: "Set for this scene" };
-const THIS: Record<SettingsLevel, string> = { studio: "globally", project: "only for this project", video: "only for this video", scene: "only for this scene" };
+const LEVEL_NAME: Record<string, string> = { studio: "the global settings", channel: "the channel", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
+const HERE: Record<SettingsLevel, string> = { studio: "Set globally", channel: "Set for this channel", project: "Set for this project", video: "Set for this video", scene: "Set for this scene" };
+const THIS: Record<SettingsLevel, string> = { studio: "globally", channel: "only for this channel", project: "only for this project", video: "only for this video", scene: "only for this scene" };
 /** What a value goes back to when this level stops setting it, in a few words. */
-const backTo = (from: string) => (from === "project" ? "the project's" : from === "video" ? "the video's" : "global");
+const backTo = (from: string) => (from === "project" ? "the project's" : from === "channel" ? "the channel's" : from === "video" ? "the video's" : "global");
 
 const show = (s: SettingValue, value: unknown): string => {
   if (s.kind === "boolean") return value ? "On" : "Off";
@@ -72,6 +72,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
   const count = ownHere.length === 1 ? "1 setting on this tab is" : `${ownHere.length} settings on this tab are`;
   const blenderChosen = String(view.settings.find((s) => s.key === "three.engine")?.value ?? "").startsWith("blender");
   const fromProject = view.settings.some((s) => !s.own && s.origin === "project");
+  const fromChannel = view.settings.some((s) => !s.own && s.origin === "channel");
   return (
     <div className="settings">
       <p className="muted small settings-lead">
@@ -81,8 +82,13 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
           "Anything not set here follows the video."
         ) : (
           <>
-            {level === "video" ? "This video uses the global settings. What you change here applies to this video only." : "Videos in this project use the global settings. Change something here only when every video of this project should differ from the rest."}
-            {fromProject && " Some values come from this video's project."} To change a setting for every video, open <Link to="/settings">Global settings</Link>.
+            {level === "video"
+              ? "This video uses the global settings. What you change here applies to this video only."
+              : level === "channel"
+                ? "Every project and video in this channel uses these, then the global settings. Change something here when the whole channel should differ from your other channels."
+                : "Videos in this project use the global settings. Change something here only when every video of this project should differ from the rest."}
+            {fromProject && " Some values come from this video's project."}
+            {fromChannel && ` Some values come from ${level === "project" ? "this project's" : "this video's"} channel.`} To change a setting for every video, open <Link to="/settings">Global settings</Link>.
           </>
         )}
       </p>
@@ -110,7 +116,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
             >
               {level === "studio" ? "Reset this tab" : level === "scene" ? "Use the video's for these" : "Use global for these"}
             </button>
-            {(level === "project" || level === "video") && (
+            {(level === "channel" || level === "project" || level === "video") && (
               <button
                 className="btn btn-small"
                 disabled={busy}

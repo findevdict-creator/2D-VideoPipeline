@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { api, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import { api, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
 import { Backlog } from "./Backlog";
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
@@ -22,10 +22,13 @@ function Pages() {
   const { path } = useRoute();
   const video = /^\/p\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   const group = /^\/g\/([^/]+)(?:\/([a-z]+))?/.exec(path);
+  const channel = /^\/c\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   return (
     <Shell>
       {video ? (
         <ProjectPage key={video[1]} slug={decodeURIComponent(video[1]!)} tab={video[2]} />
+      ) : channel ? (
+        <ChannelPage key={channel[1]} slug={decodeURIComponent(channel[1]!)} tab={channel[2]} />
       ) : group ? (
         <GroupPage key={group[1]} slug={decodeURIComponent(group[1]!)} tab={group[2]} />
       ) : path === "/settings" ? (
@@ -69,15 +72,35 @@ function HomePage() {
       <p className="muted lead">
         {story
           ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “New project” in the sidebar."
-          : "A project holds the videos that belong together, such as a channel or a series, and the assets they share. Start one with “New project” in the sidebar."}
+          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the assets they share. A channel's logo, intro and outro go into every video of it. Start a project with “New project” in the sidebar."}
       </p>
-      {data && data.groups.length > 0 && (
-        <div className="grid">
-          {data.groups.map((g) => (
-            <GroupCard key={g.id} group={g} />
-          ))}
-        </div>
-      )}
+      {data?.channels.map((c) => {
+        const projects = data.groups.filter((g) => g.channelId === c.id);
+        // With one channel and nothing in it there is nothing to group yet.
+        if (data.channels.length === 1 && !projects.length) return null;
+        return (
+          <section key={c.id} className="channel-block">
+            <div className="row channel-block-head">
+              <h2>
+                <Link to={`/c/${encodeURIComponent(c.slug)}`}>{c.name}</Link>
+              </h2>
+              <span className="muted small">
+                {c.projects === 1 ? "1 project" : `${c.projects} projects`}
+                {c.intro || c.outro ? ` · ${[c.intro && "intro", c.outro && "outro"].filter(Boolean).join(" and ")} on every video` : ""}
+              </span>
+            </div>
+            {projects.length > 0 ? (
+              <div className="grid">
+                {projects.map((g) => (
+                  <GroupCard key={g.id} group={g} />
+                ))}
+              </div>
+            ) : (
+              <p className="muted small">No project in this channel yet. Make one with “New project” in the sidebar while the channel is open.</p>
+            )}
+          </section>
+        );
+      })}
 
       {data && <NewVideoForm key={mode} mode={mode} groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
 
@@ -206,7 +229,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   return (
     <main className="page">
       <Crumbs>
-        <Link to="/">Projects</Link> <span>›</span> <span>{group.name}</span>
+        <Link to="/">Projects</Link> <span>›</span> <Link to={`/c/${encodeURIComponent(data.channel.slug)}`}>{data.channel.name}</Link> <span>›</span> <span>{group.name}</span>
       </Crumbs>
       <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${group.videos === 1 ? "1 video" : `${group.videos} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`}`}>
         {!editing && (
@@ -234,6 +257,25 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
               What it is for
               <input value={about} onChange={(e) => setAbout(e.target.value)} />
             </label>
+            {data.channels.length > 1 && (
+              <label>
+                Channel
+                <select
+                  value={data.channel.slug}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const to = data.channels.find((c) => c.slug === e.target.value);
+                    if (to && confirm(`Move “${group.name}” to the channel “${to.name}”? Its videos then follow that channel's settings, intro and outro, and are given its assets.`)) void act(async () => (await api.moveGroup(slug, to.slug), refresh()), `Moved to ${to.name}`);
+                  }}
+                >
+                  {data.channels.map((c) => (
+                    <option key={c.id} value={c.slug}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="row">
               <button className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={() => act(async () => (await api.updateGroup(slug, { name: name.trim(), description: about.trim() }), setEditing(false), refresh()), "Saved")}>
                 Save
@@ -294,4 +336,167 @@ function SharedAssets({ slug, story }: { slug: string; story?: boolean }) {
   const [snap] = useLive<Snapshot>(load);
   if (!snap) return <p className="muted">Loading…</p>;
   return <AssetsTab snap={snap} slug={slug} shared story={story} />;
+}
+
+// ---------- One channel: its projects, its assets, its intro and outro ----------
+
+const CHANNEL_TABS = [
+  { id: "projects", name: "Projects" },
+  { id: "branding", name: "Intro and outro" },
+  { id: "assets", name: "Channel assets" },
+  { id: "settings", name: "Settings" },
+] as const;
+
+function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
+  const { go } = useRoute();
+  const [busy, act] = useAction();
+  const load = useCallback(() => api.channel(slug), [slug]);
+  const [data, missing, refresh] = useLive<ChannelSnapshot>(load);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [about, setAbout] = useState("");
+  if (missing) {
+    return (
+      <main className="page">
+        <p className="notice notice-bad">{missing}</p>
+        <Link to="/">Back to your projects</Link>
+      </main>
+    );
+  }
+  if (!data) {
+    return (
+      <main className="page">
+        <p className="muted">Loading…</p>
+      </main>
+    );
+  }
+  const { channel } = data;
+  const current = CHANNEL_TABS.find((t) => t.id === tab)?.id ?? "projects";
+  const base = `/c/${encodeURIComponent(slug)}`;
+  const tabs = CHANNEL_TABS.map((t) => ({ ...t, count: t.id === "projects" ? channel.projects : t.id === "assets" ? channel.assets : undefined }));
+  const remove = () => {
+    if (!confirm(`Remove the channel “${channel.name}”? Its assets, intro and outro are removed. Copies already in videos stay.`)) return;
+    void act(async () => (await api.deleteChannel(slug), go("/")), "Channel removed");
+  };
+  return (
+    <main className="page">
+      <Crumbs>
+        <Link to="/">Projects</Link> <span>›</span> <span>{channel.name}</span>
+      </Crumbs>
+      <PageBar title={channel.name} meta={`${channel.description ? `${channel.description} · ` : ""}${channel.projects === 1 ? "1 project" : `${channel.projects} projects`} · ${channel.videos === 1 ? "1 video" : `${channel.videos} videos`} · ${channel.assets === 1 ? "1 asset" : `${channel.assets} assets`}`}>
+        {!editing && (
+          <button
+            className="btn btn-quiet"
+            onClick={() => {
+              setName(channel.name);
+              setAbout(channel.description);
+              setEditing(true);
+            }}
+          >
+            Rename
+          </button>
+        )}
+      </PageBar>
+      <SideSection kicker="This channel" title={channel.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
+      {editing && (
+        <div className="project-head">
+          <div className="form group-edit">
+            <label>
+              Name
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              What it is about
+              <input value={about} onChange={(e) => setAbout(e.target.value)} />
+            </label>
+            <div className="row">
+              <button className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={() => act(async () => { const made = await api.updateChannel(slug, { name: name.trim(), description: about.trim() }); setEditing(false); if (made.slug !== slug) go(`/c/${encodeURIComponent(made.slug)}/${current}`); else refresh(); }, "Saved")}>
+                Save
+              </button>
+              <button className="btn btn-quiet" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+              <span className="grow" />
+              {!channel.first && (
+                <button className="btn btn-quiet btn-danger" disabled={busy || channel.projects > 0} title={channel.projects ? "Move its projects to another channel first" : undefined} onClick={remove}>
+                  Remove this channel
+                </button>
+              )}
+            </div>
+            {channel.first && <p className="muted small">This is your first channel. Videos in no project belong to it, so it stays; rename it as you like.</p>}
+          </div>
+        </div>
+      )}
+      <nav className="tabs">
+        {tabs.map((t) => (
+          <Link key={t.id} to={`${base}/${t.id}`} className={`tab ${t.id === current ? "tab-on" : ""}`}>
+            {t.name}
+            {t.count !== undefined && <span className="count count-quiet">{t.count}</span>}
+          </Link>
+        ))}
+      </nav>
+      {current === "projects" &&
+        (data.groups.length ? (
+          <div className="grid">
+            {data.groups.map((g) => (
+              <GroupCard key={g.id} group={g} />
+            ))}
+          </div>
+        ) : (
+          <p className="muted">No project in this channel yet. Make one with “New project” in the sidebar, or move one here from its page.</p>
+        ))}
+      {current === "branding" && <Branding data={data} slug={slug} onChanged={refresh} />}
+      {current === "assets" && (
+        <>
+          <p className="muted small">Pictures, fonts and other files added here are copied into every video of the channel, so a scene can show the logo. Video clips stay here: they are for the intro and outro.</p>
+          <SharedAssets slug={data.librarySlug} />
+        </>
+      )}
+      {current === "settings" && <SettingsForm level="channel" id={channel.id} />}
+    </main>
+  );
+}
+
+/** The channel's intro and outro: which picture or clip opens and closes every video. */
+function Branding({ data, slug, onChanged }: { data: ChannelSnapshot; slug: string; onChanged: () => void }) {
+  const [busy, act] = useAction();
+  const base = `/c/${encodeURIComponent(slug)}`;
+  const slots = [
+    { slot: "intro" as const, name: "Intro", does: "Plays before the first scene of every video in this channel.", chosen: data.channel.intro },
+    { slot: "outro" as const, name: "Outro", does: "Plays after the last scene: a place for the logo, a subscribe card or what to watch next.", chosen: data.channel.outro },
+  ];
+  return (
+    <>
+      <p className="muted small">
+        Choose a picture, such as the logo, or a short clip from the <Link to={`${base}/assets`}>channel assets</Link>. They are joined on whenever a whole video is put together or exported. A picture stays on screen for a few seconds and a clip plays for its own length; both are set under <Link to={`${base}/settings`}>Settings</Link>, Output, where a project or a single video can also leave them off. Shorts go without unless you switch them on there.
+      </p>
+      <div className="bumper-grid">
+        {slots.map(({ slot, name, does, chosen }) => (
+          <div key={slot} className="card bumper-card">
+            <h3>{name}</h3>
+            <p className="muted small">{does}</p>
+            <div className="bumper-preview">
+              {chosen ? chosen.kind === "video" ? <video src={chosen.url ?? undefined} controls muted preload="metadata" /> : <img src={chosen.url ?? undefined} alt={chosen.label} /> : <span className="muted small">None</span>}
+            </div>
+            <label>
+              {name} from
+              <select value={chosen?.id ?? ""} disabled={busy} onChange={(e) => void act(async () => (await api.setBumper(slug, slot, e.target.value || null), onChanged()), e.target.value ? `${name} chosen` : `No ${slot}`)}>
+                <option value="">None</option>
+                {data.bumperChoices.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label} ({a.kind === "video" ? `clip${a.durationSec ? `, ${a.durationSec.toFixed(1)}s` : ""}` : "picture"})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ))}
+      </div>
+      {!data.bumperChoices.length && (
+        <p className="notice">
+          The channel has no picture or clip yet. Add the logo or an intro clip under <Link to={`${base}/assets`}>Channel assets</Link>, then choose it here.
+        </p>
+      )}
+    </>
+  );
 }
