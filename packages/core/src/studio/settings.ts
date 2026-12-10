@@ -143,7 +143,7 @@ export const SETTINGS: SettingDef[] = [
 
   num("quality.crf", "Quality", "Final video quality (CRF)", "Lower is better and bigger. 18 is visually lossless for most pictures.", "video", 0, 51),
   num("quality.previewCrf", "Quality", "Preview quality (CRF)", "Lower is better and bigger.", "video", 0, 51),
-  num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size.", "video", 0.1, 1, 0.05),
+  num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size. At 1 with the same CRF as the final video, a preview is reused for the final video instead of being rendered again.", "video", 0.1, 1, 0.05),
   num("quality.stillScale", "Quality", "Still frame size", "Still frames for review are rendered at this share of full size.", "video", 0.1, 1, 0.05),
   num("quality.stillsPerScene", "Quality", "Still frames per check", "How many frames Claude looks at when it checks a scene.", "video", 1, 8),
 

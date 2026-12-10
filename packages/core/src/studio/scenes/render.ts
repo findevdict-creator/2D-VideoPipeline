@@ -9,7 +9,7 @@ import { sharedImports } from "../renderers/remotion.js";
 import type { QualitySettings, RenderContext } from "../renderers/types.js";
 import type { Studio } from "../studio.js";
 import { getClip, saveClip, type Clip, type ClipQuality } from "../store/clips.js";
-import { fromRow } from "../store/mapping.js";
+import { fromRow, fromRows } from "../store/mapping.js";
 import { getProject, projectPaths, type Project } from "../store/projects.js";
 import { sceneSettings, settingsFor } from "../store/settingsLayers.js";
 import { currentVersion, getScene, getVersion, hashText, setSceneStatus, setSpecUses, updateVersion, versionPaths, type SceneVersion, type Still } from "../store/scenes.js";
@@ -171,15 +171,10 @@ export async function renderSceneClip(
     afterRender(studio, sceneId, versionId);
     return { clip: existing, cached: true };
   }
-  // The same picture may already exist on another version, for example after a rollback.
-  const twin = fromRow<Clip>(
-    studio.db.get(
-      `SELECT c.* FROM clips c JOIN scene_versions v ON v.id = c.scene_version_id
-       WHERE v.scene_id = ? AND c.cache_key = ? AND c.quality = ? AND c.scene_version_id != ?`,
-      [sceneId, key, quality, ctx.version.id],
-    ),
-  );
-  if (twin && fs.existsSync(p.abs(twin.path))) {
+  // The same picture may already exist: on another version, for example after a rollback, or at the
+  // other quality, when a preview is made with the final render's size and CRF.
+  const twin = sameClips(ctx, key, quality).find((c) => fs.existsSync(p.abs(c.path)));
+  if (twin) {
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.copyFileSync(p.abs(twin.path), output);
     const clip = saveClip(studio, { sceneVersionId: ctx.version.id, quality, cacheKey: key, path: p.rel(output), durationFrames: twin.durationFrames, width: twin.width, height: twin.height });
@@ -206,6 +201,24 @@ export async function renderSceneClip(
   });
   afterRender(studio, sceneId, versionId);
   return { clip, cached: false };
+}
+
+/**
+ * This scene's other clips that show the same picture as the one asked for: the same cache key,
+ * on any version. A clip of the other quality counts only when the renderer draws both alike.
+ */
+function sameClips(ctx: RenderContext, key: string, quality: ClipQuality): Clip[] {
+  const clips = fromRows<Clip>(
+    ctx.studio.db.all(
+      `SELECT c.* FROM clips c JOIN scene_versions v ON v.id = c.scene_version_id
+       WHERE v.scene_id = ? AND c.cache_key = ? AND NOT (c.scene_version_id = ? AND c.quality = ?)
+       ORDER BY c.quality = ? DESC, c.created_at DESC`,
+      [ctx.scene.id, key, ctx.version.id, quality, quality],
+    ),
+  );
+  const renderer = rendererFor(ctx.version.spec.type);
+  const anyQuality = renderer.sameAtEveryQuality?.(ctx) ?? true;
+  return clips.filter((c) => c.quality === quality || anyQuality);
 }
 
 function afterRender(studio: Studio, sceneId: string, versionId?: string) {

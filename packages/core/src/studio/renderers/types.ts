@@ -62,4 +62,9 @@ export interface Renderer {
   render(ctx: RenderContext, q: QualitySettings, output: string, onProgress: (progress: number) => void): Promise<ClipResult>;
   /** What, besides the scene data, decides how the clip looks: for example the code's hash. */
   cacheInputs(ctx: RenderContext): Promise<unknown>;
+  /**
+   * False when a preview and a final clip of this scene differ in more than size and CRF,
+   * so one cannot stand in for the other even at the same size and CRF. Left out when they never do.
+   */
+  sameAtEveryQuality?(ctx: RenderContext): boolean;
 }

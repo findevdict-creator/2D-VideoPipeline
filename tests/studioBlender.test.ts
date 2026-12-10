@@ -7,7 +7,7 @@ import { loadConfig } from "../packages/core/src/config.js";
 import { BLENDER_EXAMPLE } from "../packages/core/src/paths.js";
 import { ffmpeg, probe } from "../packages/core/src/studio/media/ffmpeg.js";
 import { blenderStatus, renderSettings } from "../packages/core/src/studio/renderers/blender.js";
-import { availableSceneTypes } from "../packages/core/src/studio/renderers/registry.js";
+import { availableSceneTypes, rendererFor } from "../packages/core/src/studio/renderers/registry.js";
 import { checkScene, clipCacheKey, qualitySettings, renderSceneClip, renderSceneStills, sceneContext } from "../packages/core/src/studio/scenes/render.js";
 import { changeSettings } from "../packages/core/src/studio/settings.js";
 import { addChapter } from "../packages/core/src/studio/store/chapters.js";
@@ -140,5 +140,17 @@ test("a Blender scene is rendered, timed to its cues, with the studio's labels a
   const keyBefore = await clipCacheKey(await sceneContext(studio, scene.id), q);
   changeSettings(studio, { level: "scene", id: scene.id }, { set: { "three.blender.cyclesPreviewSamples": 2 } });
   assert.notEqual(await clipCacheKey(await sceneContext(studio, scene.id), q), keyBefore);
+  studio.close();
+});
+
+test("a Blender preview stands in for the final clip only when both are drawn with the same samples at full size", async () => {
+  const studio = await tempStudio();
+  const { project, scene } = blenderScene(studio, body("pass"));
+  const same = async () => rendererFor("blender").sameAtEveryQuality!(await sceneContext(studio, scene.id));
+  assert.equal(await same(), false, "the final clip has more samples than the preview");
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "three.blender.cyclesPreviewSamples": 2 } });
+  assert.equal(await same(), true);
+  changeSettings(studio, { level: "video", id: project.id }, { set: { "three.blender.resolutionPercent": 50 } });
+  assert.equal(await same(), false, "the final clip is drawn at half size");
   studio.close();
 });
