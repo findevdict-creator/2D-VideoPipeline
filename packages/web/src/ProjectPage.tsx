@@ -11,6 +11,7 @@ import { ShortsFields, shortsOk, VideoCard } from "./NewVideo";
 import { SettingsForm } from "./Settings";
 import { RunLog } from "./RunLog";
 import { SceneDrawer } from "./SceneDrawer";
+import { ChapterStyle, StylesSummary } from "./MixedStyles";
 import { Crumbs, PageBar, SideSection } from "./Shell";
 import { CloneVoice } from "./VoiceClone";
 import { ago, CHAPTER_STATUS, Chip, closedMidRun, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, chooseMode, stagesOf, TYPE_NAME, useAction, useRoute, useToast, wordsOf } from "./ui";
@@ -769,11 +770,13 @@ function PlanTab({ snap }: { snap: Snapshot }) {
                     {snap.chapters.length} · {duration(snap.chapters.reduce((n, c) => n + c.targetDurationSec, 0))}
                   </span>
                 </div>
+                <StylesSummary snap={snap} />
                 <ol className="chapters">
                   {snap.chapters.map((c) => (
                     <li key={c.id}>
                       <strong>{c.title}</strong> <span className="muted small">· {duration(c.targetDurationSec)}</span>
                       <div className="muted small">{c.goal}</div>
+                      {(snap.filmStyles.suggest || snap.filmStyles.used.length > 1) && <ChapterStyle snap={snap} chapter={c} />}
                     </li>
                   ))}
                 </ol>
@@ -1838,7 +1841,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
       {stale.length > 0 && (
         <section className="notice notice-warn usage">
           <div>
-            <strong>{stale.length === 1 ? "1 scene is out of date." : `${stale.length} scenes are out of date.`}</strong> {[...new Set(stale.map((s) => s.reason).filter(Boolean))].join(". ")}
+            <strong>{stale.length === 1 ? "1 scene is out of date." : `${stale.length} scenes are out of date.`}</strong> {[...new Set(stale.map((s) => s.reason?.replace(/\.\s*$/, "")).filter(Boolean))].join(". ")}
             {". "}Rendering them again draws them with the shared parts as they are now, and puts them back up for your review.
           </div>
           <button className="btn" disabled={busy} onClick={() => act(() => api.rebuildStale(snap.project.slug))}>
@@ -1927,6 +1930,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
                 </span>
               )}
             </div>
+            {snap.filmStyles.mixable && <ChapterStyle snap={snap} chapter={chapter} />}
             <div className="row wrap centred chapter-actions">
               {chapter.status === "script_review" && !run && (
                 <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.approveChapter(chapter.id))}>

@@ -8,6 +8,7 @@ import { getChapter, syncChapterStatus } from "./chapters.js";
 import { fromRow, fromRows } from "./mapping.js";
 import { PALETTE_KEYS, PALETTES, paletteWarnings, ThemeSchema, type Palette, type Theme } from "../model/project.js";
 import { getProject, projectPaths, updateProject, type Project } from "./projects.js";
+import { sceneStyleId } from "./styles.js";
 
 export interface Scene {
   id: string;
@@ -21,6 +22,8 @@ export interface Scene {
   currentVersionId: string | null;
   approvedVersionId: string | null;
   staleReason: string | null;
+  /** The film style this scene is made in, by id, when it overrides its chapter's. Null follows the chapter. See store/styles.ts. */
+  filmStyle?: string | null;
   updatedAt: string;
 }
 
@@ -86,7 +89,8 @@ export function continuesFrom(studio: Studio, scene: Scene): Scene | undefined {
   if ((scene.plan.transition ?? "cut") === "cut" || !CONTINUING_TYPES.includes(scene.type)) return undefined;
   const all = listScenes(studio, scene.projectId);
   const before = all[all.findIndex((s) => s.id === scene.id) - 1];
-  return before && before.type === scene.type ? before : undefined;
+  // Nor between two styles: the picture of one cannot be picked up in another, so a change of style is a cut.
+  return before && before.type === scene.type && sceneStyleId(studio, before) === sceneStyleId(studio, scene) ? before : undefined;
 }
 
 /** "3.14": chapter 3, scene 14. What people see instead of ids. */

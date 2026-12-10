@@ -19,6 +19,7 @@ import { approveCard, castSheet, drawingInfo, saveCard } from "@studio/core/stud
 import { assetPreview } from "@studio/core/studio/assets/preview";
 import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { getChapter } from "@studio/core/studio/store/chapters";
+import { setChapterStyle, setSceneStyle } from "@studio/core/studio/styles";
 import { archiveProject, createProject, deleteProject, getProject, orderBacklog, PLAN_STATUSES, setAspect, setShortFirst, shortsOf, updateProject, type PlanStatus } from "@studio/core/studio/store/projects";
 import { dismissResearch, importResearch, keepBrief, researchHome, researchInfo, setLookOnly } from "@studio/core/studio/research";
 import { scriptMarkdown } from "@studio/core/studio/scriptExport";
@@ -254,6 +255,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     const project = await refuse(() => createProject(studio, parsed.data, { shortFirst }));
     // The style the video is made in, chosen on the form: it brings its own colours, font and line style.
     if (typeof body?.filmStyle === "string" && isFilmStyle(body.filmStyle)) await refuse(() => setFilmStyle(studio, { level: "video", id: project.id }, body.filmStyle as string));
+    // Claude suggests a style for each chapter when the outline is written, which the person confirms.
+    if (body?.suggestStyles === true && parsed.data.aspect !== "9:16") await refuse(() => changeSettings(studio, { level: "video", id: project.id }, { set: { "styles.suggestPerChapter": true } }));
     if (shortFirst && shorts) updateProject(studio, project.id, { settings: { shorts } });
     if (ownScript) await refuse(() => setOwnScript(studio, project.id, ownScript, { wantedSec: wantedLength(body?.wantedSec) }));
     for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);
@@ -668,6 +671,24 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     return { started: true };
   });
   route("GET", "/api/scenes/:scene", ({ params }) => sceneDetail(studio, params.scene!));
+  // A chapter or a scene made in another film style than the video's. A null style follows the level above.
+  route("PUT", "/api/chapters/:chapter/style", ({ params, body }) => {
+    const style = body?.style ?? null;
+    if (style !== null && typeof style !== "string") throw new Refused("Say which style: style, or null to follow the video's.");
+    const tag = typeof body?.tag === "string" || body?.tag === null ? (body.tag as string | null) : undefined;
+    return refuse(() => {
+      const { chapter, stale } = setChapterStyle(studio, getChapter(studio, params.chapter!).id, style, tag);
+      return { style: chapter.filmStyle ?? null, tag: chapter.styleTag ?? null, stale: stale.length };
+    });
+  });
+  route("PUT", "/api/scenes/:scene/style", ({ params, body }) => {
+    const style = body?.style ?? null;
+    if (style !== null && typeof style !== "string") throw new Refused("Say which style: style, or null to follow its chapter's.");
+    return refuse(() => {
+      const { scene, stale } = setSceneStyle(studio, getScene(studio, params.scene!).id, style);
+      return { style: scene.filmStyle ?? null, stale: stale.length };
+    });
+  });
   route("PATCH", "/api/scenes/:scene/plan", ({ params, body }) => {
     const scene = getScene(studio, params.scene!);
     if (scene.currentVersionId) throw new Refused("This scene has already been built. Ask for changes instead, so the scene is rebuilt to match.");

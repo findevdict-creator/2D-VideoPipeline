@@ -12,6 +12,7 @@ import { channelVideoIds, getChannel } from "./store/channels.js";
 import { getGroup } from "./store/groups.js";
 import { getProject, type Project } from "./store/projects.js";
 import { currentVersion, getScene, listScenes, setSceneStatus, updatePlan, type Scene } from "./store/scenes.js";
+import { sceneTheme } from "./store/styles.js";
 import {
   LEVELS,
   deepMerge,
@@ -167,12 +168,14 @@ export const SETTINGS: SettingDef[] = [
     key: "theme.filmStyle",
     section: "Look",
     label: "Style",
-    help: "The look the whole video is made in: its surfaces, lines, colour, type, motion and cuts. A style brings its own six colours, font and line style, and the scenes are drawn to it. \"Studio default\" is the studio's own clean explainer look.",
+    help: "The look the video is made in: its surfaces, lines, colour, type, motion and cuts. A style brings its own six colours, font and line style, and the scenes are drawn to it. A chapter or a scene can be made in another style, chosen on the Scenes tab. \"Studio default\" is the studio's own clean explainer look.",
     kind: "style",
     lowest: "video",
   },
   choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble. A chosen style sets this itself.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
   text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another.", "video", [...FONTS]),
+  bool("styles.suggestPerChapter", "Look", "Suggest a style for each chapter", "When the outline is written, Claude tags each chapter (maths, history, mystery...) and suggests a film style for it, at most three in the video. You confirm or change them on the Plan tab before anything is drawn.", "video"),
+  bool("styles.shareAccentAndFont", "Look", "Mixed styles keep the video's accent and font", "A chapter or scene in another style keeps that style's own ground and colours but uses the video's accent colour and font, so the parts read as one video. Off, it takes the style's own six colours and font.", "video"),
   ]),
   ...grouped("Colours", PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" }))),
   ...grouped("How scenes are drawn", [
@@ -465,8 +468,10 @@ export interface ChangeResult {
 }
 
 /** What of a scene's settings reaches its picture. Two scenes with the same fingerprint draw the same. */
-function pictureOf(s: ProjectSettings, blender: boolean): string {
-  const { locked: _locked, ...theme } = s.theme;
+function pictureOf(studio: Studio, scene: Scene, s: ProjectSettings): string {
+  const blender = scene.type === "blender";
+  // The theme the scene is drawn with, which for a scene in another style than the video's is that style's.
+  const { locked: _locked, ...theme } = sceneTheme(studio, scene, s);
   return JSON.stringify([theme, s.captions, s.captions ? s.captionStyle : null, s.transitionSec, blender ? [s.three.engine, { ...s.three.blender, device: null, timeoutMin: null }] : null]);
 }
 
@@ -543,7 +548,7 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
   if (!parsed.data.sceneTypes.length) throw new Error("At least one scene type has to stay allowed.");
 
   const scenes = scenesUnder(studio, r);
-  const before = new Map(scenes.map((s) => [s.id, pictureOf(sceneSettings(studio, s.id), s.type === "blender")]));
+  const before = new Map(scenes.map((s) => [s.id, pictureOf(studio, s, sceneSettings(studio, s.id))]));
   writeLayer(studio, r.scope.level, r.scope.id, own);
 
   const stale: string[] = [];
@@ -561,7 +566,7 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
       rebuild.push(scene.id);
       continue;
     }
-    if (pictureOf(sceneSettings(studio, scene.id), scene.type === "blender") === before.get(scene.id)) continue;
+    if (pictureOf(studio, scene, sceneSettings(studio, scene.id)) === before.get(scene.id)) continue;
     if (!["rendered", "needs_review", "approved"].includes(scene.status)) continue;
     setSceneStatus(studio, scene.id, "stale", "Settings that change this scene's picture were changed.");
     stale.push(scene.id);

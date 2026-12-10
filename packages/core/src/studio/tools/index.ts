@@ -8,8 +8,9 @@ import { loadPronunciations } from "../../voice/text.js";
 import { clock, referenceKeyframes } from "../assets/keyframes.js";
 import { assetPreview } from "../assets/preview.js";
 import { ASSET_KINDS } from "../model/asset.js";
-import { filmStyle, filmStyleBrief, isFilmStyle } from "../model/filmStyle.js";
-import { ThemeSchema } from "../model/project.js";
+import { FILM_STYLE_IDS, FILM_STYLES, filmStyle, filmStyleBrief, isFilmStyle } from "../model/filmStyle.js";
+import { contrast, ThemeSchema, type Theme } from "../model/project.js";
+import { chapterStyleId, isShortVideo, MAX_STYLES, sceneTheme, styledTheme, usedStyles } from "../store/styles.js";
 import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from "../model/scene.js";
 import { availableSceneTypes, rendererFor } from "../renderers/registry.js";
 import { sceneTypesFor } from "../settings.js";
@@ -138,6 +139,19 @@ function referenceGuide(asset: Asset | undefined, role: keyof typeof TAKE, atSec
   return `${scope}. Call reference_keyframes to see one frame for each of its shots.${moment} Take ${TAKE[role]}${role === "layout" ? ", and rebuild that arrangement with this video's own theme and content" : ""}. It shows a direction, not a picture to copy.`;
 }
 
+/**
+ * The theme the caller draws with: for a scene run, its scene's; for a chapter run, its
+ * chapter's; for every other run, the video's. They differ only in a video that mixes styles.
+ */
+function runTheme(ctx: ToolContext, project: Project): Theme {
+  if (ctx.run?.targetKind === "scene" && ctx.run.targetId) return sceneTheme(ctx.studio, getScene(ctx.studio, ctx.run.targetId));
+  if (ctx.run?.targetKind === "chapter" && ctx.run.targetId) {
+    const id = chapterStyleId(ctx.studio, getChapter(ctx.studio, ctx.run.targetId), project);
+    return styledTheme(project.settings.theme, id, project.settings.styles.shareAccentAndFont);
+  }
+  return project.settings.theme;
+}
+
 function scopeOf(ctx: ToolContext, writers: RunKind[]) {
   if (!ctx.run) throw new ToolRefusal("This tool changes the project, and this session is not part of a run. Only reading is allowed here.");
   if (!writers.includes(ctx.run.targetKind)) {
@@ -253,17 +267,23 @@ const tools: ToolDef<any>[] = [
         stage: project.stage,
         tone: project.settings.tone,
         audience: project.settings.audience,
-        theme: project.settings.theme,
-        ...(isFilmStyle(project.settings.theme.filmStyle)
+        // A chapter or scene run of a video that mixes styles is given its own part's theme and style.
+        theme: runTheme(ctx, project),
+        ...(isFilmStyle(runTheme(ctx, project).filmStyle)
           ? {
               filmStyle: {
-                name: filmStyle(project.settings.theme.filmStyle).name,
-                suits: filmStyle(project.settings.theme.filmStyle).sceneTypes,
-                guide: filmStyleBrief(filmStyle(project.settings.theme.filmStyle)),
+                name: filmStyle(runTheme(ctx, project).filmStyle).name,
+                suits: filmStyle(runTheme(ctx, project).filmStyle).sceneTypes,
+                guide: filmStyleBrief(filmStyle(runTheme(ctx, project).filmStyle)),
                 howToUse:
-                  "The look this whole video is made in. The theme's colours, font and line style are this style's own and are kept: build every picture in it, and follow the bible where it says what the style means for this video's subject. It never changes the narration.",
+                  runTheme(ctx, project).filmStyle === project.settings.theme.filmStyle
+                    ? "The look this video is made in. The theme's colours, font and line style are this style's own and are kept: build every picture in it, and follow the bible where it says what the style means for this video's subject. It never changes the narration."
+                    : `The look this ${ctx.run?.targetKind === "scene" ? "scene" : "chapter"} is made in, which is not the video's own (${filmStyle(project.settings.theme.filmStyle).name}). The theme above is already this style's: build every picture in it, and follow the bible's section on this style. It never changes the narration.`,
               },
             }
+          : {}),
+        ...(usedStyles(studio, project.id).length > 1
+          ? { mixedStyles: usedStyles(studio, project.id).map((u, i) => ({ style: filmStyle(u.id).name, id: u.id, videosOwn: i === 0, chapters: u.chapters, ...(u.scenes.length ? { scenes: u.scenes } : {}) })) }
           : {}),
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
         generatedImages: imageGuide(studio, project.id),
@@ -311,6 +331,8 @@ const tools: ToolDef<any>[] = [
           goal: c.goal,
           targetDurationSec: c.targetDurationSec,
           scenes: listScenes(studio, project.id, c.id).length,
+          ...(c.filmStyle ? { style: c.filmStyle } : {}),
+          ...(c.styleTag ? { tag: c.styleTag } : {}),
         })),
         documents: listDocuments(studio, project.id)
           .filter((d) => d.status !== "superseded")
@@ -707,12 +729,28 @@ const tools: ToolDef<any>[] = [
     },
   }),
   defineTool({
+    name: "film_styles_list",
+    description: "Every film style a chapter can be made in: its id, name, family, one line on the look, what it suits and the scene types it works with, and whether it is drawn on a dark or a light ground.",
+    input: z.object({}),
+    handler: () => ({
+      styles: FILM_STYLES.map((f) => ({ id: f.id, name: f.name, group: f.group, look: f.logline, suits: f.suits, sceneTypes: f.sceneTypes, ground: contrast(f.palette.background, "#000000") > contrast(f.palette.background, "#FFFFFF") ? "light" : "dark" })),
+    }),
+  }),
+  defineTool({
     name: "chapters_propose",
     description: "Set the chapter plan: the video's parts in order. Replaces the earlier plan; chapters that already have scenes are kept when their title is unchanged.",
     writers: ["outline"],
     input: z.object({
       chapters: z
-        .array(z.object({ title: z.string().min(2).max(120), goal: z.string().describe("What the viewer understands by the end of it"), targetDurationSec: z.number().int().min(5).max(3600) }))
+        .array(
+          z.object({
+            title: z.string().min(2).max(120),
+            goal: z.string().describe("What the viewer understands by the end of it"),
+            targetDurationSec: z.number().int().min(5).max(3600),
+            tag: z.string().max(40).optional().describe("Only when asked to suggest styles: what kind of part this chapter is, in a word or two, such as Maths or History"),
+            style: z.string().optional().describe("Only when asked to suggest styles: the id of the film style this chapter is made in, from film_styles_list. Left out, the chapter keeps the video's own style"),
+          }),
+        )
         .min(1)
         .max(40),
     }),
@@ -724,9 +762,23 @@ const tools: ToolDef<any>[] = [
       if (Math.abs(total - project.targetDurationSec) > project.targetDurationSec * 0.2) {
         throw new ToolRefusal(`The chapters add up to ${total}s but the video should be about ${project.targetDurationSec}s. Adjust the chapter lengths to within 20%.`);
       }
+      const suggesting = project.settings.styles.suggestPerChapter && !isShortVideo(project) && project.mode !== "story";
+      const own = project.settings.theme.filmStyle;
+      if (chapters.some((c) => c.style !== undefined || c.tag !== undefined)) {
+        if (!suggesting) throw new ToolRefusal('This video is made in one style, so leave "style" and "tag" out.');
+        const unknown = chapters.find((c) => c.style !== undefined && !FILM_STYLE_IDS.includes(c.style));
+        if (unknown) throw new ToolRefusal(`There is no style "${unknown.style}". Take the ids from film_styles_list.`);
+        const styles = new Set(chapters.map((c) => c.style ?? own));
+        if (styles.size > MAX_STYLES) throw new ToolRefusal(`That is ${styles.size} styles (${[...styles].map((id) => filmStyle(id).name).join(", ")}), and a video is made in at most ${MAX_STYLES}, the video's own counting when a chapter keeps it. Give chapters of the same kind the same style.`);
+      }
       // A reopened outline plans the chapters afresh: no scene is built, so a chapter it leaves out is not kept for its scene list.
-      const saved = proposeChapters(ctx.studio, ctx.projectId, chapters, { dropUnmatched: project.reopened !== null });
-      return { chapters: saved.map((c) => ({ id: c.id, position: c.position, title: c.title })) };
+      const saved = proposeChapters(
+        ctx.studio,
+        ctx.projectId,
+        chapters.map(({ style, tag, ...c }) => (suggesting ? { ...c, filmStyle: style === undefined || style === own ? "" : style, styleTag: tag ?? "" } : c)),
+        { dropUnmatched: project.reopened !== null },
+      );
+      return { chapters: saved.map((c) => ({ id: c.id, position: c.position, title: c.title, ...(c.filmStyle ? { style: filmStyle(c.filmStyle).name } : {}), ...(c.styleTag ? { tag: c.styleTag } : {}) })) };
     },
   }),
   defineTool({

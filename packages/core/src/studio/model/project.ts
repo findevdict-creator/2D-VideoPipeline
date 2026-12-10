@@ -292,6 +292,18 @@ export const ProjectSettingsSchema = z.object({
       format: z.enum(["m4a", "mp3", "wav"]).default("m4a"),
     })
     .prefault({}),
+  /**
+   * A video made in more than one film style: chapters, and scenes, that have a style of their
+   * own. See store/styles.ts.
+   */
+  styles: z
+    .object({
+      /** When the outline is written, Claude tags each chapter (maths, history...) and suggests a style for it, which the person confirms. */
+      suggestPerChapter: z.boolean().default(false),
+      /** A chapter or scene in another style keeps the video's accent colour and font, so the styles read as one video. Off, it takes the style's own six colours and font. */
+      shareAccentAndFont: z.boolean().default(true),
+    })
+    .prefault({}),
   thumbnail: z
     .object({
       /** Also draw the thumbnail in code, as a picture. Off, the video gets its image prompt only. */

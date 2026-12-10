@@ -16,6 +16,8 @@ import path from "node:path";
 import { latestDocument, readDocument, saveDocument } from "./store/documents.js";
 import { getProject, longVideoOf, projectPaths, shortsOf, type Project } from "./store/projects.js";
 import { setTheme } from "./store/scenes.js";
+import { shortTheme } from "./store/styles.js";
+import { keptSources } from "./fromScenes.js";
 import { findShared, listShared, readSharedVersion, saveShared, setSharedPreview, sharedVersions, type SharedAsset } from "./store/shared.js";
 import type { Studio } from "./studio.js";
 
@@ -95,7 +97,8 @@ export function takeLook(studio: Studio, shortId: string): LookTaken {
   }
   if (!holdsLook(studio, short.id)) return taken;
   // The colours are part of the look, and shared components take theirs from the theme. Locked, so nothing picks others.
-  for (const id of setTheme(studio, short.id, { ...parent.settings.theme, locked: true })) stale.add(id);
+  // A Short is made in one style: in a long video that mixes them, the one most of the Short's source scenes are in.
+  for (const id of setTheme(studio, short.id, { ...shortTheme(studio, parent, keptSources(studio, short.id).map((s) => s.id)), locked: true })) stale.add(id);
 
   const from = projectPaths(studio, parent);
   const to = projectPaths(studio, short);
