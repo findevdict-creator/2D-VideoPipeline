@@ -54,7 +54,9 @@ import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../ima
 import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } from "../photos.js";
 import { videoMaterial } from "../material.js";
 import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
-import { CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
+import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
+import { builtFrom, modelBuilding, modelOfAsset, saveModel, usableInScenes } from "../models3d.js";
+import { modelPictures } from "../renderers/modelPreview.js";
 import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
 import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
 import { screenplayLines, screenplaySpoken } from "../script.js";
@@ -104,7 +106,7 @@ export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
 /** What a scene builder needs to know to use a 3D model: its parts by name, its animations, and its size. */
 function modelSummary(model: ModelInfo) {
   return {
-    howToUse: 'In an r3f scene: list the asset id under "assets" in the spec, then <Model asset="<id>" fit={4} />. Move, hide or recolour parts by name with its "parts" prop; show an animation at a time in seconds with its "animations" prop. In a blender scene: list the asset id under "assets", then root = s.model("<id>") and s.fit(root, height=2); s.part(root, "<name>") gives a part to move.',
+    howToUse: 'In an r3f scene: list the asset id under "assets" in the spec, then <Model asset="<id>" fit={4} />. Move, hide or recolour parts by name with its "parts" prop; show an animation at a time in seconds with its "animations" prop. In a blender scene: list the asset id under "assets", then root = s.model("<id>") and s.fit(root, height=2); s.part(root, "<name>") gives a part to move, and s.play(root, "<animation>", "<cue id>") plays one of its animations from a cue.',
     sizeInItsOwnUnits: model.size,
     parts: model.parts.map((p) => ({ name: p.name, inside: p.parent, position: p.position })),
     animations: model.animations.map((a) => ({ name: a.name, durationSec: a.durationSec, moves: a.parts })),
@@ -115,6 +117,21 @@ function modelSummary(model: ModelInfo) {
 
 /** A shared asset as agents see it in a list: what it is and how a scene uses it. */
 function sharedSummary(ctx: ToolContext, s: SharedAsset) {
+  if (s.kind === "model") {
+    const usable = s.approvedVersion !== null && s.assetId !== null;
+    return {
+      name: s.name,
+      kind: s.kind,
+      brief: s.brief,
+      status: s.status,
+      version: s.currentVersion,
+      built: s.currentVersion > 0,
+      assetId: s.assetId,
+      howToUse: usable
+        ? `A 3D model built in Blender for this video: the project asset ${s.assetId}. Only a 3D scene (r3f or blender) can show it. Use it like any model: asset_list gives its parts and animations, asset_view shows it, and its id goes under "assets" in the spec.`
+        : "A 3D model on the build list. Scenes cannot use it until it is built and the person has approved it.",
+    };
+  }
   const base = { name: s.name, kind: s.kind, brief: s.brief, status: s.status, version: s.currentVersion, built: s.currentVersion > 0, importFrom: `@shared/${s.name}` };
   if (s.kind !== "character") return base;
   const info = characterInfo(readShared(ctx.studio, ctx.projectId, s.name));
@@ -187,6 +204,17 @@ function imageGuide(studio: ToolContext["studio"], projectId: string) {
         ? `The person allowed AI-generated images for this video. image_generate makes one and puts it under the assets; ${left} more can be made. Each costs the person money, so make one only where a picture does what drawing in code cannot: a photograph, a painting, a place, a texture.`
         : "The limit on generated images for this video is reached. Use the images there are.",
   };
+}
+
+/** Whether the bible can plan 3D models for Claude to build in Blender, as project_get tells it. */
+function modelGuide(studio: ToolContext["studio"]) {
+  const can = modelBuilding(studio);
+  return can.ready
+    ? {
+        canBuild: true,
+        note: 'Blender is set up, so a real object that 3D scenes show in more than one place can be built once as a 3D model: shared_plan with kind "model". It is built before any scene, approved by the person, and then loaded by r3f and blender scenes like any model. Plan one only where a 3D scene needs a specific object no file in asset_list already is.',
+      }
+    : { canBuild: false, note: `No 3D model can be built: ${can.why} 3D scenes use the models in asset_list, or build objects inside the scene.` };
 }
 
 /** Whether a run can look for photographs on Unsplash, as project_get tells it. */
@@ -286,6 +314,7 @@ const tools: ToolDef<any>[] = [
           ? { mixedStyles: usedStyles(studio, project.id).map((u, i) => ({ style: filmStyle(u.id).name, id: u.id, videosOwn: i === 0, chapters: u.chapters, ...(u.scenes.length ? { scenes: u.scenes } : {}) })) }
           : {}),
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
+        ...(types.includes("r3f") || types.includes("blender") ? { buildingModels: modelGuide(studio) } : {}),
         generatedImages: imageGuide(studio, project.id),
         /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
         thumbnail: { draw: project.settings.thumbnail.draw },
@@ -462,8 +491,11 @@ const tools: ToolDef<any>[] = [
     input: z.object({ kind: z.enum(ASSET_KINDS).optional() }),
     handler: (ctx, { kind }) => {
       const refs = new Map(listProjectReferences(ctx.studio, ctx.projectId).map((r) => [r.assetId, r]));
+      // A 3D model still being built for this video is not for scenes until the person approves it.
+      const forScenes = ctx.run?.targetKind === "scene" || ctx.run?.targetKind === "chapter";
+      const shown = listAssets(ctx.studio, ctx.projectId, kind).filter((a) => !forScenes || usableInScenes(ctx.studio, ctx.projectId, a));
       return {
-        assets: listAssets(ctx.studio, ctx.projectId, kind).map((a) => ({
+        assets: shown.map((a) => ({
           id: a.id,
           kind: a.kind,
           label: a.label,
@@ -479,6 +511,7 @@ const tools: ToolDef<any>[] = [
           ...((a.kind === "image" || a.kind === "video") && !lookOnly(a) ? { showAsItIs: "Show this file as it is: no credit, source line, watermark or \"AI-generated\" tag on it, and no filter or recolouring." } : {}),
           reference: refs.get(a.id) ? { role: refs.get(a.id)!.role, note: refs.get(a.id)!.note } : null,
           ...(a.meta.model ? { model: modelSummary(a.meta.model as ModelInfo) } : {}),
+          ...(builtFrom(a) ? { builtInBlender: { name: builtFrom(a)!.name, version: builtFrom(a)!.version, ...(modelOfAsset(ctx.studio, ctx.projectId, a.id) ? { approved: usableInScenes(ctx.studio, ctx.projectId, a) } : { from: "another video, project or channel" }) } } : {}),
           ...(a.kind === "drawing" ? { greasePencil: cardOf(a) ? { castName: cardOf(a)!.name, role: cardOf(a)!.role, approved: cardOf(a)!.approved } : true, note: "One of the person's Grease Pencil drawings, for cartoon shots. cast_list says what it can do." } : {}),
         })),
       };
@@ -667,7 +700,7 @@ const tools: ToolDef<any>[] = [
     handler: (ctx, { name }) => {
       const asset = findShared(ctx.studio, ctx.projectId, name);
       if (!asset) throw new ToolRefusal(`There is no shared asset called "${name}". Use shared_list to see what exists.`);
-      return { ...sharedSummary(ctx, asset), code: readShared(ctx.studio, ctx.projectId, name) ?? null };
+      return { ...sharedSummary(ctx, asset), code: readShared(ctx.studio, ctx.projectId, name) ?? null, ...(asset.kind === "model" ? { language: "python", savedWith: "model_save" } : {}) };
     },
   }),
 
@@ -869,7 +902,7 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "shared_plan",
     description:
-      'List what to build before any scene starts: things that appear in more than one scene and must look the same each time. A recurring object or diagram is a "component". A person, animal or mascot is a "character", which gets fixed proportions and colours and a set of poses and expressions.',
+      'List what to build before any scene starts: things that appear in more than one scene and must look the same each time. A recurring object or diagram is a "component". A person, animal or mascot is a "character", which gets fixed proportions and colours and a set of poses and expressions. A real object that 3D scenes show (a machine, a device, a vehicle, a building, a planet) is a "model": a 3D asset built in Blender, which 3D scenes load and move by its named parts. Plan a model only when project_get says models can be built, and never one asset_list already has.',
     writers: ["bible"],
     input: z.object({
       items: z
@@ -877,13 +910,20 @@ const tools: ToolDef<any>[] = [
           z.object({
             name: z.string().regex(SHARED_NAME, "PascalCase letters and digits, such as CameraBody"),
             kind: z.enum(SHARED_KINDS).default("component"),
-            brief: z.string().min(10).describe("What it shows, its props, and how scenes use it. For a character: who it is, what it looks like, and the poses and expressions the video needs"),
+            brief: z
+              .string()
+              .min(10)
+              .describe("What it shows, its props, and how scenes use it. For a character: who it is, what it looks like, and the poses and expressions the video needs. For a model: what the object is and looks like, its size in metres, the parts scenes move by name, and the animations they play (such as Open or Spin)"),
           }),
         )
         .max(20),
     }),
     handler: (ctx, { items }) => {
       scopeOf(ctx, ["bible"]);
+      if (items.some((i) => i.kind === "model")) {
+        const can = modelBuilding(ctx.studio);
+        if (!can.ready) throw new ToolRefusal(`No 3D model can be built here: ${can.why} Plan it as a component, or leave it to the scenes.`);
+      }
       return { shared: planShared(ctx.studio, ctx.projectId, items).map((s) => ({ name: s.name, kind: s.kind, status: s.status })) };
     },
   }),
@@ -895,7 +935,7 @@ const tools: ToolDef<any>[] = [
     input: z.object({
       name: z.string().regex(SHARED_NAME),
       code: z.string().min(20),
-      kind: z.enum(SHARED_KINDS).optional().describe("Only for something that is not on the build list yet. Listed things keep the kind they were planned with"),
+      kind: z.enum(["component", "character"]).optional().describe("Only for something that is not on the build list yet. Listed things keep the kind they were planned with"),
       brief: z.string().optional(),
       notes: z.string().optional().describe("What changed in this version"),
     }),
@@ -904,6 +944,7 @@ const tools: ToolDef<any>[] = [
       const { studio } = ctx;
       const p = projectPaths(studio, getProject(studio, ctx.projectId));
       const kind = findShared(studio, ctx.projectId, input.name)?.kind ?? input.kind ?? "component";
+      if (kind === "model") throw new ToolRefusal(`${input.name} is a 3D model. Build it in Blender with model_save, which takes its Python.`);
       const problems = checkSceneSource(input.code, { allowedPrefixes: ["@shared/"], defaultExport: false });
       if (kind === "character") {
         if (!new RegExp(`export\\s+const\\s+${input.name}\\s*=\\s*defineCharacter\\s*\\(`).test(input.code)) {
@@ -946,6 +987,56 @@ const tools: ToolDef<any>[] = [
           ? `${input.name}: every pose and every expression. Check that each one reads clearly, that they are plainly the same character, and that it matches the brief.`
           : `${input.name}: its Demo, two seconds in. Check that it is drawn as the brief says.`;
       return { ...saved, images: [{ file: preview, caption }] };
+    },
+  }),
+  defineTool({
+    name: "model_save",
+    description: `Build a 3D model on the build list in Blender from Python, and save it as one of the video's assets that 3D scenes load. The code is a file that defines build(a), as the guide at ${ASSETS_README} describes. It is run in Blender; when it is refused or fails you get the problems and nothing is saved. When it works you get its parts, animations and size, and pictures of it from four sides and at the end of each animation: look at them, and if anything is wrong, fix the code and save again.`,
+    writers: ["foundation"],
+    input: z.object({
+      name: z.string().regex(SHARED_NAME),
+      code: z.string().min(20).describe("The whole Python file, with def build(a):"),
+      brief: z.string().optional().describe("Only for a model that is not on the build list yet"),
+      notes: z.string().optional().describe("What changed in this version"),
+    }),
+    handler: async (ctx, input) => {
+      const run = scopeOf(ctx, ["foundation"]);
+      const { studio } = ctx;
+      const listed = findShared(studio, ctx.projectId, input.name);
+      if (listed && listed.kind !== "model") throw new ToolRefusal(`${input.name} is a ${listed.kind}, not a 3D model. Save it with shared_save.`);
+      const can = modelBuilding(studio);
+      if (!can.ready) throw new ToolRefusal(can.why ?? "Blender is not set up.");
+      const result = await saveModel(studio, ctx.projectId, { ...input, createdBy: run.agent });
+      if (!result.saved) return { saved: false, problems: result.problems };
+      const saved = {
+        saved: true,
+        name: input.name,
+        version: result.version.version,
+        assetId: result.asset.id,
+        parts: result.built.parts,
+        animations: result.built.animations,
+        sizeInMetres: result.built.size,
+        triangles: result.built.triangles,
+        ...(result.built.warnings.length ? { warnings: result.built.warnings } : {}),
+        ...(result.staleScenes.length ? { scenesNowStale: result.staleScenes.length } : {}),
+      };
+      // The stand-in runner is for trying the flow without a browser, so it goes without pictures unless one is set.
+      if (studio.config.runner === "mock" && !studio.config.render.browserExecutable) return saved;
+      try {
+        const project = getProject(studio, ctx.projectId);
+        const pictures = await modelPictures(studio, project, result.asset);
+        const p = projectPaths(studio, project);
+        const preview = path.join(p.shared, "previews", `${input.name}-v${result.version.version}.png`);
+        fs.mkdirSync(path.dirname(preview), { recursive: true });
+        if (pictures[0]) {
+          fs.copyFileSync(pictures[0].file, preview);
+          setSharedPreview(studio, result.version.id, p.rel(preview));
+          studio.emit("shared.changed", { projectId: ctx.projectId, data: { name: input.name } });
+        }
+        return { ...saved, images: pictures.map((pic) => ({ file: pic.file, caption: `${pic.caption}. Check it against the brief: its shape, its colours, and that each named part and animation is what scenes need.` })) };
+      } catch (err) {
+        return { ...saved, previewProblem: `The model was saved, but no pictures of it could be drawn: ${(err as Error).message.split("\n")[0]}` };
+      }
     },
   }),
   defineTool({
@@ -1350,13 +1441,14 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "shared_request",
     description:
-      "Ask for a shared component that does not exist yet, when your scene needs something that other scenes will need too. The person decides. Carry on by drawing it inside your own scene for now.",
+      'Ask for a shared component that does not exist yet, when your scene needs something that other scenes will need too. In a 3D scene, ask for a 3D model to be built in Blender with kind "model", saying in "why" what the object is, its parts and its animations. The person decides. Carry on by drawing it inside your own scene for now.',
     writers: ["scene"],
-    input: z.object({ name: z.string().regex(SHARED_NAME), why: z.string().min(10) }),
-    handler: (ctx, { name, why }) => {
+    input: z.object({ name: z.string().regex(SHARED_NAME), why: z.string().min(10), kind: z.enum(["component", "model"]).default("component") }),
+    handler: (ctx, { name, why, kind }) => {
       scopeOf(ctx, ["scene"]);
       const scene = sceneOf(ctx, undefined, true);
-      requestShared(ctx.studio, ctx.projectId, scene.id, name, why);
+      if (kind === "model" && !modelBuilding(ctx.studio).ready) throw new ToolRefusal("No 3D model can be built on this computer. Build the object inside your own scene.");
+      requestShared(ctx.studio, ctx.projectId, scene.id, name, why, kind);
       return { recorded: true };
     },
   }),

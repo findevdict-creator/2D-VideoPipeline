@@ -102,7 +102,8 @@ export function takeLook(studio: Studio, shortId: string): LookTaken {
 
   const from = projectPaths(studio, parent);
   const to = projectPaths(studio, short);
-  for (const part of listShared(studio, parent.id).filter(settled)) {
+  // A 3D model is one of the long video's files, which the Short is given with the others; it has no code to copy here.
+  for (const part of listShared(studio, parent.id).filter((s) => settled(s) && s.kind !== "model")) {
     const version = sharedVersions(studio, part.id).at(-1);
     const code = version ? readSharedVersion(studio, parent.id, version) : undefined;
     if (!version || code === undefined) continue;

@@ -205,7 +205,52 @@ class Studio:
                 obj.parent = root
         root.location = location
         root.scale = (scale, scale, scale)
+        # A model's saved animations (NLA tracks, as the studio's own 3D assets keep them) play only when s.play() asks.
+        for obj in root.children_recursive:
+            if obj.animation_data:
+                for track in obj.animation_data.nla_tracks:
+                    track.mute = True
         return root
+
+    def animations_of(self, root) -> list[str]:
+        """The names of a loaded model's saved animations, which s.play() can play."""
+        names = set()
+        for obj in root.children_recursive:
+            if obj.animation_data:
+                names.update(track.name for track in obj.animation_data.nla_tracks)
+        return sorted(names)
+
+    def play(self, root, animation: str, at: int | float | str = 0, speed: float = 1.0):
+        """
+        Play one of a loaded model's saved animations, such as "Open", from a moment: a cue
+        id or a frame. It plays once, at `speed` times its own pace, and the model then stays
+        as the animation ends. Each animation can be played once per scene.
+        """
+        start = self.frame(at)
+        found = False
+        for obj in root.children_recursive:
+            data = obj.animation_data
+            if not data:
+                continue
+            for track in data.nla_tracks:
+                if track.name != animation:
+                    continue
+                found = True
+                track.mute = False
+                for strip in track.strips:
+                    # Blender 4.4 and later: a strip read from a file plays its slot only once the slot is set again.
+                    slots = getattr(strip.action, "slots", None) if strip.action else None
+                    if slots and len(slots):
+                        strip.action_slot = strip.action_slot or slots[0]
+                    length = strip.action_frame_end - strip.action_frame_start
+                    # Saved animations are keyed at 30 frames a second; the scene may run at another rate.
+                    strip.scale = max(0.01, (self.fps / 30.0) / max(speed, 0.01))
+                    strip.frame_start = start
+                    strip.frame_end = start + length * strip.scale
+                    strip.extrapolation = "HOLD_FORWARD"
+        if not found:
+            known = ", ".join(self.animations_of(root)) or "none"
+            raise KeyError(f'The model has no animation called "{animation}". Its animations: {known}.')
 
     def part(self, root, name: str):
         """A named part of a loaded model."""

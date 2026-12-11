@@ -34,7 +34,7 @@ let helperHashCache: string | undefined;
 export function blenderHelperHash(): string {
   if (helperHashCache) return helperHashCache;
   const hash = createHash("sha1");
-  for (const name of ["pipeline_blender.py", "studio_blender.py", "scene_check.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
+  for (const name of ["pipeline_blender.py", "studio_blender.py", "scene_check.py", "pipeline_asset.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
   return (helperHashCache = hash.digest("hex").slice(0, 16));
 }
 
@@ -185,6 +185,29 @@ export async function blendToGlb(config: PipelineConfig, file: string, output: s
   if (!status.available) throw new Error(`A .blend file is read with Blender. ${status.why} Or export the model from Blender as a .glb file and add that.`);
   const answer = await runBlender(config, { mode: "export-glb", file, output }, path.dirname(output), 600);
   if (!answer.ok || !fs.existsSync(output)) throw new Error(`Blender could not read the .blend file: ${(answer.problems ?? ["no model was written"]).join("; ")}`);
+}
+
+export interface BuiltAsset {
+  parts: string[];
+  animations: { name: string; durationSec: number }[];
+  triangles: number;
+  size: [number, number, number];
+  warnings: string[];
+}
+
+/**
+ * Run a 3D asset's build(a) in Blender and save the result as a .blend file and a .glb copy.
+ * Returns the problems to fix when the code is refused or fails; nothing is written then.
+ */
+export async function buildAssetInBlender(
+  config: PipelineConfig,
+  job: { source: string; name: string; palette: Record<string, string>; look?: string; blend: string; glb: string },
+): Promise<{ ok: true; built: BuiltAsset } | { ok: false; problems: string[] }> {
+  const status = blenderStatus(config);
+  if (!status.available) return { ok: false, problems: [`3D assets are built with Blender, which is not set up on this computer. ${status.why}`] };
+  const answer = await runBlender(config, { mode: "build-asset", ...job }, path.dirname(job.blend), 600);
+  if (!answer.ok) return { ok: false, problems: answer.problems?.length ? answer.problems : ["Blender could not build the asset."] };
+  return { ok: true, built: { parts: (answer.parts as string[]) ?? [], animations: (answer.animations as BuiltAsset["animations"]) ?? [], triangles: answer.triangles ?? 0, size: (answer.size as BuiltAsset["size"]) ?? [0, 0, 0], warnings: answer.warnings ?? [] } };
 }
 
 export type BlenderEngine = "eevee" | "cycles";

@@ -35,7 +35,8 @@ import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, g
 import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
-import { approveShared, getShared, listShared } from "./store/shared.js";
+import { approveShared, closeSharedRequest, findShared, getShared, getSharedRequest, listShared, planShared, SHARED_NAME } from "./store/shared.js";
+import { modelBuilding } from "./models3d.js";
 import { describeSources, keptSources } from "./fromScenes.js";
 import { holdsLook, shortsSharingLook, takeLook, waitsForLook } from "./shortLook.js";
 import { ensureVoice, getVoiceTrack } from "./voice.js";
@@ -266,11 +267,12 @@ export class Orchestrator {
     // A video built from the person's own script: the runs that plan are told so, and keep its words.
     const own = hasOwnScript(studio, project.id);
     const look = project.sharesLook && holdsLook(studio, project.id) ? longVideoOf(studio, project)?.title : undefined;
-    const part = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId)?.name : undefined;
+    const own3d = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId) : undefined;
+    const part = own3d?.name;
     // A Short built from scenes of its long video: the runs that plan it are told the scenes, and a scene run which one it redraws.
     const sources = run.targetKind === "outline" || run.targetKind === "chapter" || run.targetKind === "scene" ? keptSources(studio, project.id) : [];
     const from = run.targetKind === "scene" ? sources.find((s) => s.n === getScene(studio, run.targetId!).plan.from)?.n : undefined;
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part, partKind: own3d!.kind, partBuilt: own3d!.currentVersion > 0 } : {}), ...(own ? { ownScript: true } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
@@ -859,6 +861,40 @@ export class Orchestrator {
     return this.startRun({ projectId, kind: "foundation", targetId: asset.id, notes: notes.trim(), task: "revise" }, () => {
       this.afterSharedChange(projectId);
     });
+  }
+
+  // ---------- 3D models built in Blender ----------
+
+  /**
+   * Put one 3D model on the build list outside the shared-parts stage, and have Claude build
+   * it now: asked for from the Assets tab, or by a scene. It comes back for the person's review,
+   * and scenes can use it once it is approved.
+   */
+  buildModel(projectId: string, name: string, brief: string, opts: { requestId?: string } = {}): AgentRun {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (project.kind !== "video") throw new Error("3D models are built inside a video. Open a video and build it there; once approved it can be shared with the project or the channel.");
+    if (project.mode === "story") throw new Error("A story's cast is drawn with Grease Pencil, not built as 3D models.");
+    const can = modelBuilding(studio);
+    if (!can.ready) throw new Error(can.why ?? "Blender is not set up.");
+    const clean = name.trim();
+    if (!SHARED_NAME.test(clean)) throw new Error(`"${clean}" is not a usable name. Use one word or several run together, each starting with a capital letter, such as ToolBox or SolarPanel.`);
+    if (brief.trim().length < 10) throw new Error("Say what the model is in a sentence or two: what it looks like, the parts that move and what they do.");
+    const existing = findShared(studio, projectId, clean);
+    if (existing && existing.kind !== "model") throw new Error(`This video already has a shared ${existing.kind} called ${clean}. Choose another name.`);
+    if (existing?.currentVersion) throw new Error(`${clean} is already built. Ask for a change to it instead.`);
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
+    const [part] = planShared(studio, projectId, [{ name: clean, brief: brief.trim(), kind: "model" }]).filter((s) => s.name === clean);
+    if (opts.requestId) closeSharedRequest(studio, opts.requestId, "done");
+    return this.startRun({ projectId, kind: "foundation", targetId: part!.id, task: "build" });
+  }
+
+  /** Build the 3D model a scene asked for. */
+  buildRequestedModel(requestId: string): AgentRun {
+    const request = getSharedRequest(this.studio, requestId);
+    if (request.kind !== "model") throw new Error("Only a 3D model a scene asked for is built from here.");
+    if (request.status !== "open") throw new Error("This request is already closed.");
+    return this.buildModel(request.projectId, request.name, request.why, { requestId });
   }
 
   /** Approve one shared component as it is now, outside the shared-parts stage. Only people call this. */

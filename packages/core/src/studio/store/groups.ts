@@ -219,6 +219,9 @@ export async function syncFromLongVideo(studio: Studio, shortId: string): Promis
   for (const asset of listAssets(studio, parent.id)) {
     if (given.has(asset.id)) continue;
     if ((asset.meta.generated as { by?: string } | undefined)?.by === "claude") continue;
+    // A 3D model being built for the long video reaches its Shorts once the person has approved it.
+    const built = studio.db.get<{ approved_version: number | null }>("SELECT approved_version FROM shared_assets WHERE project_id = ? AND asset_id = ? AND kind = 'model'", [parent.id, asset.id]);
+    if (built && built.approved_version === null) continue;
     const original = copyOf.get(asset.id);
     if (original && given.has(original)) {
       studio.db.run("INSERT OR IGNORE INTO asset_copies (source_asset_id, project_id, asset_id) VALUES (?, ?, NULL)", [asset.id, short.id]);

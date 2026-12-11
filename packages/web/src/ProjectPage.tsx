@@ -1691,7 +1691,7 @@ function SharedTab({ snap }: { snap: Snapshot }) {
     <>
       <p className="muted lead">
         Things that appear in more than one scene are built once, here, before any scene. Every scene then draws them the same way. A character is built with fixed proportions and colours and a set of poses and expressions; scenes can only place
-        and pose it.
+        and pose it. A 3D model is built in Blender, and 3D scenes load it and move its named parts.
       </p>
       {!snap.shared.length && <p className="muted">Nothing shared is planned{snap.project.stage === "outline" || snap.project.stage === "bible" ? " yet. The bible decides what recurs." : "."}</p>}
       <div className="grid">
@@ -1707,6 +1707,7 @@ function SharedTab({ snap }: { snap: Snapshot }) {
               <div className="row wrap centred">
                 <h3>{s.name}</h3>
                 {s.kind === "character" && <Chip>Character</Chip>}
+                {s.kind === "model" && <Chip>3D model</Chip>}
                 {s.fromLongVideo && <Chip tone="busy">From the long video</Chip>}
                 <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>
                   {s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}
@@ -1719,9 +1720,10 @@ function SharedTab({ snap }: { snap: Snapshot }) {
                   <span className="muted">Poses:</span> {s.character.poses.join(", ") || "none"} <span className="muted">· Expressions:</span> {s.character.expressions.join(", ") || "none"}
                 </p>
               )}
+              {s.model && s.currentVersion > 0 && <BuiltModel snap={snap} part={s} />}
               {s.code && (
                 <details>
-                  <summary>Code</summary>
+                  <summary>{s.kind === "model" ? "Blender code" : "Code"}</summary>
                   <pre className="code">{s.code}</pre>
                 </details>
               )}
@@ -1737,7 +1739,13 @@ function SharedTab({ snap }: { snap: Snapshot }) {
             {snap.sharedRequests.map((r) => (
               <li key={r.id}>
                 <strong>{r.name}</strong> <span className="muted small">from scene {snap.scenes.find((s) => s.id === r.sceneId)?.label}</span>
+                {r.kind === "model" && <Chip>3D model</Chip>}
                 <div>{r.why}</div>
+                {r.kind === "model" && snap.modelBuilding.ready && (
+                  <button className="link" disabled={busy} onClick={() => act(() => api.buildRequestedModel(r.id), "Claude is building it in Blender. It comes back here for your review.")}>
+                    Build it
+                  </button>
+                )}{" "}
                 <button className="link" disabled={busy} onClick={() => act(() => api.closeSharedRequest(r.id, "declined"))}>
                   Dismiss
                 </button>
@@ -1746,7 +1754,87 @@ function SharedTab({ snap }: { snap: Snapshot }) {
           </ul>
         </section>
       )}
+      {snap.project.mode !== "story" && <NewModel snap={snap} />}
     </>
+  );
+}
+
+/** What a built 3D model has, and where an approved one can be shared. */
+function BuiltModel({ snap, part }: { snap: Snapshot; part: Snapshot["shared"][number] }) {
+  const [busy, act] = useAction();
+  const m = part.model!;
+  return (
+    <>
+      <p className="small">
+        <span className="muted">Parts scenes can move:</span> {m.parts.join(", ") || "none with a name"}
+        <br />
+        <span className="muted">Animations:</span> {m.animations.map((a) => `${a.name} (${a.durationSec} s)`).join(", ") || "none"}
+        {m.size && (
+          <>
+            <br />
+            <span className="muted">Size:</span> {m.size.map((v) => `${Math.round(v * 100) / 100} m`).join(" × ")} · {m.triangles?.toLocaleString()} triangles
+          </>
+        )}
+        {m.usedBy > 0 && (
+          <>
+            <br />
+            <span className="muted">Used by {m.usedBy === 1 ? "1 scene" : `${m.usedBy} scenes`}.</span>
+          </>
+        )}
+      </p>
+      {m.warnings.map((w) => (
+        <p key={w} className="small warn">
+          {w}
+        </p>
+      ))}
+      {part.status === "approved" && (m.shareTo.project || m.shareTo.channel) && (
+        <div className="row wrap">
+          {m.shareTo.project && (
+            <button className="btn small" disabled={busy} onClick={() => act(async () => api.shareModel(snap.project.slug, part.name, "project"), "Shared with every video of the project.")}>
+              Share with project
+            </button>
+          )}
+          {m.shareTo.channel && (
+            <button className="btn small" disabled={busy} onClick={() => act(async () => api.shareModel(snap.project.slug, part.name, "channel"), "Added to the channel's assets.")}>
+              Add to channel
+            </button>
+          )}
+        </div>
+      )}
+      {part.status !== "approved" && <p className="muted small">Scenes can use it once you approve it.</p>}
+    </>
+  );
+}
+
+/** Have Claude build a 3D model in Blender, outside the shared-parts stage. */
+function NewModel({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const [name, setName] = useState("");
+  const [brief, setBrief] = useState("");
+  const tidy = (text: string) => text.replace(/[^A-Za-z0-9 ]/g, "").replace(/(^|\s+)([a-z])/g, (_, __, c: string) => c.toUpperCase()).replace(/\s+/g, "");
+  return (
+    <section className="card">
+      <h3>Build a 3D model</h3>
+      {!snap.modelBuilding.ready ? (
+        <p className="muted small">{snap.modelBuilding.why}</p>
+      ) : (
+        <>
+          <p className="muted small">
+            Claude builds it in Blender from your description and shows it to you from four sides. Once you approve it, 3D scenes can use it, and you can share it with the project or the channel. Simple objects come out best: machines, devices,
+            vehicles, buildings. Realistic people and animals do not.
+          </p>
+          <input value={name} placeholder="Name, such as Tool Box" onChange={(e) => setName(e.target.value)} />
+          <textarea rows={3} value={brief} placeholder="What it is and looks like, how big it is, the parts that move and what they do. For example: a red toolbox 50 cm wide whose lid swings open." onChange={(e) => setBrief(e.target.value)} />
+          <button
+            className="btn"
+            disabled={busy || tidy(name).length < 2 || brief.trim().length < 10}
+            onClick={() => act(async () => (await api.buildModel(snap.project.slug, tidy(name), brief), setName(""), setBrief("")), "Claude is building it in Blender. It comes back here for your review.")}
+          >
+            Build it
+          </button>
+        </>
+      )}
+    </section>
   );
 }
 

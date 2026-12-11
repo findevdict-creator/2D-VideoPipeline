@@ -8,9 +8,11 @@ import { addReview, hashText, setSceneStatus } from "./scenes.js";
 
 /**
  * A shared asset is a React component, or a character: a component made with the library's
- * defineCharacter, which fixes its proportions, colours, poses and expressions.
+ * defineCharacter, which fixes its proportions, colours, poses and expressions. Or it is a
+ * "model": a 3D asset built in Blender from a Python file, which 3D scenes load as one of the
+ * project's assets (see models3d.ts).
  */
-export const SHARED_KINDS = ["component", "character"] as const;
+export const SHARED_KINDS = ["component", "character", "model"] as const;
 export type SharedKind = (typeof SHARED_KINDS)[number];
 export type SharedStatus = "planned" | "needs_review" | "approved";
 
@@ -29,6 +31,8 @@ export interface SharedAsset {
   fromAssetId: string | null;
   /** The version of it that was copied. */
   fromVersion: number | null;
+  /** For a model: the project asset scenes load, made from the newest version. Null until it is built. */
+  assetId: string | null;
 }
 
 export interface SharedAssetVersion {
@@ -65,9 +69,12 @@ export function sharedVersions(studio: Studio, sharedAssetId: string): SharedAss
   return fromRows<SharedAssetVersion>(studio.db.all("SELECT * FROM shared_asset_versions WHERE shared_asset_id = ? ORDER BY version", [sharedAssetId]));
 }
 
-/** The file scenes import: always the newest version. */
-export function sharedFile(studio: Studio, projectId: string, name: string): string {
-  return path.join(projectPaths(studio, getProject(studio, projectId)).sharedComponents, `${name}.tsx`);
+/** The file of the newest version: for a component, the one scenes import; for a model, its Python. */
+export function sharedFile(studio: Studio, projectId: string, name: string, kind?: SharedKind): string {
+  const p = projectPaths(studio, getProject(studio, projectId));
+  // A model's Python must stay out of the folder scenes import components from.
+  if ((kind ?? findShared(studio, projectId, name)?.kind) === "model") return path.join(p.shared, "models", `${name}.py`);
+  return path.join(p.sharedComponents, `${name}.tsx`);
 }
 
 export function readShared(studio: Studio, projectId: string, name: string): string | undefined {
@@ -112,11 +119,12 @@ export function saveShared(
     }
     const asset = getShared(studio, projectId, input.name);
     const version = asset.currentVersion + 1;
-    const frozen = path.join(p.shared, "versions", input.name, `v${version}.tsx`);
+    const frozen = path.join(p.shared, "versions", input.name, `v${version}${asset.kind === "model" ? ".py" : ".tsx"}`);
     fs.mkdirSync(path.dirname(frozen), { recursive: true });
     fs.writeFileSync(frozen, input.code);
-    fs.mkdirSync(p.sharedComponents, { recursive: true });
-    fs.writeFileSync(sharedFile(studio, projectId, input.name), input.code);
+    const newest = sharedFile(studio, projectId, input.name, asset.kind);
+    fs.mkdirSync(path.dirname(newest), { recursive: true });
+    fs.writeFileSync(newest, input.code);
     studio.db.run(
       "INSERT INTO shared_asset_versions (id, shared_asset_id, version, path, source_hash, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [versionId, asset.id, version, p.rel(frozen), sourceHash, input.notes ?? "", input.createdBy, nowIso()],
@@ -181,15 +189,17 @@ export interface SharedRequest {
   projectId: string;
   sceneId: string;
   name: string;
+  /** "model" for a 3D asset to be built in Blender, else a shared component. */
+  kind: SharedKind;
   why: string;
   status: "open" | "done" | "declined";
   createdAt: string;
 }
 
 /** A scene asks for a shared asset it does not have. People decide whether to build it. */
-export function requestShared(studio: Studio, projectId: string, sceneId: string, name: string, why: string): SharedRequest {
+export function requestShared(studio: Studio, projectId: string, sceneId: string, name: string, why: string, kind: SharedKind = "component"): SharedRequest {
   const id = newId("shr");
-  studio.db.run("INSERT INTO shared_asset_requests (id, project_id, scene_id, name, why, created_at) VALUES (?, ?, ?, ?, ?, ?)", [id, projectId, sceneId, name, why, nowIso()]);
+  studio.db.run("INSERT INTO shared_asset_requests (id, project_id, scene_id, name, why, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, projectId, sceneId, name, why, kind, nowIso()]);
   studio.emit("shared.changed", { projectId, data: { request: name } });
   return fromRow<SharedRequest>(studio.db.get("SELECT * FROM shared_asset_requests WHERE id = ?", [id]))!;
 }
@@ -198,6 +208,12 @@ export function listSharedRequests(studio: Studio, projectId: string, status?: S
   return fromRows<SharedRequest>(
     studio.db.all("SELECT * FROM shared_asset_requests WHERE project_id = ? AND (? IS NULL OR status = ?) ORDER BY created_at", [projectId, status ?? null, status ?? null]),
   );
+}
+
+export function getSharedRequest(studio: Studio, id: string): SharedRequest {
+  const found = fromRow<SharedRequest>(studio.db.get("SELECT * FROM shared_asset_requests WHERE id = ?", [id]));
+  if (!found) throw new Error(`There is no request with the id "${id}".`);
+  return found;
 }
 
 export function closeSharedRequest(studio: Studio, id: string, status: "done" | "declined") {

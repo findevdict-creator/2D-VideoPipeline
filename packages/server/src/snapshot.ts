@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { listRenders, scenesChangedSince } from "@studio/core/studio/assemble";
 import type { Studio } from "@studio/core/studio/studio";
 import { referenceKeyframes } from "@studio/core/studio/assets/keyframes";
-import { type Asset, findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
+import { type Asset, assetUsage, findAsset, listAssets, listProjectReferences, listSceneReferences } from "@studio/core/studio/store/assets";
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { chapterStyleId, isShortVideo, MAX_STYLES, sceneStyleId, usedStyles } from "@studio/core/studio/store/styles";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
@@ -31,7 +31,8 @@ import { listRuns } from "@studio/core/studio/store/runs";
 import { continuesFrom, getScene, getVersion, listReviews, listScenes, listVersions, readSource, sceneLabel, sceneLines, sceneNarration, versionByNumber, versionPaths, type Scene, type SceneVersion } from "@studio/core/studio/store/scenes";
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
-import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions } from "@studio/core/studio/store/shared";
+import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions, type SharedAsset } from "@studio/core/studio/store/shared";
+import { modelBuilding } from "@studio/core/studio/models3d";
 import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
 import { LANGUAGES } from "@studio/core/studio/model/language";
@@ -330,6 +331,24 @@ export function channelSnapshot(studio: Studio, idOrSlug: string) {
   };
 }
 
+/** A built 3D model as the shared-parts tab shows it. */
+function builtModelView(studio: Studio, project: Project, part: SharedAsset) {
+  const asset = part.assetId ? findAsset(studio, project.id, part.assetId) : undefined;
+  const model = asset?.meta.model as ModelInfo | undefined;
+  return {
+    assetId: asset?.id ?? null,
+    parts: model ? model.parts.filter((p) => p.parent !== null).map((p) => p.name) : [],
+    animations: model ? model.animations.map((a) => ({ name: a.name, durationSec: a.durationSec })) : [],
+    triangles: model?.triangles ?? null,
+    size: model?.size ?? null,
+    warnings: model?.warnings ?? [],
+    /** Where an approved model can go: every video of the project, or of the channel. */
+    shareTo: { project: Boolean(project.groupId), channel: channelOfVideo(studio, project.id) !== null },
+    /** The scenes that load it. */
+    usedBy: asset ? assetUsage(studio, asset.id).length : 0,
+  };
+}
+
 /** One project: its videos, and where its shared assets are kept. */
 export function groupSnapshot(studio: Studio, idOrSlug: string) {
   const group = getGroup(studio, idOrSlug);
@@ -490,7 +509,11 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       fromLongVideo: s.fromAssetId !== null && sharedVersions(studio, s.id).at(-1)?.createdBy === FROM_LONG_VIDEO,
       /** Claude is changing it right now. */
       changing: listRuns(studio, project.id, { active: true }).some((r) => r.targetKind === "foundation" && (!r.targetId || r.targetId === s.id)),
+      /** For a 3D model built in Blender: the asset scenes load, what it has, and where it can be shared. */
+      model: s.kind === "model" ? builtModelView(studio, project, s) : null,
     })),
+    /** Whether Claude can build 3D models in Blender here, and if not, why. */
+    modelBuilding: modelBuilding(studio),
     sharedRequests: listSharedRequests(studio, project.id, "open"),
     assets: listAssets(studio, project.id).map((a) => {
       const thumb = a.kind === "model" ? modelThumbnail(studio, project, a) : a.kind === "document" ? pageThumbnail(studio, a) : null;

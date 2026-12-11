@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import ast
 
-ALLOWED_MODULES = ("bpy", "bmesh", "mathutils", "bpy_extras", "numpy", "math", "random", "pipeline_blender")
+ALLOWED_MODULES = ("bpy", "bmesh", "mathutils", "bpy_extras", "numpy", "math", "random", "pipeline_blender", "pipeline_asset")
 
 BANNED_CALLS = {
     "open": "Scenes may not read or write files. Load a model with s.model(\"<asset id>\").",
@@ -73,7 +73,36 @@ def _dotted(node: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
-def check_source(code: str, cue_ids: list[str] | None = None) -> list[str]:
+ASSET_WORDS = (
+    ("Scenes may", "An asset may"),
+    ("Scenes cannot", "An asset cannot"),
+    ("Load a model with s.model(\"<asset id>\").", "The studio saves the asset itself."),
+    ("Load a model with s.model(\"<asset id>\") instead of an import operator.", "Build the asset from Blender's own shapes, curves and modifiers."),
+    ("Load a model with s.model(\"<asset id>\") instead of an import operator", "Build the asset from Blender's own shapes, curves and modifiers"),
+    ("nothing reads a scene's output", "nothing reads an asset's output"),
+    ("Sound is added when the video is assembled, not by a scene.", "An asset has no sound."),
+    ("the scene is rendered without one", "the asset is built without one"),
+    ("Set keyframes with s.key(), s.move() or keyframe_insert(), and the studio plays them.", "Set an animation's keys with anim.key(), anim.move() or anim.spin()."),
+    ("The studio renders the scene.", "The studio renders the asset's previews."),
+)
+
+
+def check_source(code: str, cue_ids: list[str] | None = None, subject: str = "scene") -> list[str]:
+    """`subject` is "scene" for a Blender scene, "asset" for a 3D asset's build(a)."""
+    problems = _check(code, cue_ids)
+    if subject != "asset":
+        return problems
+    out = []
+    for text in problems:
+        for scene_words, asset_words in ASSET_WORDS:
+            text = text.replace(scene_words, asset_words)
+        text = text.replace("The file must define build(s): the function the studio calls to set up the scene.", "The file must define build(a): the function the studio calls to build the asset.")
+        text = text.replace("build takes exactly one argument, the studio object: def build(s):", "build takes exactly one argument, the kit: def build(a):")
+        out.append(text)
+    return out
+
+
+def _check(code: str, cue_ids: list[str] | None = None) -> list[str]:
     try:
         tree = ast.parse(code)
     except SyntaxError as err:

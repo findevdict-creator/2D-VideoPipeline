@@ -74,6 +74,8 @@ export class MockStudioRunner implements StudioRunner {
   sfx = true;
   /** Give the video a recurring character. Left unset, it follows whether the description asks for one. */
   character?: boolean;
+  /** Plan a 3D model for the bible to build in Blender. Left unset, it follows whether the description asks for a "3D model". */
+  model3d?: boolean;
   /** What a research run proposes. Left unset, a fixed sample at example.com. Tests point it at their own stand-in for the web. */
   researchItems?: { kind: string; url: string; pageUrl?: string; title: string; from?: string; why: string; licence?: string; creator?: string }[];
   /** Called before every tool call. Throw a UsageLimitError from it to stand in for Claude's usage limit. */
@@ -266,8 +268,10 @@ export class MockStudioRunner implements StudioRunner {
           markdown: `# Bible\n\n## Voice\n\nFriendly and exact. Short sentences.\n\n## Look\n\nDeep blue backgrounds, light text, one accent colour for the thing being explained.\n\n## Motion\n\nThings fade and rise in over half a second. Backgrounds never move.\n\n## Recurring things\n\n- TopicBadge: a rounded badge that names the idea on screen.\n\n## Glossary\n\nNone yet.${notes ? `\n\n_Revised: ${notes}_` : ""}`,
         });
         const withCharacter = this.character ?? /\b(character|mascot|presenter)\b/i.test(project.description);
+        const withModel = this.model3d ?? /\b3d model\b/i.test(project.description);
         await call("shared_plan", {
           items: [
+            ...(withModel ? [{ name: "ToolBox", kind: "model", brief: "A red toolbox about 0.5 m wide. Parts: Box, Lid. Animations: Open (1 s), the lid swings up." }] : []),
             { name: "TopicBadge", brief: "A rounded badge with a short label. Props: label, x, y, progress (0 to 1 entrance)." },
             ...(withCharacter
               ? [{ name: "Guide", kind: "character", brief: "The video's guide: a round-headed figure in a jacket of the primary colour. Poses: stand, point, wave. Expressions: calm, happy, surprised." }]
@@ -283,6 +287,10 @@ export class MockStudioRunner implements StudioRunner {
         const only = req.run.targetId ? listShared(studio, project.id).find((s) => s.id === req.run.targetId)?.name : undefined;
         const shared = only ? listed.filter((s) => s.name === only) : listed;
         for (const item of shared) {
+          if (item.kind === "model") {
+            await call("model_save", { name: item.name, code: modelCode(notes), notes: notes ?? "First version" });
+            continue;
+          }
           await call("shared_save", { name: item.name, code: item.kind === "character" ? characterCode(item.name, notes) : badgeCode(item.name, notes), notes: notes ?? "First version" });
         }
         text = `Built ${shared.length} shared component(s).`;
@@ -462,6 +470,22 @@ function cartoonCode(set: string | undefined, people: { name: string; looks?: st
   if (people[0]) out.push(`    s.anchor("speaker", ${id(0)})`);
   return out.join("\n") + "\n";
 }
+
+/** A stand-in 3D asset: a box with a lid that opens, in the video's colours. */
+const modelCode = (notes?: string) => `import bpy
+
+
+def build(a):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.15))
+    box = a.part(bpy.context.object, "Box")
+    box.scale = (0.5, 0.3, 0.3)
+    a.paint(box, "${notes ? "accent" : "primary"}")
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.31))
+    lid = a.part(bpy.context.object, "Lid")
+    lid.scale = (0.52, 0.32, 0.03)
+    a.paint(lid, "secondary")
+    a.animation("Open", 1.0).move(lid, 0, 1.0, rotation=(-100, 0, 0))
+`;
 
 const badgeCode = (name: string, notes?: string) => `import React from "react";
 import { useTheme } from "@pipeline/lib";

@@ -120,6 +120,12 @@ export const api = {
   useLongVideoLook: (slug: string, on: boolean) => request<{ sharesLook: boolean }>("POST", `/api/projects/${encodeURIComponent(slug)}/look`, { on }),
   /** Change a shared part that is already built. */
   reviseShared: (slug: string, name: string, notes: string) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/revise`, { notes }),
+  /** Have Claude build a 3D model in Blender for this video. */
+  buildModel: (slug: string, name: string, brief: string) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/models`, { name, brief }),
+  /** Share an approved 3D model with every video of the project, or of the channel. */
+  shareModel: (slug: string, name: string, to: "project" | "channel") => request<{ library: string; videos: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/share`, { to }),
+  /** Build the 3D model a scene asked for. */
+  buildRequestedModel: (id: string) => request<{ run: string }>("POST", `/api/shared-requests/${id}/build`, {}),
   approveShared: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/approve`, {}),
   planShorts: (slug: string, input: { count: number; lengthSec: number; start?: boolean; sharesLook?: boolean }) => request<{ shorts: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/shorts`, input),
   assetSources: (slug: string) => request<{ sources: AssetSource[] }>("GET", `/api/projects/${encodeURIComponent(slug)}/sources`),

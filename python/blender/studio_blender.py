@@ -11,6 +11,8 @@ Jobs:
                                        render frames as PNG files named f00000.png; all frames unless "frames" lists some
   {"mode": "export-glb", "file", "output"}
                                        save a .blend file's objects as .glb, for three.js scenes and previews
+  {"mode": "build-asset", "source", "name", "palette", "look"?, "blend", "glb"}
+                                       run an asset's build(a) (see pipeline_asset), then save it as a .blend file and a .glb copy
   {"mode": "gp-inspect", "file"}       what a .blend file holds for story mode: Grease Pencil objects, layers, drawings, animations
   {"mode": "gp-sheet", "file", "object", "outDir", "size"?}
                                        draw the pictures a character is approved from (needs a graphics card, as Eevee does)
@@ -281,12 +283,59 @@ def render(job: dict) -> dict:
     return {"ok": True, "frames": len(frames), "with": used, "seconds": round(time.time() - started, 1), "warnings": studio.notes}
 
 
+def write_glb(output: str) -> None:
+    """Save the open file's objects as .glb. A file whose animations are NLA tracks (as the studio's own assets are) keeps one glTF animation per track name."""
+    import bpy
+    from pipeline_asset import has_tracks, mute_tracks
+
+    options = dict(filepath=output, export_format="GLB", export_apply=True, export_cameras=False, export_lights=False)
+    if has_tracks():
+        mute_tracks(False)
+        options["export_animation_mode"] = "NLA_TRACKS"
+    bpy.ops.export_scene.gltf(**options)
+
+
 def export_glb(job: dict) -> dict:
     import bpy
 
     bpy.ops.wm.open_mainfile(filepath=job["file"])
-    bpy.ops.export_scene.gltf(filepath=job["output"], export_format="GLB", export_apply=True, export_cameras=False, export_lights=False)
+    write_glb(job["output"])
     return {"ok": Path(job["output"]).exists(), "output": job["output"]}
+
+
+def build_asset(job: dict) -> dict:
+    """Run an asset's build(a) in an empty file and save what it made. Nothing is written when the code fails."""
+    import bpy
+    from pipeline_asset import Kit, mute_tracks, triangles
+
+    source = Path(job["source"])
+    code = source.read_text(encoding="utf8")
+    problems = check_source(code, None, subject="asset")
+    if problems:
+        return {"ok": False, "problems": problems}
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 30
+    kit = Kit(job["name"], job["palette"], job.get("look") or "")
+    try:
+        load_build(source)(kit)
+    except Exception as err:  # noqa: BLE001 - every error in the asset's own code is reported the same way
+        return {"ok": False, "problems": [scene_error(err, source)]}
+    problems, warnings = kit.finish()
+    if problems:
+        return {"ok": False, "problems": problems, "warnings": warnings}
+    parts = sorted(o.name for o in scene.objects if o is not kit.root)
+    count = triangles()
+    blend, glb = Path(job["blend"]), Path(job["glb"])
+    blend.parent.mkdir(parents=True, exist_ok=True)
+    glb.parent.mkdir(parents=True, exist_ok=True)
+    write_glb(str(glb))
+    # Saved muted: a Blender scene that loads the asset plays an animation only when it asks for it with s.play().
+    mute_tracks(True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True, copy=True)
+    if not blend.exists() or not glb.exists():
+        return {"ok": False, "problems": ["Blender built the asset but could not save it."]}
+    return {"ok": True, "parts": parts, "animations": kit.animations(), "triangles": count, "size": [round(v, 4) for v in kit.size_of()], "warnings": warnings}
 
 
 def probe() -> dict:
@@ -333,6 +382,8 @@ def main() -> None:
             answer(render(job))
         elif mode == "export-glb":
             answer(export_glb(job))
+        elif mode == "build-asset":
+            answer(build_asset(job))
         elif mode == "gp-inspect":
             from cartoon import inspect_file
 
