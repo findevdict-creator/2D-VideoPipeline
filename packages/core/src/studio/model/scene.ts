@@ -216,6 +216,12 @@ export const ScenePlanSchema = z.object({
     .max(6)
     .optional()
     .describe("Where this scene's facts come from: pages of the documents project_get lists"),
+  /** The 3D models the script names for this scene's words: the scene loads each of them. */
+  models: z
+    .array(z.string().regex(/^[A-Z][A-Za-z0-9]{1,39}$/))
+    .max(6)
+    .optional()
+    .describe("The 3D models the script names for this scene's words, by name. The scene loads each of them; a scene with models is of type r3f or blender"),
   /** Sound effects asked for when the scene was planned: by the person in their own script, or by the planner for something with a sound of its own. */
   sounds: z
     .array(

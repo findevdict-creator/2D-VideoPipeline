@@ -6,16 +6,20 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "../packages/core/src/config.js";
 import { ASSET_EXAMPLE, BLENDER_DIR } from "../packages/core/src/paths.js";
-import { builtFrom, saveModel, shareModel, usableInScenes } from "../packages/core/src/studio/models3d.js";
+import { builtFrom, modelPlan, planScriptModels, saveModel, shareModel, usableInScenes } from "../packages/core/src/studio/models3d.js";
+import { parseOwnScript, previewOwnScript, setOwnScript } from "../packages/core/src/studio/ownScript.js";
+import { scriptSections } from "../packages/core/src/studio/script.js";
+import { paragraphModels, scriptModels } from "../packages/core/src/studio/scriptModels.js";
+import { writeCameraGlb } from "./helpers/glb.js";
 import { blenderStatus, resolveBlenderPython } from "../packages/core/src/studio/renderers/blender.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
-import { findAsset, getAsset, listAssets } from "../packages/core/src/studio/store/assets.js";
+import { findAsset, getAsset, importAsset, listAssets } from "../packages/core/src/studio/store/assets.js";
 import { addChapter } from "../packages/core/src/studio/store/chapters.js";
 import { channelLibrary } from "../packages/core/src/studio/store/channels.js";
 import { createGroup, groupLibrary, moveVideo } from "../packages/core/src/studio/store/groups.js";
 import { createProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
-import { createRun } from "../packages/core/src/studio/store/runs.js";
-import { addScene, getScene, saveSpec, setSceneStatus } from "../packages/core/src/studio/store/scenes.js";
+import { createRun, listRuns } from "../packages/core/src/studio/store/runs.js";
+import { addScene, getScene, listScenes, saveSpec, setSceneStatus } from "../packages/core/src/studio/store/scenes.js";
 import { approveShared, findShared, listShared, listSharedRequests, planShared, readShared, sharedVersions } from "../packages/core/src/studio/store/shared.js";
 import { callTool } from "../packages/core/src/studio/tools/index.js";
 import { NoRenderOrchestrator } from "./helpers/orchestrator.js";
@@ -68,7 +72,7 @@ test("without Blender, no model is planned or built, and the person is told why"
   const run = createRun(studio, { projectId: project.id, kind: "bible", agent: "test" });
   const refused = await callTool({ studio, projectId: project.id, run, log: () => {} }, "shared_plan", { items: [{ name: "ToolBox", kind: "model", brief: "A toolbox with a lid that opens." }] });
   assert.equal(refused.ok, false);
-  assert.match(String(refused.output.refused), /No 3D model can be built here: 3D assets are built with Blender/);
+  assert.match(String(refused.output.refused), /ToolBox: 3D models are named in the script/);
   assert.throws(() => o.buildModel(project.id, "ToolBox", "A toolbox with a lid that opens."), /built with Blender, which is not set up/);
   const result = await saveModel(studio, project.id, { name: "ToolBox", code: LID_BOX, createdBy: "test" });
   assert.equal(result.saved, false);
@@ -175,13 +179,13 @@ print("ANGLES " + json.dumps({"angles": out, "animations": s.animations_of(root)
   studio.close();
 });
 
-test("the bible plans a model, the shared-parts stage builds it, and an approved model is shared with the project and the channel", needsBlender, async () => {
-  const studio = await tempStudio();
+test("the script names a model, the 3D models stage builds it, the scenes load it, and an approved model is shared with the project and the channel", needsBlender, async () => {
+  const studio = await tempStudio({ settings: { script: { fullFirst: true } } });
   const runner = new MockStudioRunner();
   runner.model3d = true;
   const o = new NoRenderOrchestrator(studio, runner);
   const group = createGroup(studio, { name: "Workshop" });
-  const project = createProject(studio, { description: "How a toolbox is packed", targetDurationSec: 60 });
+  const project = createProject(studio, { description: "How a toolbox is packed", targetDurationSec: 360 });
   await moveVideo(studio, project.id, group.id);
   const sibling = createProject(studio, { description: "How a drill works", targetDurationSec: 60 });
   await moveVideo(studio, sibling.id, group.id);
@@ -190,8 +194,20 @@ test("the bible plans a model, the shared-parts stage builds it, and an approved
   await o.idle();
   assert.equal(o.approveStage(project.id).stage, "bible");
   await o.idle();
-  assert.deepEqual(listShared(studio, project.id).map((s) => [s.name, s.kind]), [["ToolBox", "model"], ["TopicBadge", "component"]]);
+  // The bible plans no model: the script names them.
+  assert.deepEqual(listShared(studio, project.id).map((s) => [s.name, s.kind]), [["TopicBadge", "component"]]);
   assert.equal(o.approveStage(project.id).stage, "foundation");
+  await o.idle();
+  assert.equal(o.approveStage(project.id).stage, "script");
+  await o.idle();
+  assert.deepEqual(modelPlan(studio, project.id).models.map((m) => [m.name, m.parts, m.animations]), [["ToolBox", ["Box", "Lid"], ["Open"]]]);
+  // Approving the script lists the models, and nothing is built until the person starts it.
+  assert.equal(o.approveStage(project.id).stage, "models");
+  await o.idle();
+  assert.equal(findShared(studio, project.id, "ToolBox")!.currentVersion, 0);
+  assert.match(findShared(studio, project.id, "ToolBox")!.brief, /A red toolbox about 0\.5 m wide\. Parts scenes move, each named exactly: Box, Lid\./);
+  assert.deepEqual(o.stageStatus(project.id).waitingOn, ["The 3D model ToolBox has not been built yet."]);
+  o.startStage(project.id);
   await o.idle();
   const box = findShared(studio, project.id, "ToolBox")!;
   assert.equal(box.currentVersion, 1);
@@ -199,6 +215,11 @@ test("the bible plans a model, the shared-parts stage builds it, and an approved
   assert.equal(o.approveStage(project.id).stage, "chapters");
   assert.equal(findShared(studio, project.id, "ToolBox")!.status, "approved");
   await o.idle();
+  // The scene that says the paragraph the model is named under carries it, as a 3D scene.
+  const withModel = listScenes(studio, project.id).filter((s) => s.plan.models?.length);
+  assert.equal(withModel.length, 1);
+  assert.deepEqual(withModel[0]!.plan.models, ["ToolBox"]);
+  assert.ok(["r3f", "blender"].includes(withModel[0]!.type), withModel[0]!.type);
 
   // Shared with the project: every video in it gets a copy that carries the Python.
   const toProject = await shareModel(studio, project.id, "ToolBox", "project");
@@ -233,5 +254,82 @@ test("the bible plans a model, the shared-parts stage builds it, and an approved
   assert.equal(drill.status, "needs_review");
   assert.ok(findAsset(studio, sibling.id, drill.assetId!));
   assert.throws(() => o.buildModel(sibling.id, "PowerDrill", "A drill with a light"), /already built\. Ask for a change/);
+  studio.close();
+});
+
+const HARD_DISK_JSON = JSON.stringify({
+  title: "Inside a hard drive",
+  models: { "hard disk": { describe: "A 3.5-inch hard drive with its lid off", parts: ["Case", "Platter", "Arm"], animations: ["Spin"] }, Camera: { describe: "A small camera" } },
+  chapters: [
+    {
+      title: "The disc",
+      scenes: [
+        { narration: "Under the lid is a disc spinning seven thousand times a minute, faster than a car engine at full speed.", models: ["HardDisk"] },
+        { narration: "A thin arm swings across it and reads the disc without ever touching it at all.", models: ["HardDisk", "Camera"] },
+        { narration: "And all of it fits in the palm of your hand, sealed against every speck of dust.", models: ["Laptop"] },
+      ],
+    },
+  ],
+});
+
+test("a script names its 3D models the same way in JSON and in text, and they are never spoken", () => {
+  const preview = previewOwnScript(HARD_DISK_JSON);
+  assert.deepEqual(preview.models, ["HardDisk", "Camera", "Laptop"]);
+  assert.deepEqual(preview.modelProblems, [
+    "The 3D model Camera lists no parts, so scenes cannot move any piece of it. Add \"| parts: ...\" to the line that describes it, or leave it if it only ever stands still.",
+    "The 3D model Laptop is named but never described. Describe it once, where it is first used: [3D: Laptop | what it is and looks like | parts: ... | animations: ...].",
+  ]);
+  const parsed = parseOwnScript(HARD_DISK_JSON);
+  assert.deepEqual(parsed.paragraphs.map((p) => p.models), [["HardDisk"], ["HardDisk", "Camera"], ["Laptop"]]);
+  assert.ok(parsed.paragraphs.every((p) => !p.text.includes("3D")), "the tag lines are not narration");
+
+  // Typed by hand, or written by Claude, the line under a paragraph says the same.
+  const text = "Under the lid is a disc spinning seven thousand times a minute.\n[3D: hard disk | A 3.5-inch hard drive | parts: Case, Platter | animations: Spin]\n\nA thin arm swings across it.\n[3D: HardDisk]";
+  const own = parseOwnScript(text);
+  assert.deepEqual(own.paragraphs.map((p) => [p.text, p.models]), [
+    ["Under the lid is a disc spinning seven thousand times a minute.", ["HardDisk"]],
+    ["A thin arm swings across it.", ["HardDisk"]],
+  ]);
+  const { models, problems } = scriptModels(text);
+  assert.deepEqual(models, [{ name: "HardDisk", describe: "A 3.5-inch hard drive", parts: ["Case", "Platter"], animations: ["Spin"] }]);
+  assert.deepEqual(problems, []);
+  const [section] = scriptSections(`# Video\n\n## The disc\n\n${text}`);
+  assert.equal(section!.text, "Under the lid is a disc spinning seven thousand times a minute.\n\nA thin arm swings across it.");
+  assert.deepEqual(paragraphModels(section!.withModels!).map((p) => p.models), [["HardDisk"], ["HardDisk"]]);
+});
+
+test("the build list leaves out a model the video already has, and the bible is told models come from the script", async () => {
+  const studio = await tempStudio();
+  const project = createProject(studio, { description: "Inside a hard drive", targetDurationSec: 60 });
+  setOwnScript(studio, project.id, "Under the lid is a disc spinning seven thousand times a minute.\n[3D: Camera | A small camera | parts: Body]\n\nA thin arm swings across it and reads the disc without ever touching it.\n[3D: HardDisk | A hard drive | parts: Case]");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "models-"));
+  const camera = await importAsset(studio, project.id, writeCameraGlb(path.join(dir, "camera.glb")));
+  const plan = modelPlan(studio, project.id);
+  assert.deepEqual(plan.reused, [{ name: "Camera", assetId: camera.id, label: camera.label }]);
+  assert.deepEqual(plan.build, ["HardDisk"]);
+  if (BLENDER.available) {
+    planScriptModels(studio, project.id);
+    assert.deepEqual(listShared(studio, project.id).map((s) => [s.name, s.kind]), [["HardDisk", "model"]], "only the model it lacks goes on the list");
+  }
+  const run = createRun(studio, { projectId: project.id, kind: "bible", agent: "test" });
+  const refused = await callTool({ studio, projectId: project.id, run, log: () => {} }, "shared_plan", { items: [{ name: "HardDisk", kind: "model", brief: "A hard drive with its lid off." }] });
+  assert.match(String(refused.output.refused), /HardDisk: 3D models are named in the script/);
+  studio.close();
+});
+
+test("an imported script goes from the shared parts to the 3D models it names", needsBlender, async () => {
+  const studio = await tempStudio();
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const project = createProject(studio, { description: "Inside a hard drive", targetDurationSec: 60 });
+  setOwnScript(studio, project.id, HARD_DISK_JSON);
+  o.startStage(project.id);
+  await o.idle();
+  assert.equal(o.approveStage(project.id).stage, "bible");
+  await o.idle();
+  assert.equal(o.approveStage(project.id).stage, "foundation");
+  await o.idle();
+  assert.equal(o.approveStage(project.id).stage, "models", "an imported script has no script stage: its models come next");
+  assert.deepEqual(listShared(studio, project.id).filter((s) => s.kind === "model").map((s) => s.name).sort(), ["Camera", "HardDisk", "Laptop"]);
+  assert.equal(listRuns(studio, project.id, { active: true }).length, 0, "nothing is built until the person starts it");
   studio.close();
 });

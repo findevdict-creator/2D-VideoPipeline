@@ -105,7 +105,7 @@ export const MAX_DURATION_SEC = 3600;
 /** The shortest video a project can be for. */
 export const MIN_DURATION_SEC = 10;
 
-export const PROJECT_STAGES = ["outline", "bible", "foundation", "script", "chapters", "scenes", "assembly", "done"] as const;
+export const PROJECT_STAGES = ["outline", "bible", "foundation", "script", "models", "chapters", "scenes", "assembly", "done"] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
 /** The engines a 3D scene can be drawn with. */

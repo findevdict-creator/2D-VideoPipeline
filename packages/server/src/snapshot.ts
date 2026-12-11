@@ -32,7 +32,7 @@ import { continuesFrom, getScene, getVersion, listReviews, listScenes, listVersi
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions, type SharedAsset } from "@studio/core/studio/store/shared";
-import { modelBuilding } from "@studio/core/studio/models3d";
+import { modelBuilding, modelPlan } from "@studio/core/studio/models3d";
 import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
 import { LANGUAGES } from "@studio/core/studio/model/language";
@@ -332,6 +332,15 @@ export function channelSnapshot(studio: Studio, idOrSlug: string) {
 }
 
 /** A built 3D model as the shared-parts tab shows it. */
+function modelPlanView(studio: Studio, project: Project) {
+  if (project.mode === "story") return { models: [], problems: [] };
+  const plan = modelPlan(studio, project.id);
+  return {
+    models: plan.models.map((m) => ({ name: m.name, describe: m.describe, parts: m.parts, animations: m.animations, reused: plan.reused.find((r) => r.name === m.name)?.label ?? null })),
+    problems: plan.problems,
+  };
+}
+
 function builtModelView(studio: Studio, project: Project, part: SharedAsset) {
   const asset = part.assetId ? findAsset(studio, project.id, part.assetId) : undefined;
   const model = asset?.meta.model as ModelInfo | undefined;
@@ -514,6 +523,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     })),
     /** Whether Claude can build 3D models in Blender here, and if not, why. */
     modelBuilding: modelBuilding(studio),
+    /** The 3D models the script names: which the video already has, which are built, and what the script leaves unsaid. */
+    modelPlan: modelPlanView(studio, project),
     sharedRequests: listSharedRequests(studio, project.id, "open"),
     assets: listAssets(studio, project.id).map((a) => {
       const thumb = a.kind === "model" ? modelThumbnail(studio, project, a) : a.kind === "document" ? pageThumbnail(studio, a) : null;

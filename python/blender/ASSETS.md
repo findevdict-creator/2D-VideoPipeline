@@ -6,6 +6,11 @@ saved as one of the video's assets: a `.blend` file with a `.glb` copy. Blender 
 with `s.model("<asset id>")` and three.js scenes with `<Model asset="<asset id>">`, exactly as
 they load a model the person made.
 
+The script names the assets the video needs, under the paragraphs that show them:
+`[3D: HardDisk | what it is | parts: Case, Platter | animations: Spin]`. The brief you build
+from is written from that line: build every part and animation it names, with exactly those
+names, because the scenes of those paragraphs move and play them by name.
+
 The asset is built in an empty Blender file, without a window, by the same Blender that
 renders Blender scenes. The person looks at it from four sides and approves it before any
 scene may use it.

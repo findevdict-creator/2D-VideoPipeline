@@ -74,7 +74,7 @@ export class MockStudioRunner implements StudioRunner {
   sfx = true;
   /** Give the video a recurring character. Left unset, it follows whether the description asks for one. */
   character?: boolean;
-  /** Plan a 3D model for the bible to build in Blender. Left unset, it follows whether the description asks for a "3D model". */
+  /** Name a 3D model in the script, to be built in Blender. Left unset, it follows whether the description asks for a "3D model". */
   model3d?: boolean;
   /** What a research run proposes. Left unset, a fixed sample at example.com. Tests point it at their own stand-in for the web. */
   researchItems?: { kind: string; url: string; pageUrl?: string; title: string; from?: string; why: string; licence?: string; creator?: string }[];
@@ -268,10 +268,8 @@ export class MockStudioRunner implements StudioRunner {
           markdown: `# Bible\n\n## Voice\n\nFriendly and exact. Short sentences.\n\n## Look\n\nDeep blue backgrounds, light text, one accent colour for the thing being explained.\n\n## Motion\n\nThings fade and rise in over half a second. Backgrounds never move.\n\n## Recurring things\n\n- TopicBadge: a rounded badge that names the idea on screen.\n\n## Glossary\n\nNone yet.${notes ? `\n\n_Revised: ${notes}_` : ""}`,
         });
         const withCharacter = this.character ?? /\b(character|mascot|presenter)\b/i.test(project.description);
-        const withModel = this.model3d ?? /\b3d model\b/i.test(project.description);
         await call("shared_plan", {
           items: [
-            ...(withModel ? [{ name: "ToolBox", kind: "model", brief: "A red toolbox about 0.5 m wide. Parts: Box, Lid. Animations: Open (1 s), the lid swings up." }] : []),
             { name: "TopicBadge", brief: "A rounded badge with a short label. Props: label, x, y, progress (0 to 1 entrance)." },
             ...(withCharacter
               ? [{ name: "Guide", kind: "character", brief: "The video's guide: a round-headed figure in a jacket of the primary colour. Poses: stand, point, wave. Expressions: calm, happy, surprised." }]
@@ -300,10 +298,18 @@ export class MockStudioRunner implements StudioRunner {
         await call("document_read", { kind: "outline" });
         await call("document_read", { kind: "bible" });
         const chapters = info.chapters as { title: string; position: number }[];
+        // The script names a 3D model under the first paragraph when Blender can build it and a 3D scene can show it.
+        const types = Object.keys((info.sceneTypes ?? {}) as Record<string, unknown>);
+        const withModel = (this.model3d ?? /\b3d model\b/i.test(project.description)) && Boolean((info.buildingModels as { canBuild?: boolean } | undefined)?.canBuild) && (types.includes("r3f") || types.includes("blender"));
+        const paragraphs = (position: number) => {
+          const lines = sampleLines(project.description, position, this.scenesPerChapter);
+          if (withModel && position === 1) lines[0] = `${lines[0]}\n[3D: ToolBox | A red toolbox about 0.5 m wide | parts: Box, Lid | animations: Open]`;
+          return lines;
+        };
         // A paragraph for each scene to come, so the scene lists can be cut from it.
         const saved = await call("document_save", {
           kind: "script",
-          markdown: `# ${project.title}\n\n${chapters.map((c) => `## ${c.title}\n\n${sampleLines(project.description, c.position, this.scenesPerChapter).join("\n\n")}`).join("\n\n")}${notes ? `\n\nAnd one thing more, as you asked: ${notes}` : ""}`,
+          markdown: `# ${project.title}\n\n${chapters.map((c) => `## ${c.title}\n\n${paragraphs(c.position).join("\n\n")}`).join("\n\n")}${notes ? `\n\nAnd one thing more, as you asked: ${notes}` : ""}`,
         });
         text = `Wrote the script for ${chapters.length} chapters, version ${saved.version}.`;
         break;
@@ -317,7 +323,10 @@ export class MockStudioRunner implements StudioRunner {
         const read = await call("document_read", { kind: "script" });
         const script = read.yourChapter as string | undefined;
         // The person's own notes on a paragraph's picture, its last frame and its transition go with its scene.
-        const own = new Map(((read.yourParagraphs ?? []) as { narration: string; visualNote?: string; endsOn?: string; transition?: string; sounds?: { cue: string; at?: string; volume?: number }[] }[]).map((p) => [p.narration, p]));
+        const own = new Map(((read.yourParagraphs ?? []) as { narration: string; visualNote?: string; endsOn?: string; transition?: string; sounds?: { cue: string; at?: string; volume?: number }[]; models?: string[] }[]).map((p) => [p.narration, p]));
+        // The 3D models the script names go with the scenes that say those words, as 3D scenes.
+        const named = new Map<string, string[]>([...((read.modelsByParagraph ?? []) as { narration: string; models: string[] }[]).map((p) => [p.narration, p.models] as [string, string[]]), ...[...own.values()].filter((p) => p.models?.length).map((p) => [p.narration, p.models!] as [string, string[]])]);
+        const types3d = Object.keys((info.sceneTypes ?? {}) as Record<string, unknown>).filter((t) => t === "r3f" || t === "blender");
         const lines = sampleLines(project.description, chapter.position, this.scenesPerChapter);
         const said = script && !notes ? script.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : lines;
         const scenes = [
@@ -336,6 +345,8 @@ export class MockStudioRunner implements StudioRunner {
             : []),
         ];
         const planned = scenes.map((scene, i) => {
+          const models = named.get(scene.narration);
+          if (models?.length && types3d.length) scene = { ...scene, type: types3d[0]!, models } as typeof scene;
           const note = own.get(scene.narration);
           if (!note) return scene;
           // A picture carries on only from one whose last frame is known.

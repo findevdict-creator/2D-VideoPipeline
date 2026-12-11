@@ -63,7 +63,7 @@ const tabsOf = (snap: Snapshot) =>
   );
 const setupOf = (snap: Snapshot) => (snap.project.mode === "story" ? STORY_SETUP : SETUP);
 
-const HOME_TAB: Record<string, Tab> = { outline: "plan", bible: "plan", foundation: "shared", script: "plan", chapters: "scenes", scenes: "scenes", assembly: "video", done: "video" };
+const HOME_TAB: Record<string, Tab> = { outline: "plan", bible: "plan", foundation: "shared", script: "plan", models: "shared", chapters: "scenes", scenes: "scenes", assembly: "video", done: "video" };
 
 export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
   const { go } = useRoute();
@@ -430,7 +430,7 @@ function UsageBanner({ usage }: { usage: NonNullable<Snapshot["usage"]> }) {
 // ---------- The stage: where the project stands and what it needs from you ----------
 
 /** The stage whose work is one Claude run, and the kind of run it is. */
-const STAGE_RUN: Record<string, string> = { outline: "outline", bible: "bible", foundation: "foundation", script: "script", chapters: "chapter" };
+const STAGE_RUN: Record<string, string> = { outline: "outline", bible: "bible", foundation: "foundation", script: "script", models: "foundation", chapters: "chapter" };
 
 /** True when the coherence check of the narration as it stands found a join that breaks or something serious. */
 const seams = (snap: Snapshot) => snap.coherence.current && snap.coherence.check?.verdict === "seams";
@@ -441,7 +441,10 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
   const { stage } = snap;
   // A video that skips the script has no such step to show.
   const w = wordsOf(snap.project.mode);
-  const steps = stagesOf(snap.project.mode).filter((s) => s.stage !== "script" || (!snap.ownScript && (snap.scriptFirst || stage.stage === "script" || snap.documents.script)));
+  const steps = stagesOf(snap.project.mode)
+    .filter((s) => s.stage !== "script" || (!snap.ownScript && (snap.scriptFirst || stage.stage === "script" || snap.documents.script)))
+    // The 3D models step is there only when the script names models that can be built.
+    .filter((s) => s.stage !== "models" || stage.stage === "models" || (snap.modelBuilding.ready && snap.modelPlan.models.length > 0));
   const at = steps.findIndex((s) => s.stage === stage.stage);
   const done = stage.stage === "done";
   const slug = snap.project.slug;
@@ -499,6 +502,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           {stage.stage === "chapters" && snap.scriptRevision.canRevise && !working && (
             <p className="muted small">{w.story ? "“Ask for changes” here rewrites the shot lists. To change the lines themselves, use Story → Screenplay." : "“Ask for changes” here rewrites the scene lists. To change the wording of the script itself, use Plan → Script."}</p>
           )}
+          {(stage.stage === "models" || (stage.stage === "script" && !working)) && snap.modelBuilding.ready && snap.modelPlan.models.length > 0 && <ScriptModels snap={snap} building={stage.stage === "models"} />}
           {stage.stage === "scenes" && !ready && <p>Open a {w.scene} to watch it, then approve it or say what should change. Each {w.scene} is rebuilt on its own.</p>}
           {reopen.reopened && (
             <p className="notice">
@@ -549,7 +553,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             )}
             {(stuck || sceneWork || cutShort) && (
               <button className={`btn ${ready ? "" : "btn-primary"}`} disabled={busy} onClick={() => act(() => startStage(snap))}>
-                {sceneWork ? `Build the remaining ${w.scenes}` : cutShort ? "Continue" : waitingToStart ? "Start the outline" : "Start"}
+                {sceneWork ? `Build the remaining ${w.scenes}` : cutShort ? "Continue" : waitingToStart ? "Start the outline" : stage.stage === "models" ? "Build the 3D models" : "Start"}
               </button>
             )}
           </div>
@@ -568,6 +572,42 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
         />
       )}
     </section>
+  );
+}
+
+/** The 3D models the script names: the build list the person looks over before anything is built, and what each one reuses. */
+function ScriptModels({ snap, building }: { snap: Snapshot; building: boolean }) {
+  const { models, problems } = snap.modelPlan;
+  const built = (name: string) => snap.shared.find((s) => s.kind === "model" && s.name === name);
+  return (
+    <div className="script-models">
+      <p>
+        {building
+          ? "The script names these 3D models. Those the video already has are used as they are; the rest are built in Blender, one at a time, and each waits for your approval under Shared parts before any scene list is written."
+          : "This script names 3D models. When you approve it, they are listed here for you to look over before anything is built."}
+      </p>
+      <ul className="waiting">
+        {models.map((m) => {
+          const part = built(m.name);
+          const state = m.reused ? `uses ${m.reused}` : !part ? "to be built" : part.status === "approved" ? "built and approved" : part.currentVersion ? "built, waiting for you" : "to be built";
+          return (
+            <li key={m.name}>
+              <strong>{m.name}</strong> ({state}){m.describe ? `: ${m.describe}` : ""}
+              {m.parts.length ? <span className="muted small"> Parts: {m.parts.join(", ")}.</span> : null}
+              {m.animations.length ? <span className="muted small"> Animations: {m.animations.join(", ")}.</span> : null}
+            </li>
+          );
+        })}
+      </ul>
+      {problems.length > 0 && (
+        <div className="notice">
+          {problems.map((p) => (
+            <p key={p} className="small">{p}</p>
+          ))}
+        </div>
+      )}
+      {building && <p className="muted small">To drop a model or change what it is, change the script: the list follows it.</p>}
+    </div>
   );
 }
 
