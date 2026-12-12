@@ -5,7 +5,7 @@ import { listen, type Stage } from "./api";
 
 export const STAGES: { stage: Stage; name: string }[] = [
   { stage: "outline", name: "Outline" },
-  { stage: "bible", name: "Bible" },
+  { stage: "bible", name: "Style guide" },
   { stage: "foundation", name: "Shared parts" },
   { stage: "script", name: "Script" },
   { stage: "models", name: "3D models" },
@@ -44,8 +44,8 @@ export function wordsOf(mode: string | undefined) {
     Chapters: story ? "Sequences" : "Chapters",
     script: story ? "screenplay" : "script",
     Script: story ? "Screenplay" : "Script",
-    bible: story ? "story bible" : "bible",
-    Bible: story ? "Story bible" : "Bible",
+    bible: story ? "story bible" : "style guide",
+    Bible: story ? "Story bible" : "Style guide",
     outline: story ? "story outline" : "outline",
     Outline: story ? "Story outline" : "Outline",
     sceneList: story ? "shot list" : "scene list",
@@ -134,7 +134,7 @@ export function closedMidRun(run: { status: string; error?: string | null } | un
 
 export const RUN_KIND: Record<string, string> = {
   outline: "Outline",
-  bible: "Bible",
+  bible: "Style guide",
   foundation: "Shared parts",
   script: "Script",
   chapter: "Scene list",

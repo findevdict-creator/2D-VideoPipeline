@@ -195,7 +195,7 @@ const fileName = (title: string, ext: string) => `${title.replace(/[^\p{L}\p{N}]
 export async function addLink(studio: Studio, projectId: string, opts: AddLinkOptions): Promise<{ asset: Asset; thumbnail?: Asset; warnings: string[] }> {
   const url = checkUrl(opts.url);
   const already = listAssets(studio, projectId, "document").find((a) => linkInfo(a)?.url === url.toString());
-  if (already) throw new Error(`That link is already under Assets, as "${already.label}". Remove it first to fetch it again.`);
+  if (already) throw new Error(`That link is already under Files, as "${already.label}". Remove it first to fetch it again.`);
   const warnings: string[] = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-link-"));
   try {

@@ -204,7 +204,7 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
   return (
     <aside className="side" hidden={hidden} aria-label="The studio">
       <div className="side-scroll">
-        <SideLink to="/" name={story ? "All stories" : "All projects"} on={path === "/"} icon="home" />
+        <SideLink to="/" name="Home" on={path === "/"} icon="home" />
         <div ref={slot} />
         <div className="side-heading">Channels and projects</div>
         {data?.channels.map((c) => {

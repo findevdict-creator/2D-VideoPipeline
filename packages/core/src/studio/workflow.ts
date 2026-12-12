@@ -80,8 +80,8 @@ The task was:
 
 const ABOUT: Record<Project["stage"], string> = {
   outline: "The outline: what the video explains, and its chapters.",
-  bible: "The bible: the voice, the look, and the things that recur.",
-  foundation: "Shared components: recurring things, built once before any scene.",
+  bible: "The style guide: the voice, the look, the colours, and the things that recur.",
+  foundation: "Shared parts: the components and characters that recur, built once before any scene.",
   script: "The script: every word of the narration, written as one piece before any scene is planned.",
   models: "3D models: the objects the script names, built in Blender before any scene is planned.",
   chapters: "The scene list: every scene's narration and what it shows.",
@@ -114,7 +114,8 @@ export const storyWords = (text: string): string =>
     .replace(/\bchapters\b/g, "sequences")
     .replace(/\bchapter\b/g, "sequence")
     .replace(/\bThe script\b/g, "The screenplay")
-    .replace(/\bThe bible\b/g, "The story bible");
+    .replace(/\bThe style guide\b/g, "The story bible")
+    .replace(/\bthe style guide\b/g, "the story bible");
 
 /**
  * Starts and follows the work: Claude runs, renders and assembly, each in a lane that
@@ -447,9 +448,9 @@ export class Orchestrator {
         else if (hasOwnScript(studio, projectId) && !ownScriptCut(studio, projectId)) waitingOn.push("Your script has not been cut into chapters as it stands now. Start the outline again.");
         break;
       case "bible":
-        if (waitsForLook(studio, projectId)) waitingOn.push(`This Short uses the look of "${longVideoOf(studio, project)?.title}", whose bible and shared parts are not approved yet. It carries on by itself once they are.`);
-        else if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The bible has not been written yet.");
-        else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The bible has not been written again from the new outline yet.");
+        if (waitsForLook(studio, projectId)) waitingOn.push(`This Short uses the look of "${longVideoOf(studio, project)?.title}", whose style guide and shared parts are not approved yet. It carries on by itself once they are.`);
+        else if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The style guide has not been written yet.");
+        else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The style guide has not been written again from the new outline yet.");
         break;
       case "foundation":
         if (project.mode === "story") {
@@ -540,7 +541,7 @@ export class Orchestrator {
     // Held Short first, a video still gets its bible and shared parts, because its Shorts are drawn with them.
     if (project.shortFirst === "held" && project.stage !== "bible" && project.stage !== "foundation") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on.");
     if (waitsForLook(studio, projectId)) {
-      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's bible and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own under Plan.`);
+      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's style guide and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own under Plan.`);
       return this.startStage(projectId, notes, opts);
     }
     const review = (kind: "outline" | "bible") => {
@@ -826,7 +827,7 @@ export class Orchestrator {
       case "foundation":
         if (getProject(studio, projectId).mode === "story") {
           const cast = listCast(studio, projectId);
-          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Assets first.");
+          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast and files first.");
           for (const member of cast) if (!member.card.approved) approveCard(studio, member.assetId);
         }
         for (const s of listShared(studio, projectId)) if (s.status !== "approved") approveShared(studio, projectId, s.name, notes);

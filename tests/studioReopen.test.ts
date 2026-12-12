@@ -49,7 +49,7 @@ test("the outline can be reopened while no scene is built, and kept as it was", 
 
   // The confirmation names what approving a new outline would have written again.
   let info = reopenInfo(studio, project.id);
-  assert.deepEqual([info.allowed, info.reopened, info.redo], [true, false, ["the bible", "1 shared component", "the script", "the scene lists of 3 chapters (9 scenes)"]]);
+  assert.deepEqual([info.allowed, info.reopened, info.redo], [true, false, ["the style guide", "1 shared part", "the script", "the scene lists of 3 chapters (9 scenes)"]]);
   assert.deepEqual(projectSnapshot(studio, o, project.slug).reopen, info);
 
   // Reopening removes nothing: the outline is a draft again and everything after it stays.

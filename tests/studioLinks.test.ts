@@ -97,7 +97,7 @@ test("an article's link becomes a document the video is about, and pages that ca
     const [source] = listSources(studio, project.id);
     assert.deepEqual([source!.use, source!.from, source!.whatToDoWithIt], ["source", `${web.base}/tide-pools`, "Explain the three ways of waiting."]);
 
-    await assert.rejects(addLink(studio, project.id, { url: `${web.base}/tide-pools` }), /already under Assets, as "How tide pools survive/);
+    await assert.rejects(addLink(studio, project.id, { url: `${web.base}/tide-pools` }), /already under Files, as "How tide pools survive/);
     await assert.rejects(addLink(studio, project.id, { url: `${web.base}/members-only` }), /refused to hand the page to the studio \(403\).*print it to PDF, and add the PDF here/s);
     await assert.rejects(addLink(studio, project.id, { url: `${web.base}/app-shell` }), /gave almost no text.*print it to PDF/s);
     await assert.rejects(addLink(studio, project.id, { url: `${web.base}/gone` }), /answered 404 for that address/);

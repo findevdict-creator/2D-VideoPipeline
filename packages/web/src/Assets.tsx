@@ -129,7 +129,7 @@ function CopyAssets({ slug }: { slug: string }) {
   if (!sources) {
     return (
       <>
-        <p className="muted small">Use a file you already added somewhere else: in another video, or in the shared assets of any project. It is copied here with its name and its notes.</p>
+        <p className="muted small">Use a file you already added somewhere else: in another video, or in the files of any project or channel. It is copied here with its name and its notes.</p>
         <button className="btn" disabled={busy} onClick={load}>
           {busy ? "Looking…" : "Show what there is"}
         </button>
@@ -259,7 +259,7 @@ function GeneratedImages({ snap, slug, shared }: { snap: Snapshot; slug: string;
     <section>
       <label className="check">
         <input type="checkbox" checked={im.enabled} disabled={busy} onChange={(e) => act(() => api.allowImages(slug, e.target.checked), e.target.checked ? "Generated images are allowed here" : "Generated images are off here")} />
-        {shared ? "Allow making AI-generated images here, as shared assets" : "Allow AI-generated images in this video"}
+        {shared ? "Allow making AI-generated images here, as project files" : "Allow AI-generated images in this video"}
       </label>
       <p className="muted small">
         Off: Claude draws everything in code and uses only the files you add. On: Claude may also make pictures with Google's image model ({im.model}) for image scenes, and you can ask for one here. Each image

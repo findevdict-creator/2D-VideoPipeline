@@ -322,7 +322,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           {shortsPlan === "with" && <p className="muted small">Claude plans each Short around a different angle of this description. They are made alongside the full video, drawn with its characters and shared parts, and listed inside it under Shorts.</p>}
           {shortsPlan === "first" && (
             <p className="muted small">
-              The outline is written for the full video. Once you approve it, the Shorts are planned from it. The full video goes on only as far as its bible and shared parts, so the Shorts are drawn with the same characters and diagrams, and then waits. “Make the full video”
+              The outline is written for the full video. Once you approve it, the Shorts are planned from it. The full video goes on only as far as its style guide and shared parts, so the Shorts are drawn with the same characters and diagrams, and then waits. “Make the full video”
               continues it later from the same outline, research and assets.
             </p>
           )}

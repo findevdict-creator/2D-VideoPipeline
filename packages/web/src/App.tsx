@@ -46,7 +46,7 @@ function StudioSettingsPage() {
   return (
     <main className="page">
       <Crumbs>
-        <Link to="/">Projects</Link> <span>›</span> <span>Global settings</span>
+        <Link to="/">Home</Link> <span>›</span> <span>Global settings</span>
       </Crumbs>
       <PageBar title="Global settings" meta="What every project and video follows unless it sets its own" />
       <SettingsForm level="studio" />
@@ -66,9 +66,9 @@ function HomePage() {
   return (
     <main className="page">
       <Crumbs>
-        <span>{story ? "Stories" : "Projects"}</span>
+        <span>Home</span>
       </Crumbs>
-      <PageBar title={story ? "Your stories" : "Your projects"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
+      <PageBar title={story ? "Your stories" : "Home"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
       <p className="muted lead">
         {story
           ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “New project” in the sidebar."
@@ -166,7 +166,7 @@ function GroupCard({ group }: { group: GroupSummary }) {
       {group.description && <p className="clamp muted small">{group.description}</p>}
       <span className="muted small">
         {long === 1 ? "1 video" : `${long} videos`}
-        {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`} · {ago(group.updatedAt)}
+        {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 project file" : `${group.sharedAssets} project files`} · {ago(group.updatedAt)}
       </span>
     </Link>
   );
@@ -177,7 +177,7 @@ function GroupCard({ group }: { group: GroupSummary }) {
 const GROUP_TABS = [
   { id: "backlog", name: "Backlog" },
   { id: "videos", name: "Videos" },
-  { id: "assets", name: "Shared assets" },
+  { id: "assets", name: "Project files" },
   { id: "settings", name: "Settings" },
 ] as const;
 
@@ -195,7 +195,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
     return (
       <main className="page">
         <p className="notice notice-bad">{missing}</p>
-        <Link to="/">Back to your projects</Link>
+        <Link to="/">Back to Home</Link>
       </main>
     );
   }
@@ -219,19 +219,19 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   // The same sections in the sidebar and, while it is hidden, as tabs.
   const tabs = GROUP_TABS.map((t) => ({
     id: t.id,
-    name: story && t.id === "videos" ? "Stories" : story && t.id === "assets" ? "Shared cast and assets" : t.name,
+    name: story && t.id === "videos" ? "Stories" : story && t.id === "assets" ? "Shared cast and files" : t.name,
     count: t.id === "settings" ? undefined : t.id === "videos" ? inWork.length : t.id === "backlog" ? waiting.length : group.sharedAssets,
   }));
   const remove = () => {
-    if (!confirm(`Remove the project “${group.name}”? Its ${data.videos.length === 1 ? "video is" : `${data.videos.length} videos are`} kept, in no project. Its shared assets are removed; copies already in videos stay.`)) return;
+    if (!confirm(`Remove the project “${group.name}”? Its ${data.videos.length === 1 ? "video is" : `${data.videos.length} videos are`} kept, in no project. Its project files are removed; copies already in videos stay.`)) return;
     void act(async () => (await api.deleteGroup(slug), go("/")));
   };
   return (
     <main className="page">
       <Crumbs>
-        <Link to="/">Projects</Link> <span>›</span> <Link to={`/c/${encodeURIComponent(data.channel.slug)}`}>{data.channel.name}</Link> <span>›</span> <span>{group.name}</span>
+        <Link to="/">Home</Link> <span>›</span> <Link to={`/c/${encodeURIComponent(data.channel.slug)}`}>{data.channel.name}</Link> <span>›</span> <span>{group.name}</span>
       </Crumbs>
-      <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${group.videos === 1 ? "1 video" : `${group.videos} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 shared asset" : `${group.sharedAssets} shared assets`}`}>
+      <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${group.videos === 1 ? "1 video" : `${group.videos} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 project file" : `${group.sharedAssets} project files`}`}>
         {!editing && (
           <button
             className="btn btn-quiet"
@@ -311,7 +311,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
                   <button className="btn btn-primary" onClick={() => setAdding(true)}>
                     {story ? "New story in this project" : "New video in this project"}
                   </button>
-                  <span className="muted small">{story ? "A new story starts with the project's shared cast already in it." : "A new video starts with the project's shared assets already in it."}</span>
+                  <span className="muted small">{story ? "A new story starts with the project's shared cast already in it." : "A new video starts with the project's files already in it."}</span>
                 </>
               ) : undefined
             }
@@ -343,7 +343,7 @@ function SharedAssets({ slug, story }: { slug: string; story?: boolean }) {
 const CHANNEL_TABS = [
   { id: "projects", name: "Projects" },
   { id: "branding", name: "Intro and outro" },
-  { id: "assets", name: "Channel assets" },
+  { id: "assets", name: "Channel files" },
   { id: "settings", name: "Settings" },
 ] as const;
 
@@ -359,7 +359,7 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
     return (
       <main className="page">
         <p className="notice notice-bad">{missing}</p>
-        <Link to="/">Back to your projects</Link>
+        <Link to="/">Back to Home</Link>
       </main>
     );
   }
@@ -375,15 +375,15 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
   const base = `/c/${encodeURIComponent(slug)}`;
   const tabs = CHANNEL_TABS.map((t) => ({ ...t, count: t.id === "projects" ? channel.projects : t.id === "assets" ? channel.assets : undefined }));
   const remove = () => {
-    if (!confirm(`Remove the channel “${channel.name}”? Its assets, intro and outro are removed. Copies already in videos stay.`)) return;
+    if (!confirm(`Remove the channel “${channel.name}”? Its files, intro and outro are removed. Copies already in videos stay.`)) return;
     void act(async () => (await api.deleteChannel(slug), go("/")), "Channel removed");
   };
   return (
     <main className="page">
       <Crumbs>
-        <Link to="/">Projects</Link> <span>›</span> <span>{channel.name}</span>
+        <Link to="/">Home</Link> <span>›</span> <span>{channel.name}</span>
       </Crumbs>
-      <PageBar title={channel.name} meta={`${channel.description ? `${channel.description} · ` : ""}${channel.projects === 1 ? "1 project" : `${channel.projects} projects`} · ${channel.videos === 1 ? "1 video" : `${channel.videos} videos`} · ${channel.assets === 1 ? "1 asset" : `${channel.assets} assets`}`}>
+      <PageBar title={channel.name} meta={`${channel.description ? `${channel.description} · ` : ""}${channel.projects === 1 ? "1 project" : `${channel.projects} projects`} · ${channel.videos === 1 ? "1 video" : `${channel.videos} videos`} · ${channel.assets === 1 ? "1 file" : `${channel.assets} files`}`}>
         {!editing && (
           <button
             className="btn btn-quiet"
@@ -468,7 +468,7 @@ function Branding({ data, slug, onChanged }: { data: ChannelSnapshot; slug: stri
   return (
     <>
       <p className="muted small">
-        Choose a picture, such as the logo, or a short clip from the <Link to={`${base}/assets`}>channel assets</Link>. They are joined on whenever a whole video is put together or exported. A picture stays on screen for a few seconds and a clip plays for its own length; both are set under <Link to={`${base}/settings`}>Settings</Link>, Output, where a project or a single video can also leave them off. Shorts go without unless you switch them on there.
+        Choose a picture, such as the logo, or a short clip from the <Link to={`${base}/assets`}>channel files</Link>. They are joined on whenever a whole video is put together or exported. A picture stays on screen for a few seconds and a clip plays for its own length; both are set under <Link to={`${base}/settings`}>Settings</Link>, Output, where a project or a single video can also leave them off. Shorts go without unless you switch them on there.
       </p>
       <div className="bumper-grid">
         {slots.map(({ slot, name, does, chosen }) => (
@@ -494,7 +494,7 @@ function Branding({ data, slug, onChanged }: { data: ChannelSnapshot; slug: stri
       </div>
       {!data.bumperChoices.length && (
         <p className="notice">
-          The channel has no picture or clip yet. Add the logo or an intro clip under <Link to={`${base}/assets`}>Channel assets</Link>, then choose it here.
+          The channel has no picture or clip yet. Add the logo or an intro clip under <Link to={`${base}/assets`}>Channel files</Link>, then choose it here.
         </p>
       )}
     </>

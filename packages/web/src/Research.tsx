@@ -44,7 +44,7 @@ export function ResearchTab({ snap, slug }: { snap: Snapshot; slug: string }) {
     await act(async () => {
       const done = await api.importResearch(slug, chosen.map((i) => i.id));
       setPicked(new Set());
-      if (done.added.length) toast(`${done.added.length === 1 ? "1 file was" : `${done.added.length} files were`} added under Assets.`, "good");
+      if (done.added.length) toast(`${done.added.length === 1 ? "1 file was" : `${done.added.length} files were`} added under Files.`, "good");
       if (done.failed.length) toast(`${done.failed.length === 1 ? "1 could not" : `${done.failed.length} could not`} be fetched. The reason is shown with each.`);
     });
     setFetching(false);
@@ -131,7 +131,7 @@ export function ResearchTab({ snap, slug }: { snap: Snapshot; slug: string }) {
                   <button className="btn btn-quiet" disabled={busy || !chosen.length} onClick={() => act(async () => (await api.dismissResearch(slug, chosen.map((i) => i.id)), setPicked(new Set())))}>
                     Dismiss selected
                   </button>
-                  <span className="muted small grow">Imported files appear under Assets, where each can be described, marked or removed.</span>
+                  <span className="muted small grow">Imported files appear under Files, where each can be described, marked or removed.</span>
                 </div>
               )}
               {dismissed.length > 0 && (
@@ -159,7 +159,7 @@ export function ResearchTab({ snap, slug }: { snap: Snapshot; slug: string }) {
               <div className="row">
                 <h3 className="grow">Research brief</h3>
                 {found.briefKept ? (
-                  <Chip tone="good">Kept under Assets</Chip>
+                  <Chip tone="good">Kept under Files</Chip>
                 ) : (
                   <>
                     {found.briefSkipped && <Chip>Left out of the outline</Chip>}

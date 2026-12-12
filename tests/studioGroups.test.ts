@@ -87,7 +87,7 @@ test("a project groups videos, and its shared assets reach every video in it", a
     const loose = await ok("POST", "/api/projects", { description: DESCRIPTION, targetDurationSec: 60, aspect: "16:9", start: false });
     const { sources } = await ok("GET", `/api/projects/${loose.slug}/sources`);
     const library = sources.find((s: any) => s.shared);
-    assert.equal(library.name, "Shared assets of Physics channel");
+    assert.equal(library.name, "Files of the project Physics channel");
     assert.equal(library.assets.length, 2);
     await ok("POST", `/api/projects/${loose.slug}/assets/copy`, { assetIds: [library.assets[0].id] });
     assert.equal((await ok("GET", `/api/projects/${loose.slug}`)).assets.length, 1);

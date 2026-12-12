@@ -240,11 +240,11 @@ async function importImage(studio: Studio, projectId: string, item: ResearchItem
   let mime = sniffMime(got.body);
   if (!mime && (got.type.includes("html") || got.body.subarray(0, 200).toString("latin1").toLowerCase().includes("<html"))) {
     const picture = pictureOnPage(got.body.toString("utf8"), got.url);
-    if (!picture) throw new Error("That address is a page, not a picture, and the page names no picture of its own. Open it, save the picture and add it under Assets.");
+    if (!picture) throw new Error("That address is a page, not a picture, and the page names no picture of its own. Open it, save the picture and add it under Files.");
     got = await fetchBytes(check(picture.toString()), allowLocal);
     mime = sniffMime(got.body);
   }
-  if (!mime || !EXT[mime]) throw new Error("What came back is not a PNG, JPEG or WebP picture. Open the page, save the picture and add it under Assets.");
+  if (!mime || !EXT[mime]) throw new Error("What came back is not a PNG, JPEG or WebP picture. Open the page, save the picture and add it under Files.");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-research-"));
   try {
     const tmp = path.join(dir, `${item.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "picture"}${EXT[mime]}`);
