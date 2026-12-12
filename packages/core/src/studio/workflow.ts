@@ -15,7 +15,7 @@ import { answerGate } from "./answer.js";
 import { approveCard, cardProblems, listCast } from "./cartoon.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
-import { hasOwnScript, ownScriptCut } from "./ownScript.js";
+import { hasOwnScript, ownScript, ownScriptCut } from "./ownScript.js";
 import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
@@ -102,6 +102,11 @@ const ABOUT_STORY: Record<Project["stage"], string> = {
   assembly: "The video: every approved shot joined together.",
   done: "The story is finished.",
 };
+
+/** The points the checks found in the person's own script that they have neither fixed nor kept as written. */
+export function ownScriptWaitsForYou(studio: Studio, projectId: string): number {
+  return ownScript(studio, projectId)?.flags.filter((f) => !f.accepted).length ?? 0;
+}
 
 /** What a stage waits on, said in a story's words. */
 export const storyWords = (text: string): string =>
@@ -554,7 +559,7 @@ export class Orchestrator {
         if (project.description.trim().length < 10) throw new Error("Describe the video in at least a sentence before its outline is started. Its Brief tab is where the description is written.");
         this.settleResearch(projectId, opts.skipResearch === true);
         review("outline");
-        return [this.startRun({ projectId, kind: "outline", notes })];
+        return [this.startRun({ projectId, kind: "outline", notes }, (finished) => this.afterOwnScriptOutline(finished))];
       case "bible":
         review("bible");
         return [this.startRun({ projectId, kind: "bible", notes })];
@@ -593,6 +598,26 @@ export class Orchestrator {
         return [];
       default:
         return [];
+    }
+  }
+
+  /**
+   * The outline of the person's own script only says where its chapters begin: the words are
+   * theirs and already settled, so there is nothing to judge, and it is approved by itself.
+   * It stops for the person only when there is something to decide: the script has points
+   * they have not looked at yet, the outline was reopened, or the cut did not work out.
+   */
+  private afterOwnScriptOutline(run: AgentRun): void {
+    const { studio } = this;
+    if (run.status !== "done" || this.stopped) return;
+    const project = getProject(studio, run.projectId);
+    if (project.stage !== "outline" || project.reopened || !hasOwnScript(studio, project.id)) return;
+    if (ownScriptWaitsForYou(studio, project.id)) return;
+    if (this.stageStatus(project.id).waitingOn.length) return;
+    try {
+      this.approveStage(project.id, "Approved by itself: the outline of your own script only marks where its chapters begin.");
+    } catch (err) {
+      appendRunLog(studio, run, "info", `The outline of your script was not approved by itself: ${(err as Error).message}`);
     }
   }
 

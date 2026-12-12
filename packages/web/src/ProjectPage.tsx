@@ -435,6 +435,9 @@ const STAGE_RUN: Record<string, string> = { outline: "outline", bible: "bible", 
 /** True when the coherence check of the narration as it stands found a join that breaks or something serious. */
 const seams = (snap: Snapshot) => snap.coherence.current && snap.coherence.check?.verdict === "seams";
 
+/** The points the checks found in the person's own script that they have neither fixed nor kept. */
+const openPoints = (snap: Snapshot) => snap.ownScript?.flags.filter((f) => !f.accepted).length ?? 0;
+
 function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }) {
   const [busy, act] = useAction();
   const [asking, setAsking] = useState(false);
@@ -509,6 +512,13 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
               The outline is reopened. {reopen.redo.length ? `Approving it has ${listOf(reopen.redo)} written again from it.` : "Nothing was written after it yet, so approving it simply carries on."} Your research, assets and description are kept
               {reopen.shorts ? `, and ${reopen.shorts === 1 ? "its Short stays as it is" : `its ${reopen.shorts} Shorts stay as they are`}` : ""}.
               {reopen.canKeep ? " The outline below is still the earlier one: “Write it again” has Claude write a new one, and “Ask for changes” has it change this one with your notes. Changed your mind? “Keep it as it was” puts the video back where it stood." : ""}
+            </p>
+          )}
+          {stage.stage === "outline" && snap.ownScript && !working && ready && !reopen.reopened && (
+            <p>
+              {openPoints(snap) === 0
+                ? "Your script is cut into chapters and nothing in it is left to look at. Approve to go on."
+                : `Your script is cut into chapters. ${openPoints(snap) === 1 ? "One point in it is" : `${openPoints(snap)} points in it are`} worth a look first, listed under “Your own script” below: change the script, or keep it as written, then approve. A script with nothing to look at goes on by itself.`}
             </p>
           )}
           {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts them. The full video goes on only as far as its style guide and shared parts, which the Shorts are drawn with, and then waits until you ask for it.</p>}

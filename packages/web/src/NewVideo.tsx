@@ -323,7 +323,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           {shortsPlan === "first" && (
             <p className="muted small">
               The outline is written for the full video. Once you approve it, the Shorts are planned from it. The full video goes on only as far as its style guide and shared parts, so the Shorts are drawn with the same characters and diagrams, and then waits. “Make the full video”
-              continues it later from the same outline, research and assets.
+              continues it later from the same outline, research and files.
             </p>
           )}
           {withShorts && (
@@ -345,7 +345,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
               {working ?? "Create it and add the cast"}
             </button>
             {group && (
-              <button className="btn" disabled={busy || !ready} onClick={() => create(true)} title="For a project whose shared assets already hold the cast. The outline is written straight away.">
+              <button className="btn" disabled={busy || !ready} onClick={() => create(true)} title="For a project whose project files already hold the cast. The outline is written straight away.">
                 Start with the outline
               </button>
             )}
