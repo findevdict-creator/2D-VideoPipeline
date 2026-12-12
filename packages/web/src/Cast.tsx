@@ -29,6 +29,7 @@ export function CastSection({ snap, story }: { snap: Snapshot; story: boolean })
           <Chip tone="busy">{d.change ? "Changing" : "Drawing"}</Chip> Claude is drawing {d.name} with Grease Pencil{d.change ? " again, with your change" : ""}. It appears here for your approval when it is done.
         </p>
       ))}
+      {drawing && (drawing.script.members.length > 0 || drawing.script.leftOut.length > 0) && <ScriptCast snap={snap} />}
       <div className="cast-list">
         {cast.map((asset) => (
           <CastMember key={asset.id} asset={asset} snap={snap} />
@@ -36,6 +37,61 @@ export function CastSection({ snap, story }: { snap: Snapshot; story: boolean })
       </div>
       {drawing && snap.project.kind === "video" && <DrawCast snap={snap} />}
     </section>
+  );
+}
+
+const CAST_STATE: Record<string, string> = { have: "in the cast", waiting: "drawn, waiting for your approval", drawing: "Claude is drawing it", "to draw": "to be drawn" };
+
+/** The cast the script names for its cartoon scenes: each one's state, with Leave out and Put back. */
+export function ScriptCast({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const { members, leftOut, problems } = snap.castDrawing.script;
+  const slug = snap.project.slug;
+  const approved = snap.documents.script?.status === "approved" && snap.documents.bible?.status === "approved";
+  return (
+    <div className="card script-cast">
+      <h4>Named by the script</h4>
+      <p className="muted small">
+        {approved
+          ? "The script names these for its cartoon scenes. Claude draws each one the video does not have, and the cartoon scenes are built once you approve them all. Leave out any you do not want drawn."
+          : "The script names these for its cartoon scenes. Once the script and the style guide are approved, Claude draws each one the video does not have, and each waits for your approval. Leave out any you do not want drawn."}
+      </p>
+      <ul className="waiting">
+        {members.map((m) => (
+          <li key={m.name}>
+            <strong>{m.name}</strong> <span className="muted small">({m.role}, {CAST_STATE[m.state]})</span>
+            {m.after ? <span className="muted small"> Drawn after the shared part {m.after}.</span> : m.describe ? <span className="small">: {m.describe}</span> : null}
+            {m.state === "to draw" && (
+              <>
+                {" "}
+                <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.leaveOutCast(slug, m.name), `${m.name} is left out and will not be drawn.`)}>
+                  Leave out
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {leftOut.length > 0 && (
+        <p className="muted small">
+          Left out:{" "}
+          {leftOut.map((m, i) => (
+            <span key={m.name}>
+              {i ? ", " : ""}
+              {m.name}{" "}
+              <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.putBackCast(slug, m.name), `${m.name} is back on the list.`)}>
+                Put back
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
+      {problems.map((p) => (
+        <p key={p} className="small warn">
+          {p}
+        </p>
+      ))}
+    </div>
   );
 }
 

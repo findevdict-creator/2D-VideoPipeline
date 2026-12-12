@@ -13,7 +13,8 @@
  * paragraph there may also be "[Ends on: ...]" for the last frame of its picture,
  * "[Transition: continue]" for how its picture picks up from the one before, and
  * "[Sound: jet airliner passing overhead | start | low]" for a sound effect heard in it, and
- * "[3D: HardDisk | what it is | parts: ... | animations: ...]" for a 3D model it shows (see scriptModels.ts).
+ * "[3D: HardDisk | what it is | parts: ... | animations: ...]" for a 3D model it shows (see scriptModels.ts),
+ * and "[Cast: Pip | character | how it looks]" for a Grease Pencil cast member its cartoon scenes show (see scriptCast.ts).
  *
  * A script may also be pasted as JSON: chapters of scenes, each with its narration, its
  * visual note, what it ends on, its transition and its sound effects ("sfx"). Only those named fields are read, so
@@ -31,6 +32,7 @@ import { MAX_DURATION_SEC, MIN_DURATION_SEC } from "./model/project.js";
 import type { Transition } from "./model/scene.js";
 import { measuredFindings, measureScript } from "./retention.js";
 import { modelLine, modelName, readModelLine, scriptModels, type ScriptModel } from "./scriptModels.js";
+import { readCastLine } from "./castLines.js";
 import { scriptProblems, scriptSections, spokenSec } from "./script.js";
 import { proposeChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument, saveDocument } from "./store/documents.js";
@@ -54,6 +56,8 @@ export interface OwnParagraph {
   sounds?: SoundCue[];
   /** The 3D models it shows, by name: its "[3D: ...]" lines. */
   models?: string[];
+  /** The Grease Pencil cast members it shows, by name: its "[Cast: ...]" lines. */
+  cast?: string[];
 }
 
 /** A sound effect as the person asks for it in their script: what is heard, and optionally when and how loud. */
@@ -444,6 +448,7 @@ export function parseOwnScript(given: string): ParsedOwnScript {
   let transition: Transition | undefined;
   let sounds: SoundCue[] = [];
   let models: string[] = [];
+  let cast: string[] = [];
   const repeated = repeatedLines(text);
   const close = () => {
     const said = lines.join(" ").replace(/\s+/g, " ").trim();
@@ -453,9 +458,10 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     if (about && transition) about.transition = transition;
     if (about && sounds.length) about.sounds = [...(about.sounds ?? []), ...sounds].slice(0, MAX_SOUNDS);
     if (about && models.length) about.models = [...new Set([...(about.models ?? []), ...models])];
+    if (about && cast.length) about.cast = [...new Set([...(about.cast ?? []), ...cast])];
     if (said) {
       const visual = [...early, ...notes].join(" ").trim();
-      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}), ...(sounds.length ? { sounds: sounds.slice(0, MAX_SOUNDS) } : {}), ...(models.length ? { models: [...new Set(models)] } : {}) });
+      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}), ...(sounds.length ? { sounds: sounds.slice(0, MAX_SOUNDS) } : {}), ...(models.length ? { models: [...new Set(models)] } : {}), ...(cast.length ? { cast: [...new Set(cast)] } : {}) });
       heading = undefined;
       early = [];
     } else if (notes.length) {
@@ -470,6 +476,7 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     transition = undefined;
     sounds = [];
     models = [];
+    cast = [];
   };
   for (const line of text.split("\n")) {
     if (!line.trim() || RULE.test(line)) {
@@ -489,6 +496,12 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     if (join) {
       // A word that is no transition leaves the picture to whoever plans the scenes.
       transition = readTransition(join[1]!) ?? transition;
+      continue;
+    }
+    // A "[Cast: ...]" line names a Grease Pencil cast member for the cartoon scenes (see scriptCast.ts): it is read from the raw script, never said.
+    const acts = readCastLine(line);
+    if (acts) {
+      cast.push(...acts.map((m) => m.name));
       continue;
     }
     const shows = readModelLine(line);
@@ -738,11 +751,11 @@ export function cutOwnScript(studio: Studio, projectId: string, cuts: ChapterCut
  * chapter's scene list is cut from. Found by the words, so it still holds for the paragraphs
  * a later revision of the script left alone.
  */
-export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition; sounds?: SoundCue[]; models?: string[] }[] {
+export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition; sounds?: SoundCue[]; models?: string[]; cast?: string[] }[] {
   const own = ownScript(studio, chapter.projectId);
   if (!own) return [];
   const said = ` ${norm(section)} `;
-  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}), ...(p.models?.length ? { models: p.models } : {}) }));
+  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}), ...(p.models?.length ? { models: p.models } : {}), ...(p.cast?.length ? { cast: p.cast } : {}) }));
 }
 
 /** The person says the script stays as it is where a flag points, or takes that back. */

@@ -34,6 +34,7 @@ import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@stu
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions, type SharedAsset } from "@studio/core/studio/store/shared";
 import { modelBuilding, modelPlan, partsToBuild } from "@studio/core/studio/models3d";
 import { castDrawing, castOfTarget, drawnFrom } from "@studio/core/studio/castDraw";
+import { castPlan } from "@studio/core/studio/scriptCast";
 import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
 import { LANGUAGES } from "@studio/core/studio/model/language";
@@ -539,6 +540,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       ...castDrawing(studio),
       drawing: listRuns(studio, project.id, { active: true }).flatMap((r) => (r.targetKind === "foundation" && castOfTarget(r.targetId) ? [{ name: castOfTarget(r.targetId)!, runId: r.id, status: r.status, change: r.task === "revise" }] : [])),
       cartoonShots: project.mode === "story" || sceneTypesFor(studio, project).includes("cartoon"),
+      /** The cast the script names for its cartoon scenes, set against the cast the video has; those left out; and what the script leaves unclear. */
+      script: project.mode === "story" ? { members: [], leftOut: [], problems: [] } : castPlan(studio, project.id),
     },
     /** The 3D models the script names: which the video already has, which are built, and what the script leaves unsaid. */
     modelPlan: modelPlanView(studio, project),

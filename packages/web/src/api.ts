@@ -164,6 +164,9 @@ export const api = {
   saveCard: (assetId: string, card: unknown, approve = false) => request<{ card: CastCard }>("PUT", `/api/assets/${assetId}/card`, { card, approve }),
   /** Have Claude draw a cast member with Grease Pencil, from a description or after a shared 2D part. */
   drawCast: (slug: string, input: { name: string; role: string; brief: string; from?: string }) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/cast/draw`, input),
+  /** Leave a cast member the script names off the list to draw, or put it back. */
+  leaveOutCast: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/cast/${encodeURIComponent(name)}/leave-out`, {}),
+  putBackCast: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/cast/${encodeURIComponent(name)}/put-back`, {}),
   /** Have Claude draw a cast member it drew again, with a change. */
   redrawCast: (assetId: string, notes: string) => request<{ run: string }>("POST", `/api/assets/${assetId}/redraw`, { notes }),
   approveCard: (assetId: string, approved = true) => request<{ card: CastCard }>("POST", `/api/assets/${assetId}/card/approve`, { approved }),

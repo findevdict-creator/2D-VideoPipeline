@@ -15,6 +15,8 @@ import { answerGate } from "./answer.js";
 import { approveCard, cardOf, cardProblems, findCast, listCast } from "./cartoon.js";
 import { castDrawing, castOfTarget, castTarget, drawnFrom, redrawRequest } from "./castDraw.js";
 import { getAsset } from "./store/assets.js";
+import { castBrief } from "./castLines.js";
+import { castOpen, castToDraw, castWaiting } from "./scriptCast.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
 import { hasOwnScript, ownScript, ownScriptCut } from "./ownScript.js";
@@ -493,6 +495,7 @@ export class Orchestrator {
         }
         break;
       case "scenes": {
+        if (scenes.some((s) => s.type === "cartoon")) waitingOn.push(...castWaiting(studio, projectId));
         for (const c of listChapters(studio, projectId)) {
           if (c.status === "scripting") waitingOn.push(`The scene list of chapter ${c.position}, "${c.title}", is being rewritten.`);
           if (c.status === "script_review") waitingOn.push(`The scene list of chapter ${c.position}, "${c.title}", is waiting for your approval.`);
@@ -936,6 +939,8 @@ export class Orchestrator {
       case "done":
         throw new Error("The video is already finished.");
     }
+    // Once the script is approved, the cast it names for the cartoon scenes is drawn, each waiting for the person's approval.
+    this.drawScriptCast(projectId);
     // The 3D models the script names are put on the build list, and wait for the person to look at the list and start them.
     if (getProject(studio, projectId).stage === "models") {
       planScriptModels(studio, projectId);
@@ -991,6 +996,38 @@ export class Orchestrator {
     return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "build", cast: { name, role, brief, ...(from ? { from: from.name } : {}) } }, () => {
       studio.emit("cast.changed", { projectId });
     });
+  }
+
+  /**
+   * Draw the cast the approved script names for its cartoon scenes and the video does not have:
+   * one run each, side by side. Those the person left out are not drawn. Nothing happens before
+   * the script and the style guide are approved, or where Blender cannot draw.
+   */
+  drawScriptCast(projectId: string): AgentRun[] {
+    const { studio } = this;
+    if (latestDocument(studio, projectId, "script")?.status !== "approved") return [];
+    // Drawn in the video's look, so only once the style guide is settled too.
+    if (!getProject(studio, projectId).sharesLook && latestDocument(studio, projectId, "bible")?.status !== "approved") return [];
+    const runs: AgentRun[] = [];
+    for (const m of castToDraw(studio, projectId)) {
+      try {
+        runs.push(this.drawCast(projectId, { name: m.name, role: m.role, brief: castBrief(m), ...(m.after ? { from: m.after } : {}) }));
+      } catch (err) {
+        studio.emit("notice", { projectId, data: { level: "error", message: `${m.name} could not be drawn: ${(err as Error).message}` } });
+      }
+    }
+    return runs;
+  }
+
+  /**
+   * After a cast card is approved, or the script's cast changes: the cartoon scenes that waited
+   * for the cast are built once every member the script names is drawn and approved.
+   */
+  afterCastChange(projectId: string): void {
+    const { studio } = this;
+    if (castOpen(studio, projectId)) return;
+    const waiting = listScenes(studio, projectId).some((s) => s.type === "cartoon" && s.status === "planned" && ["in_production", "done"].includes(getChapter(studio, s.chapterId).status));
+    if (waiting) this.detach(projectId, this.produce(projectId));
   }
 
   /** Have Claude draw a cast member it drew before again, with a change. The new version waits for approval again. */
@@ -1180,7 +1217,10 @@ export class Orchestrator {
     const active = new Set(listRuns(studio, projectId, { active: true }).map((r) => r.targetId));
     const toBuild = ready().filter((s) => !active.has(s.id) && (s.status === "planned" || s.status === "spec_ready" || s.status === "failed"));
     const coming = new Set([...active, ...toBuild.map((s) => s.id)]);
+    // Cartoon scenes wait for the cast the script names: drawn, and approved by the person. afterCastChange starts them.
+    const castReady = !toBuild.some((s) => s.type === "cartoon") || !castOpen(studio, projectId);
     for (const scene of toBuild) {
+      if (scene.type === "cartoon" && !castReady) continue;
       // A scene that starts from the last frame of the one before is built once that one is: afterSceneRun starts it.
       const before = continuesFrom(studio, scene);
       if (before && coming.has(before.id)) {

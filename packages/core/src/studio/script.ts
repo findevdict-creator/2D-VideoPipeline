@@ -8,6 +8,7 @@ import { listChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument } from "./store/documents.js";
 import type { Project } from "./store/projects.js";
 import { paragraphModels, withoutModelLines } from "./scriptModels.js";
+import { readCastLine } from "./castLines.js";
 
 export interface ScriptSection {
   title: string;
@@ -179,3 +180,17 @@ export function scriptKept(script: string, narration: string): number {
 
 /** Below this, a scene list no longer says what the approved script says. */
 export const SCRIPT_KEPT_MIN = 0.85;
+
+/** The Grease Pencil cast each paragraph of one chapter of the approved script names, for the paragraphs that name any: those are cartoon scenes. */
+export function chapterCast(studio: Studio, chapter: Chapter): { narration: string; cast: string[] }[] {
+  const script = approvedScript(studio, chapter.projectId);
+  if (!script) return [];
+  const chapters = listChapters(studio, chapter.projectId);
+  const section = script.sections.find((s) => sameTitle(s.title, chapter.title)) ?? (script.sections.length === chapters.length ? script.sections[chapter.position - 1] : undefined);
+  if (!section?.withModels) return [];
+  return section.withModels
+    .replace(/\r/g, "")
+    .split(/\n\s*\n/)
+    .map((block) => ({ narration: withoutModelLines(block).trim(), cast: [...new Set(block.split("\n").flatMap((l) => readCastLine(l) ?? []).map((m) => m.name))] }))
+    .filter((p) => p.narration && p.cast.length);
+}

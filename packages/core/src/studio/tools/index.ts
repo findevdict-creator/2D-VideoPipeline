@@ -28,7 +28,7 @@ import type { Studio } from "../studio.js";
 import { checkImageBrief, checkThumbnail, checkThumbnailText, getThumbnail, saveThumbnail, thumbnailSize } from "../thumbnail.js";
 import { packaging } from "../retention.js";
 import { countLook, looksTaken, type RunKind } from "../store/runs.js";
-import { chapterModels, chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
+import { chapterCast, chapterModels, chapterScript, scriptKept, scriptProblems, scriptSections, spokenSec, SCRIPT_KEPT_MIN } from "../script.js";
 import {
   currentVersion,
   getScene,
@@ -57,7 +57,8 @@ import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../res
 import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
 import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, modelPlan, saveModel, sceneModels, usableInScenes } from "../models3d.js";
 import { modelPictures } from "../renderers/modelPreview.js";
-import { drawCastMember, drawnFrom, castOfTarget } from "../castDraw.js";
+import { castDrawing, drawCastMember, drawnFrom, castOfTarget } from "../castDraw.js";
+import { castPlan } from "../scriptCast.js";
 import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
 import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
 import { screenplayLines, screenplaySpoken } from "../script.js";
@@ -229,6 +230,19 @@ function modelGuide(studio: ToolContext["studio"]) {
     : { canBuild: false, note: `No 3D model can be built: ${can.why} 3D scenes use the models in asset_list, or build objects inside the scene.` };
 }
 
+/** Whether the script can name Grease Pencil cast members for Claude to draw, as project_get tells it, with those it names so far. */
+function castGuide(studio: ToolContext["studio"], projectId: string) {
+  const can = castDrawing(studio);
+  const plan = castPlan(studio, projectId);
+  return {
+    canDraw: can.ready,
+    note: can.ready
+      ? 'Cartoon scenes stage the video\'s Grease Pencil cast, which Claude can draw. The script names each character, set or prop a cartoon scene shows on its own line under the paragraph, such as [Cast: Pip | character | how it looks and what it is like], or [Cast: BoneNeedle | character | after: BoneNeedle] to draw it after a shared 2D part. After the script is approved, each one the video does not have is drawn and waits for the person\'s approval before the cartoon scenes are built. cast_list has those it already has.'
+      : `No cast member can be drawn: ${can.why} Cartoon scenes can only use the cast cast_list gives.`,
+    ...(plan.members.length ? { namedByTheScript: plan.members.map((m) => ({ name: m.name, role: m.role, state: m.state })) } : {}),
+  };
+}
+
 /** Whether a run can look for photographs on Unsplash, as project_get tells it. */
 function photoGuide(studio: ToolContext["studio"]) {
   return photoStatus(studio).ready
@@ -327,6 +341,7 @@ const tools: ToolDef<any>[] = [
           : {}),
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
         ...(types.includes("r3f") || types.includes("blender") ? { buildingModels: modelGuide(studio) } : {}),
+        ...(types.includes("cartoon") && project.mode !== "story" ? { drawingCast: castGuide(studio, project.id) } : {}),
         generatedImages: imageGuide(studio, project.id),
         /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
         thumbnail: { draw: project.settings.thumbnail.draw },
@@ -397,6 +412,8 @@ const tools: ToolDef<any>[] = [
       const paragraphs = own ? chapterParagraphs(ctx.studio, getChapter(ctx.studio, ctx.run!.targetId!), own) : [];
       // Claude's own script names the 3D models of a paragraph in "[3D: ...]" lines; the scenes of those words load them.
       const models = cutting && !paragraphs.length ? chapterModels(ctx.studio, getChapter(ctx.studio, ctx.run!.targetId!)) : [];
+      // Either script names the Grease Pencil cast of a paragraph in "[Cast: ...]" lines; those paragraphs are cartoon scenes.
+      const cast = cutting ? (paragraphs.length ? paragraphs.filter((p) => p.cast?.length).map((p) => ({ narration: p.narration, cast: p.cast! })) : chapterCast(ctx.studio, getChapter(ctx.studio, ctx.run!.targetId!))) : [];
       return {
         exists: true,
         version: doc.version,
@@ -405,6 +422,7 @@ const tools: ToolDef<any>[] = [
         reviewNotes: notes,
         ...(own ? { yourChapter: own } : {}),
         ...(paragraphs.length ? { yourParagraphs: paragraphs, paragraphsNote: `The person wrote this script. "yourParagraphs" is your chapter as they wrote it; a "visualNote" is what they want the viewer to see while that paragraph is said, an "endsOn" is the last frame they want for it, a "transition" is how they want its picture to pick up from the paragraph before, and "sounds" are sound effects they want heard in it.${paragraphs.some((p) => p.models?.length) ? ` "models" are the 3D models the paragraph shows: ${MODELS_IN_PLAN}` : ""}` } : {}),
+        ...(cast.length ? { castByParagraph: cast, castNote: 'The script names the Grease Pencil cast these paragraphs show: plan each of them as a "cartoon" scene that stages them, by those names. Claude draws the ones the video does not have yet, and the person approves them before the cartoon scenes are built.' } : {}),
         ...(models.length ? { modelsByParagraph: models, modelsNote: `The script names 3D models for these paragraphs. ${MODELS_IN_PLAN}` } : {}),
       };
     },
@@ -1314,7 +1332,7 @@ const tools: ToolDef<any>[] = [
         }
       }
       // A cartoon shot only places and directs the video's Grease Pencil cast. Without one, it cannot be built at all.
-      if (!story && scenes.some((s) => s.type === "cartoon") && !listCast(studio, project.id).length) {
+      if (!story && scenes.some((s) => s.type === "cartoon") && !listCast(studio, project.id).length && !castPlan(studio, project.id).members.length) {
         problems.push('A "cartoon" scene acts the video\'s Grease Pencil cast, and this video has none: cast_list is empty, and a shared 2D part is not a cast member. Use "remotion-2d" for these scenes. The person can have Claude draw a cast member under Cast, after which cartoon scenes can be planned.');
       }
       const hasKind = (kind: string) => listAssets(studio, project.id).some((a) => a.kind === kind);
