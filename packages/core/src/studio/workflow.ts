@@ -35,7 +35,8 @@ import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, g
 import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
-import { approveShared, getShared, listShared } from "./store/shared.js";
+import { approveShared, closeSharedRequest, findShared, getShared, getSharedRequest, listShared, planShared, SHARED_NAME } from "./store/shared.js";
+import { leaveOutModel, modelBuilding, modelPlan, needsModelStage, planScriptModels } from "./models3d.js";
 import { describeSources, keptSources } from "./fromScenes.js";
 import { holdsLook, shortsSharingLook, takeLook, waitsForLook } from "./shortLook.js";
 import { ensureVoice, getVoiceTrack } from "./voice.js";
@@ -82,6 +83,7 @@ const ABOUT: Record<Project["stage"], string> = {
   bible: "The bible: the voice, the look, and the things that recur.",
   foundation: "Shared components: recurring things, built once before any scene.",
   script: "The script: every word of the narration, written as one piece before any scene is planned.",
+  models: "3D models: the objects the script names, built in Blender before any scene is planned.",
   chapters: "The scene list: every scene's narration and what it shows.",
   scenes: "The scenes: each one built, rendered and reviewed on its own.",
   assembly: "The video: every approved scene joined together.",
@@ -94,6 +96,7 @@ const ABOUT_STORY: Record<Project["stage"], string> = {
   bible: "The story bible: the characters, the world and the tone.",
   foundation: "The cast: your drawings, and what Claude noted each one is and can do. Look at each card, then approve.",
   script: "The screenplay: every line and who says it, written as one piece before any shot is planned.",
+  models: "The 3D models the screenplay names. Stories are drawn, so this stage is passed by.",
   chapters: "The shot list: every shot's lines and what it shows.",
   scenes: "The shots: each one staged, drawn and reviewed on its own.",
   assembly: "The video: every approved shot joined together.",
@@ -266,11 +269,12 @@ export class Orchestrator {
     // A video built from the person's own script: the runs that plan are told so, and keep its words.
     const own = hasOwnScript(studio, project.id);
     const look = project.sharesLook && holdsLook(studio, project.id) ? longVideoOf(studio, project)?.title : undefined;
-    const part = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId)?.name : undefined;
+    const own3d = run.targetKind === "foundation" && run.targetId ? listShared(studio, project.id).find((s) => s.id === run.targetId) : undefined;
+    const part = own3d?.name;
     // A Short built from scenes of its long video: the runs that plan it are told the scenes, and a scene run which one it redraws.
     const sources = run.targetKind === "outline" || run.targetKind === "chapter" || run.targetKind === "scene" ? keptSources(studio, project.id) : [];
     const from = run.targetKind === "scene" ? sources.find((s) => s.n === getScene(studio, run.targetId!).plan.from)?.n : undefined;
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part } : {}), ...(own ? { ownScript: true } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
+    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part, partKind: own3d!.kind, partBuilt: own3d!.currentVersion > 0 } : {}), ...(own ? { ownScript: true } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
@@ -459,6 +463,10 @@ export class Orchestrator {
           else if (s.status === "planned") waitingOn.push(`${s.name} has not been built again from the new outline yet.`);
         }
         break;
+      case "models":
+        // The build list waits for the person to look it over and start it; each model then waits for approval.
+        for (const s of listShared(studio, projectId)) if (s.kind === "model" && !s.currentVersion) waitingOn.push(`The 3D model ${s.name} has not been built yet.`);
+        break;
       case "script":
         if (!latestDocument(studio, projectId, "script")) waitingOn.push("The script has not been written yet.");
         else if (latestDocument(studio, projectId, "script")!.status === "superseded") waitingOn.push("The script has not been written again from the new outline yet.");
@@ -556,6 +564,15 @@ export class Orchestrator {
         const doc = latestDocument(studio, projectId, "script");
         if (notes && doc) addReview(studio, { projectId, targetKind: "document", targetId: doc.id, targetVersion: doc.version, decision: "revise", notes });
         return [this.startRun({ projectId, kind: "script", notes })];
+      }
+      case "models": {
+        // One run for each model that is not built yet; with notes, the built ones waiting for review are changed too.
+        if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is already building the 3D models.");
+        planScriptModels(studio, projectId);
+        const models = listShared(studio, projectId).filter((s) => s.kind === "model");
+        const build = models.filter((s) => !s.currentVersion).map((s) => this.startRun({ projectId, kind: "foundation", targetId: s.id, task: "build", ...(notes ? { notes } : {}) }));
+        const change = notes ? models.filter((s) => s.currentVersion && s.status !== "approved").map((s) => this.startRun({ projectId, kind: "foundation", targetId: s.id, notes, task: "revise" })) : [];
+        return [...build, ...change];
       }
       case "chapters": {
         // With notes: every scene list not yet approved is written again. Without: carry on with the next unwritten chapter.
@@ -747,7 +764,7 @@ export class Orchestrator {
     const chapter = getChapter(studio, chapterId);
     const project = getProject(studio, chapter.projectId);
     // A list can still change after the video is rendered: a scene added then is built by itself, and the scenes already built stay as they are.
-    if (project.stage === "outline" || project.stage === "bible" || project.stage === "foundation") throw new Error("Scene lists are approved after the outline, the bible and the shared components.");
+    if (project.stage === "outline" || project.stage === "bible" || project.stage === "foundation" || project.stage === "models") throw new Error("Scene lists are approved after the outline, the bible, the shared components and the 3D models.");
     if (chapter.status === "in_production" || chapter.status === "done") throw new Error("This chapter's scene list is already approved.");
     if (listRuns(studio, project.id, { active: true }).some((r) => r.targetKind === "chapter" && r.targetId === chapterId)) throw new Error("This chapter's scene list is still being written.");
     if (!listScenes(studio, project.id, chapterId).length) throw new Error("This chapter has no scenes yet.");
@@ -784,7 +801,9 @@ export class Orchestrator {
     const next = (stage: Project["stage"]) => updateProject(studio, projectId, { stage });
     // The whole narration is written and approved first, unless the video skips that or has only one chapter to hold together.
     // A video built from the person's own script has its script already: there is nothing to write.
-    const writing = (): Project["stage"] => (!hasOwnScript(studio, projectId) && scriptFirst(studio, getProject(studio, projectId)) ? "script" : "chapters");
+    // After the words come the 3D models they name, when they name any; then the scene lists.
+    const afterScript = (): Project["stage"] => (needsModelStage(studio, projectId) ? "models" : "chapters");
+    const writing = (): Project["stage"] => (!hasOwnScript(studio, projectId) && scriptFirst(studio, getProject(studio, projectId)) ? "script" : afterScript());
     switch (status.stage) {
       case "outline":
         approveDocument(studio, latestDocument(studio, projectId, "outline")!.id, notes);
@@ -816,6 +835,10 @@ export class Orchestrator {
         break;
       case "script":
         approveDocument(studio, latestDocument(studio, projectId, "script")!.id, notes);
+        next(afterScript());
+        break;
+      case "models":
+        for (const s of listShared(studio, projectId)) if (s.kind === "model" && s.status === "needs_review") approveShared(studio, projectId, s.name, notes);
         next("chapters");
         break;
       case "chapters":
@@ -835,6 +858,11 @@ export class Orchestrator {
         break;
       case "done":
         throw new Error("The video is already finished.");
+    }
+    // The 3D models the script names are put on the build list, and wait for the person to look at the list and start them.
+    if (getProject(studio, projectId).stage === "models") {
+      planScriptModels(studio, projectId);
+      return getProject(studio, projectId);
     }
     this.startStage(projectId);
     return getProject(studio, projectId);
@@ -859,6 +887,40 @@ export class Orchestrator {
     return this.startRun({ projectId, kind: "foundation", targetId: asset.id, notes: notes.trim(), task: "revise" }, () => {
       this.afterSharedChange(projectId);
     });
+  }
+
+  // ---------- 3D models built in Blender ----------
+
+  /**
+   * Put one 3D model on the build list outside the shared-parts stage, and have Claude build
+   * it now: asked for from the Assets tab, or by a scene. It comes back for the person's review,
+   * and scenes can use it once it is approved.
+   */
+  buildModel(projectId: string, name: string, brief: string, opts: { requestId?: string } = {}): AgentRun {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (project.kind !== "video") throw new Error("3D models are built inside a video. Open a video and build it there; once approved it can be shared with the project or the channel.");
+    if (project.mode === "story") throw new Error("A story's cast is drawn with Grease Pencil, not built as 3D models.");
+    const can = modelBuilding(studio);
+    if (!can.ready) throw new Error(can.why ?? "Blender is not set up.");
+    const clean = name.trim();
+    if (!SHARED_NAME.test(clean)) throw new Error(`"${clean}" is not a usable name. Use one word or several run together, each starting with a capital letter, such as ToolBox or SolarPanel.`);
+    if (brief.trim().length < 10) throw new Error("Say what the model is in a sentence or two: what it looks like, the parts that move and what they do.");
+    const existing = findShared(studio, projectId, clean);
+    if (existing && existing.kind !== "model") throw new Error(`This video already has a shared ${existing.kind} called ${clean}. Choose another name.`);
+    if (existing?.currentVersion) throw new Error(`${clean} is already built. Ask for a change to it instead.`);
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
+    const [part] = planShared(studio, projectId, [{ name: clean, brief: brief.trim(), kind: "model" }]).filter((s) => s.name === clean);
+    if (opts.requestId) closeSharedRequest(studio, opts.requestId, "done");
+    return this.startRun({ projectId, kind: "foundation", targetId: part!.id, task: "build" });
+  }
+
+  /** Build the 3D model a scene asked for. */
+  buildRequestedModel(requestId: string): AgentRun {
+    const request = getSharedRequest(this.studio, requestId);
+    if (request.kind !== "model") throw new Error("Only a 3D model a scene asked for is built from here.");
+    if (request.status !== "open") throw new Error("This request is already closed.");
+    return this.buildModel(request.projectId, request.name, request.why, { requestId });
   }
 
   /** Approve one shared component as it is now, outside the shared-parts stage. Only people call this. */

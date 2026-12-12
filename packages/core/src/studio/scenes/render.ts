@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { sceneModels } from "../models3d.js";
 import { framesToCheck } from "../../render/remotion.js";
 import { loadPronunciations } from "../../voice/text.js";
 import { buildSceneData } from "../renderers/sceneData.js";
@@ -106,13 +107,21 @@ function syncSharedUse(ctx: RenderContext): string[] {
     .map((s) => `The plan names the shared ${what(s)} "${s.name}", but the scene's code does not import it from "@shared/${s.name}", so it may be drawn differently here than in other scenes.`);
 }
 
+/** A note for each 3D model the script names for this scene that its spec does not load. */
+function missingModels(ctx: RenderContext): string[] {
+  const { studio, project, scene, version } = ctx;
+  return sceneModels(studio, project.id, scene.plan.models)
+    .filter((m) => !m.assetId || !version.spec.assets.includes(m.assetId))
+    .map((m) => (m.assetId ? `The script names the 3D model ${m.name} for this scene, but the spec does not load it: add "${m.assetId}" to "assets" and show it.` : `The script names the 3D model ${m.name} for this scene, and it has not been built yet.`));
+}
+
 /** Problems that would stop this scene from rendering. Saved on the version, so the GUI can show them. */
 export async function checkScene(studio: Studio, sceneId: string, log: Log = quiet): Promise<string[]> {
   const ctx = await sceneContext(studio, sceneId, log);
   const problems = checkSpecAssets(studio, ctx.project.id, ctx.version.spec);
   const notes: string[] = [];
   if (!problems.length) problems.push(...(await rendererFor(ctx.version.spec.type).check(ctx, notes)));
-  notes.push(...syncSharedUse(ctx));
+  notes.push(...syncSharedUse(ctx), ...missingModels(ctx));
   updateVersion(studio, ctx.version.id, { checkProblems: problems, checkNotes: notes });
   return problems;
 }

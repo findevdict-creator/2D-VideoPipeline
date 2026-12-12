@@ -7,10 +7,14 @@ import type { Studio } from "./studio.js";
 import { listChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument } from "./store/documents.js";
 import type { Project } from "./store/projects.js";
+import { paragraphModels, withoutModelLines } from "./scriptModels.js";
 
 export interface ScriptSection {
   title: string;
+  /** What is said: the section without its "[3D: ...]" lines. */
   text: string;
+  /** The section as written, with its "[3D: ...]" lines, when it has any. */
+  withModels?: string;
 }
 
 const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
@@ -68,7 +72,14 @@ export function scriptSections(markdown: string): ScriptSection[] {
       current = { title: heading[1]!.replace(/^(chapter\s+)?\d+[.:)]\s*/i, "").trim(), lines: [] };
       sections.push({ title: current.title, text: "" });
     } else if (current && !/^#\s/.test(line)) current.lines.push(line);
-    if (current) sections[sections.length - 1]!.text = current.lines.join("\n").trim();
+    if (current) {
+      const section = sections[sections.length - 1]!;
+      const raw = current.lines.join("\n").trim();
+      // A "[3D: ...]" line names a model a scene shows: it is kept beside the words, never said.
+      section.text = withoutModelLines(raw).replace(/\n{3,}/g, "\n\n").trim();
+      if (raw !== section.text) section.withModels = raw;
+      else delete section.withModels;
+    }
   }
   return sections;
 }
@@ -110,6 +121,18 @@ export function chapterScript(studio: Studio, chapter: Chapter): string | undefi
   // By title first, so a chapter plan that changed after the script was approved still finds its text.
   const section = script.sections.find((s) => sameTitle(s.title, chapter.title)) ?? (script.sections.length === chapters.length ? script.sections[chapter.position - 1] : undefined);
   return section?.text || undefined;
+}
+
+/** The 3D models each paragraph of one chapter of the approved script names, for the paragraphs that name any. */
+export function chapterModels(studio: Studio, chapter: Chapter): { narration: string; models: string[] }[] {
+  const script = approvedScript(studio, chapter.projectId);
+  if (!script) return [];
+  const chapters = listChapters(studio, chapter.projectId);
+  const section = script.sections.find((s) => sameTitle(s.title, chapter.title)) ?? (script.sections.length === chapters.length ? script.sections[chapter.position - 1] : undefined);
+  if (!section?.withModels) return [];
+  return paragraphModels(section.withModels)
+    .filter((p) => p.models.length && p.text)
+    .map((p) => ({ narration: p.text, models: p.models }));
 }
 
 /** The newest script when it is a revision still waiting for the person: written after another version was approved. */

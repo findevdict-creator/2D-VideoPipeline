@@ -114,7 +114,15 @@ robot = s.model("as_1a2b3c")        # one empty object the whole model hangs und
 s.fit(robot, height=2.0)            # scale it to two metres and stand it on the ground
 arm = s.part(robot, "Arm.L")        # a named part, to move by itself
 s.move(arm, "wave", s.cue("wave") + 20, rotation=(0, 0, 45))
+s.play(robot, "Wave", "wave")       # play one of its saved animations from a cue
 ```
+
+A loaded model's saved animations (NLA tracks, as the 3D assets Claude builds keep them) do
+not play by themselves. `s.play(root, "<name>", <moment>, speed=1.0)` plays one, once, from a
+cue or a frame, and the model then stays as it ends; `s.animations_of(root)` lists them.
+
+3D models Claude builds for a video in Blender are listed by `asset_list` too, once the
+person has approved them. How they are built is in [ASSETS.md](ASSETS.md).
 
 ## Words on screen
 

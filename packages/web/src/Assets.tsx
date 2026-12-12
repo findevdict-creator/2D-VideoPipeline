@@ -67,8 +67,8 @@ export function AssetsTab({ snap, slug, shared = false, story = snap.project.mod
         <details className="small drop-help">
           <summary>What each kind of file is used for</summary>
           <p className="muted">
-            Use them in image and video-clip scenes, or mark one as a reference to show Claude a style, a layout or a kind of motion. A reference is a direction, not something to copy. A model made in Blender goes in as a .glb file, and 3D
-            scenes can move its named parts and play its animations. A report the video should be built on goes in as a PDF, a Word file or plain text: Claude reads it before it plans, takes its facts from it, and can show its charts.
+            Use them in image and video-clip scenes, or mark one as a reference to show Claude a style, a layout or a kind of motion. A reference is a direction, not something to copy. A model made in Blender goes in as a .blend or .glb file, and 3D
+            scenes can move its named parts and play its animations. Claude can also build one for a video, under the video's Shared parts. A report the video should be built on goes in as a PDF, a Word file or plain text: Claude reads it before it plans, takes its facts from it, and can show its charts.
           </p>
         </details>
       </div>

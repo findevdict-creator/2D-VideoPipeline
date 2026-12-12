@@ -12,7 +12,8 @@
  * said, and optional "## " headings where the person wants a chapter to begin. Under a
  * paragraph there may also be "[Ends on: ...]" for the last frame of its picture,
  * "[Transition: continue]" for how its picture picks up from the one before, and
- * "[Sound: jet airliner passing overhead | start | low]" for a sound effect heard in it.
+ * "[Sound: jet airliner passing overhead | start | low]" for a sound effect heard in it, and
+ * "[3D: HardDisk | what it is | parts: ... | animations: ...]" for a 3D model it shows (see scriptModels.ts).
  *
  * A script may also be pasted as JSON: chapters of scenes, each with its narration, its
  * visual note, what it ends on, its transition and its sound effects ("sfx"). Only those named fields are read, so
@@ -29,6 +30,7 @@ import { nowIso } from "./ids.js";
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from "./model/project.js";
 import type { Transition } from "./model/scene.js";
 import { measuredFindings, measureScript } from "./retention.js";
+import { modelLine, modelName, readModelLine, scriptModels, type ScriptModel } from "./scriptModels.js";
 import { scriptProblems, scriptSections, spokenSec } from "./script.js";
 import { proposeChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument, saveDocument } from "./store/documents.js";
@@ -50,6 +52,8 @@ export interface OwnParagraph {
   transition?: Transition;
   /** Sound effects the person wants heard in it. */
   sounds?: SoundCue[];
+  /** The 3D models it shows, by name: its "[3D: ...]" lines. */
+  models?: string[];
 }
 
 /** A sound effect as the person asks for it in their script: what is heard, and optionally when and how loud. */
@@ -219,6 +223,7 @@ const TITLE_KEYS = ["title", "name", "heading"];
 const SCENES_KEYS = ["scenes", "paragraphs", "rows", "shots", "beats"];
 /** Fields a script may carry that say nothing to read and are no surprise. */
 const QUIET_KEYS = ["format", "version", "id", "n", "number", "index", "scene", "chapter"];
+const MODELS_KEYS = ["models", "models3d", "3dModels", "assets3d", "3d"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const firstOf = (o: Record<string, unknown>, keys: string[]) => keys.map((k) => o[k]).find((v) => v !== undefined && v !== null);
@@ -275,7 +280,31 @@ export function readJsonScript(raw: string): JsonScript | null {
     for (const key of Object.keys(o)) if (!read.includes(key) && !QUIET_KEYS.includes(key)) ignored.set(key, (ignored.get(key) ?? 0) + 1);
   };
   const warnings: string[] = [];
-  type Row = { narration: string; visual: string; endsOn: string; transition?: Transition; sounds: SoundCue[] };
+  type Row = { narration: string; visual: string; endsOn: string; transition?: Transition; sounds: SoundCue[]; models: string[] };
+  // The models the script describes once, at the top: { "HardDisk": { "describe", "parts", "animations" } } or a list of them with "name".
+  const described = new Map<string, ScriptModel>();
+  const readModel = (name: string, value: unknown): ScriptModel | undefined => {
+    const o = isObject(value) ? value : { describe: value };
+    const clean = modelName(oneLine(name || firstOf(o, ["name", "id", "title"])));
+    if (!clean) return undefined;
+    const names = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;]/) : []).map((x) => modelName(oneLine(isObject(x) ? firstOf(x, ["name", "id"]) : x))).filter(Boolean);
+    return { name: clean, describe: oneLine(firstOf(o, ["describe", "description", "what", "brief", "about", "look"])), parts: names(firstOf(o, ["parts", "pieces"])), animations: names(firstOf(o, ["animations", "moves", "actions"])) };
+  };
+  const readDescribed = (value: unknown) => {
+    if (Array.isArray(value)) for (const item of value) { const m = readModel("", item); if (m) described.set(m.name, m); }
+    else if (isObject(value)) for (const [key, item] of Object.entries(value)) { const m = readModel(key, item); if (m) described.set(m.name, m); }
+  };
+  // A scene's "models" is a list of names, or of models described right there.
+  const readSceneModels = (value: unknown): string[] => {
+    const out: string[] = [];
+    for (const item of Array.isArray(value) ? value : value ? [value] : []) {
+      const m = isObject(item) ? readModel("", item) : readModel(oneLine(item), {});
+      if (!m) continue;
+      if (isObject(item) && (m.describe || m.parts.length) && !described.has(m.name)) described.set(m.name, m);
+      out.push(m.name);
+    }
+    return [...new Set(out)];
+  };
   // A scene's "sfx" is one sound or a list; each is its words alone, or { "cue", "at", "volume" }.
   const readSounds = (value: unknown, at: string): SoundCue[] => {
     if (value === undefined || value === null || value === "" || value === false) return [];
@@ -303,7 +332,7 @@ export function readJsonScript(raw: string): JsonScript | null {
       const at = `${where}scene ${i + 1}`;
       // A scene given as a bare string is its narration.
       const o = isObject(item) ? item : { narration: item };
-      note(o, [...NARRATION_KEYS, ...VISUAL_KEYS, ...ENDS_KEYS, ...TRANSITION_KEYS, ...SFX_KEYS]);
+      note(o, [...NARRATION_KEYS, ...VISUAL_KEYS, ...ENDS_KEYS, ...TRANSITION_KEYS, ...SFX_KEYS, ...MODELS_KEYS]);
       const narration = oneLine(firstOf(o, NARRATION_KEYS)).replace(/^#+\s*/, "");
       if (!/[\p{L}\p{N}]/u.test(narration)) {
         warnings.push(`${at} has no narration and was left out. A scene is as long as its words.`);
@@ -312,14 +341,15 @@ export function readJsonScript(raw: string): JsonScript | null {
       const word = oneLine(firstOf(o, TRANSITION_KEYS));
       const transition = word ? readTransition(word) : undefined;
       if (word && !transition) warnings.push(`${at}: "${word}" is not a transition. Use cut, continue or match. It was read as cut.`);
-      rows.push({ narration, visual: oneLine(firstOf(o, VISUAL_KEYS)), endsOn: oneLine(firstOf(o, ENDS_KEYS)), ...(transition ? { transition } : {}), sounds: readSounds(firstOf(o, SFX_KEYS), at) });
+      rows.push({ narration, visual: oneLine(firstOf(o, VISUAL_KEYS)), endsOn: oneLine(firstOf(o, ENDS_KEYS)), ...(transition ? { transition } : {}), sounds: readSounds(firstOf(o, SFX_KEYS), at), models: readSceneModels(firstOf(o, MODELS_KEYS)) });
     });
     return rows;
   };
   if (Array.isArray(root)) {
     chapters.push({ title: "", scenes: readScenes(root, "") });
   } else if (isObject(root)) {
-    note(root, [...TITLE_KEYS, "chapters", ...SCENES_KEYS]);
+    note(root, [...TITLE_KEYS, "chapters", ...SCENES_KEYS, ...MODELS_KEYS]);
+    readDescribed(firstOf(root, MODELS_KEYS));
     if (Array.isArray(root.chapters)) {
       root.chapters.forEach((c, i) => {
         if (!isObject(c)) return;
@@ -342,7 +372,15 @@ export function readJsonScript(raw: string): JsonScript | null {
   }
   const title = isObject(root) ? oneLine(firstOf(root, TITLE_KEYS)) : "";
   const headed = filled.some((c) => c.title);
-  const block = (r: Row) => [r.narration, r.visual ? `[Visual: ${inBrackets(r.visual)}]` : "", r.endsOn ? `[Ends on: ${inBrackets(r.endsOn)}]` : "", r.transition ? `[Transition: ${r.transition}]` : "", ...r.sounds.map(soundLine)].filter(Boolean).join("\n");
+  // A model is described on the first scene that shows it, and named alone after that.
+  const told = new Set<string>();
+  const modelLines = (r: Row) =>
+    r.models.map((name) => {
+      const first = !told.has(name);
+      told.add(name);
+      return modelLine(described.get(name) ?? { name, describe: "", parts: [], animations: [] }, first);
+    });
+  const block = (r: Row) => [r.narration, r.visual ? `[Visual: ${inBrackets(r.visual)}]` : "", r.endsOn ? `[Ends on: ${inBrackets(r.endsOn)}]` : "", r.transition ? `[Transition: ${r.transition}]` : "", ...r.sounds.map(soundLine), ...modelLines(r)].filter(Boolean).join("\n");
   const body = filled.map((c) => [...(headed ? [`## ${c.title}`] : []), ...c.scenes.map(block)].join("\n\n")).join("\n\n");
   return {
     ok: true,
@@ -377,6 +415,9 @@ export function previewOwnScript(raw: string) {
     notes: parsed?.notes ?? 0,
     transitions: parsed?.paragraphs.filter((p) => p.transition && p.transition !== "cut").length ?? 0,
     sounds: parsed?.paragraphs.reduce((n, p) => n + (p.sounds?.length ?? 0), 0) ?? 0,
+    /** The 3D models the script names, and what is missing from how it describes them. */
+    models: parsed ? scriptModels(scriptText(raw)).models.map((m) => m.name) : [],
+    modelProblems: parsed ? scriptModels(scriptText(raw)).problems : [],
     leftOut: parsed?.leftOut ?? [],
     ignored: json?.ok ? json.ignored : [],
     warnings: json?.ok ? json.warnings : [],
@@ -402,6 +443,7 @@ export function parseOwnScript(given: string): ParsedOwnScript {
   let endsOn: string | undefined;
   let transition: Transition | undefined;
   let sounds: SoundCue[] = [];
+  let models: string[] = [];
   const repeated = repeatedLines(text);
   const close = () => {
     const said = lines.join(" ").replace(/\s+/g, " ").trim();
@@ -410,9 +452,10 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     if (about && endsOn) about.endsOn = endsOn;
     if (about && transition) about.transition = transition;
     if (about && sounds.length) about.sounds = [...(about.sounds ?? []), ...sounds].slice(0, MAX_SOUNDS);
+    if (about && models.length) about.models = [...new Set([...(about.models ?? []), ...models])];
     if (said) {
       const visual = [...early, ...notes].join(" ").trim();
-      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}), ...(sounds.length ? { sounds: sounds.slice(0, MAX_SOUNDS) } : {}) });
+      paragraphs.push({ n: paragraphs.length + 1, text: said, ...(visual ? { visual } : {}), ...(heading ? { heading } : {}), ...(endsOn ? { endsOn } : {}), ...(transition ? { transition } : {}), ...(sounds.length ? { sounds: sounds.slice(0, MAX_SOUNDS) } : {}), ...(models.length ? { models: [...new Set(models)] } : {}) });
       heading = undefined;
       early = [];
     } else if (notes.length) {
@@ -426,6 +469,7 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     endsOn = undefined;
     transition = undefined;
     sounds = [];
+    models = [];
   };
   for (const line of text.split("\n")) {
     if (!line.trim() || RULE.test(line)) {
@@ -445,6 +489,11 @@ export function parseOwnScript(given: string): ParsedOwnScript {
     if (join) {
       // A word that is no transition leaves the picture to whoever plans the scenes.
       transition = readTransition(join[1]!) ?? transition;
+      continue;
+    }
+    const shows = readModelLine(line);
+    if (shows) {
+      models.push(...shows.map((m) => m.name));
       continue;
     }
     const heard = SOUND.exec(line);
@@ -689,11 +738,11 @@ export function cutOwnScript(studio: Studio, projectId: string, cuts: ChapterCut
  * chapter's scene list is cut from. Found by the words, so it still holds for the paragraphs
  * a later revision of the script left alone.
  */
-export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition; sounds?: SoundCue[] }[] {
+export function chapterParagraphs(studio: Studio, chapter: Chapter, section: string): { narration: string; visualNote?: string; endsOn?: string; transition?: Transition; sounds?: SoundCue[]; models?: string[] }[] {
   const own = ownScript(studio, chapter.projectId);
   if (!own) return [];
   const said = ` ${norm(section)} `;
-  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}) }));
+  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}), ...(p.models?.length ? { models: p.models } : {}) }));
 }
 
 /** The person says the script stays as it is where a flag points, or takes that back. */

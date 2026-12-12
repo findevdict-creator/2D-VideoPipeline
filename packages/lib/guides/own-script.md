@@ -24,6 +24,7 @@ A tiny microphone on the outside of each cup listens to the engine.
 - **Narration**: ordinary paragraphs with an empty line between them. Every word in them is spoken, exactly as written. One paragraph is one thought, usually one to three sentences.
 - **Visual notes** (optional): a line in square brackets that starts with `Visual:`, directly under the paragraph it belongs to. Say what is on screen and what moves, in one or two sentences. Notes are never spoken.
 - **Chapters** (optional): a line that starts with `## ` and a title, where a new part begins. Leave them out and Claude chooses where the chapters fall.
+- **3D models** (optional): a line `[3D: Name | what it is and looks like | parts: … | animations: …]` under the paragraph that shows the object in 3D. Describe it the first time; after that `[3D: Name]` is enough. See "3D models in a script" below.
 - **Left out**: any other line in square brackets, such as `[music]`, `[pause]` or `[0:00-0:15]`, is treated as a direction and is not spoken. A label such as `Narrator:` at the start of a paragraph is dropped too.
 
 ## With pictures and transitions: the JSON script
@@ -61,13 +62,53 @@ A script can also be pasted as JSON. Each scene then names its own picture, the 
 - **`endsOn`**: the scene's last frame: each thing on screen and where it sits.
 - **`transition`**: how the scene's picture starts. `cut` is a new picture. `continue` keeps the picture of the scene before and carries on in it. `match` starts on the last frame of the scene before and reshapes it into the new picture. Left out, Claude chooses.
 - **`sfx`**: a sound effect heard in the scene, or a list of them: `{ "cue": "airplane flyover", "at": "start", "volume": "low" }`. `cue` says what is heard in a few plain words. `at` is `start`, `end`, a number of seconds, or words of the narration it lands on. `volume` is `low`, `medium`, `high` or a number from 0 to 1. Most scenes need none. The sound is made on your computer or taken from Freesound's public-domain library, when one of the two is set up; otherwise it is left out.
+- **`models`** on a scene: the 3D models seen in it, by name: `"models": ["HardDisk"]`. Describe each once in a `models` list at the top of the script (see "3D models in a script" below).
 - **`chapters`** may be left out: give `scenes` at the top and Claude chooses where the chapters fall.
 
 Only these fields are read. A page number, a header, an extra field or the chat's own words around the JSON never become narration; fields that were not read are listed when you paste. The reader is forgiving about how a chat hands JSON over: text before and after it, a code fence, curly quotation marks and trailing commas are all dealt with. A scene without narration is left out, and you are told.
 
 A scene marked `continue` or `match` is built after the scene before it, starts from that scene's last frame, and opens without a fade. Both scenes are then made the same way (both as 2D scenes, or both as Manim scenes, and so on); an image or a clip always starts a new picture.
 
-The studio keeps the script as plain text in the format above, with three more lines under a paragraph: `[Ends on: …]`, `[Transition: continue]` and `[Sound: airplane flyover | start | low]`. You can write those by hand too.
+The studio keeps the script as plain text in the format above, with more lines under a paragraph: `[Ends on: …]`, `[Transition: continue]`, `[Sound: airplane flyover | start | low]` and `[3D: HardDisk]`. You can write those by hand too.
+
+### 3D models in a script
+
+When Blender is set up, a script can name the real objects its scenes show in 3D: a machine, a device, a vehicle, a building, a planet. Each is built once in Blender, after the script and before the scene lists, and every scene that names it loads the same model.
+
+In JSON, describe each model once at the top, and list on each scene the models it shows:
+
+```json
+{
+  "title": "Inside a hard drive",
+  "models": {
+    "HardDisk": {
+      "describe": "A 3.5-inch hard drive with its lid off, about 15 cm long, grey metal with a silver platter",
+      "parts": ["Case", "Platter", "Arm", "Head"],
+      "animations": ["Spin", "Seek"]
+    }
+  },
+  "scenes": [
+    { "narration": "Under the lid is a disc spinning seven thousand times a minute.", "models": ["HardDisk"] }
+  ]
+}
+```
+
+In plain text, the same on a line under the paragraph:
+
+```
+Under the lid is a disc spinning seven thousand times a minute.
+[3D: HardDisk | A 3.5-inch hard drive with its lid off, about 15 cm long | parts: Case, Platter, Arm, Head | animations: Spin, Seek]
+
+A thin arm swings across it, faster than you can see.
+[3D: HardDisk]
+```
+
+- **Name**: one word or several run together, each starting with a capital letter.
+- **describe**: what it is, what it looks like, and its size.
+- **parts**: the pieces a scene moves by name, such as a lid that opens or an arm that swings.
+- **animations**: the movements a scene plays, such as Open or Spin.
+
+When you paste, a model that is named but never described, or described without parts, is pointed out; it is advice, and the script is taken as it is. After the outline and the bible, the studio lists the models for you to look over. One your video, project or channel already has is used as it is; the rest are built, and you approve each one before any scene list is written. Simple shapes build well; realistic people, faces and animals do not.
 
 ### What to ask ChatGPT for a JSON script
 
@@ -86,11 +127,15 @@ Write the complete script for this video and output it as JSON only, with nothin
           "visual": "What is on screen and what moves while it is said.",
           "endsOn": "The last frame: each thing on screen and where it sits.",
           "transition": "cut",
-          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" }
+          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" },
+          "models": ["ObjectName"]
         }
       ]
     }
-  ]
+  ],
+  "models": {
+    "ObjectName": { "describe": "What the object is, what it looks like and its size", "parts": ["PartScenesMove"], "animations": ["MovementScenesPlay"] }
+  }
 }
 
 Rules:
@@ -101,6 +146,7 @@ Rules:
 - "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
+- "models" is optional: leave it out, and leave out "models" on every scene, unless a real object should be seen in 3D. Name each object in PascalCase, describe it once in the top-level "models", and list it on each scene that shows it.
 - Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.
 ```
 

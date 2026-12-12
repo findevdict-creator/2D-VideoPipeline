@@ -38,7 +38,7 @@ A project moves through seven stages. Claude does the work of a stage, then the 
 |---|---|---|
 | 1. Outline | Splits your description into chapters, each with a length | The outline and the chapter list |
 | 2. Bible | Writes the rules every scene follows: voice, look, colours, motion, and the things that recur | The bible and the colour theme |
-| 3. Shared parts | Builds each recurring thing once, with a preview picture: components, and characters with their poses and expressions | Each part |
+| 3. Shared parts | Builds each recurring thing once, with a preview picture: components, characters with their poses and expressions, and 3D models built in Blender | Each part |
 | 4. Script | Writes every word of the narration as one piece, a section per chapter, so each chapter leads into the next and the video keeps one thread | The whole script, read from start to end |
 | 5. Scene list | Cuts each chapter's part of the script into scenes, one chapter after another, and gives each scene what the viewer sees and its type | Each chapter's scenes. You can edit a scene's narration, idea or type by hand |
 | 6. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
@@ -211,6 +211,17 @@ To use something you modelled in Blender, such as a camera for a video about how
 3. Claude sees the same list and pictures. In a 3D scene it places your model, moves, hides or recolours its named parts on cue, and plays the animations you made in Blender at the moments the narration calls for them.
 
 The model is yours and stays as you made it; Claude arranges and animates it, and builds the rest of the scene around it.
+
+### 3D models Claude builds in Blender
+
+With Blender set up (`npm run setup:blender`), Claude can also build a 3D model itself, for an object the video's 3D scenes show: a machine, a device, a vehicle, a building, a planet. It writes the model as a short Python file against the helper in [`python/blender/ASSETS.md`](python/blender/ASSETS.md), the studio runs it in Blender without a window, and keeps the result as one of the video's assets, a `.blend` file with a `.glb` copy. From then on it is used exactly like a model you made: Blender scenes and three.js scenes load it, move its named parts and play its animations on cue.
+
+- **The script decides.** Each scene of the script names the 3D models it shows, whoever wrote the script. Claude's scripts and your own text scripts put a line under the paragraph: `[3D: HardDisk | what it is and looks like | parts: Case, Platter, Arm | animations: Spin, Seek]` the first time, and `[3D: HardDisk]` after that. A JSON script describes each model once in a top-level `"models"` list and names it on each scene with `"models": ["HardDisk"]` (see [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md)). The lines are never spoken. When you paste a script, a model named but never described, or described without parts, is pointed out.
+- **The order.** Outline, bible (look, components and characters), shared parts, script, then a **3D models** stage when the script names any, then the scene lists. An imported script has no script stage, so its models come right after the shared parts. In the 3D models stage you see the list first: a model already among the video's assets, your own or one shared from the project or channel, is used as it is, and **Build the 3D models** builds the rest, one run each. You approve each model before any scene list is written. Every scene whose words the script names a model for carries it in its plan, is a 3D scene, and is warned when it is checked if it does not load the model.
+- **Outside the script.** You can also have one built at any time under **Shared parts → Build a 3D model**, from a name and a sentence or two, and a 3D scene that needs one can ask for it there, with a **Build it** button.
+- **Your review.** Each model shows from four sides, with its named parts, animations, size and triangle count, and its Blender code. No scene uses it until you approve it. **Ask for a change** has Claude save a new version; the asset keeps its id, so the scenes that load it are rendered again with it and come back for review.
+- **Sharing.** An approved model is saved to the video first. **Share with project** copies it into every video of the project, and **Add to channel** into every video of the channel. The copy carries its Python with it.
+- **What it is good at.** Objects made of simple shapes, in the video's colours and look. Realistic people, faces and animals do not come out well from code: use your own model for those, or story mode's drawings.
 
 ### Rendering 3D with Blender
 
