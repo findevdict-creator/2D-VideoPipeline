@@ -342,6 +342,17 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
           <p className="small">
             This video is built from your script: {own.words.toLocaleString("en")} words, about {duration(own.spokenSec)}, {own.notes ? `${own.notes} visual ${own.notes === 1 ? "note" : "notes"}` : "no visual notes"}{own.transitions ? `, ${own.transitions} ${own.transitions === 1 ? "scene carries" : "scenes carry"} on from the picture before` : ""}{own.sounds ? `, ${own.sounds} sound ${own.sounds === 1 ? "effect" : "effects"}` : ""}. Its length follows the script.
           </p>
+          {own.cut && snap.chapters.length > 0 && (
+            <div className="small">
+              <span className="muted">Chapters, cut where your script turns:</span>
+              <ol className="chapter-breaks">
+                {snap.chapters.map((c) => (
+                  <li key={c.id}>{c.title}</li>
+                ))}
+              </ol>
+              {!canChange && <span className="muted">To move a break, reopen the outline on its step, while no scene is built yet.</span>}
+            </div>
+          )}
           {rewritten && <p className="notice small">The script changed after the outline was written. Start the outline again so it is planned from the script as it is now.</p>}
           {canChange ? (
             <div className="row wrap">
@@ -353,7 +364,7 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
               </button>
             </div>
           ) : (
-            <p className="muted small">The outline is approved, so the script is settled. Read it under Plan → Script, where changes to it can still be asked for.</p>
+            <p className="muted small">The outline is approved, so the script is settled. Read it on the Script page, where changes to it can still be asked for.</p>
           )}
         </>
       )}

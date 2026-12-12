@@ -63,10 +63,11 @@ export function ChapterStyle({ snap, chapter }: { snap: Snapshot; chapter: Snaps
     }, "Chapter style saved");
   return (
     <div className="chapter-style row wrap centred">
+      <span className="muted small nowrap">Style of this {snap.project.mode === "story" ? "sequence" : "chapter"}</span>
       <input
         className="input-text chapter-tag"
         value={tag}
-        placeholder="Kind of part"
+        placeholder="Topic, such as Maths"
         aria-label={`What kind of part chapter ${chapter.position} is`}
         title="What kind of part this chapter is, such as Maths or History"
         disabled={busy}

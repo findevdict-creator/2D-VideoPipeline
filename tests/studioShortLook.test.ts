@@ -91,8 +91,8 @@ test("a Short planned before the long video has a look waits for it, and takes i
   assert.equal(waitsForLook(studio, early!.id), true);
   assert.equal(latestDocument(studio, early!.id, "bible"), undefined);
   assert.deepEqual(kinds(studio, early!.id), ["outline"]);
-  assert.match(o.stageStatus(early!.id).waitingOn.join(" "), /bible and shared parts are not approved yet/);
-  assert.throws(() => o.startStage(early!.id), /waits until that video's bible and shared parts are approved/);
+  assert.match(o.stageStatus(early!.id).waitingOn.join(" "), /style guide and shared parts are not approved yet/);
+  assert.throws(() => o.startStage(early!.id), /waits until that video's style guide and shared parts are approved/);
 
   // The long video's bible alone is not a look: its shared parts are still to be built.
   assert.equal(o.approveStage(long.id).stage, "bible");

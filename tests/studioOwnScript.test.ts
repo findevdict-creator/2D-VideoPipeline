@@ -209,3 +209,31 @@ test("a script without headings is cut by the outline run, and can be replaced u
     o.stop();
   }
 });
+
+test("the outline of a script with nothing to decide is approved by itself", async () => {
+  const studio = await tempStudio();
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const plain = parseOwnScript(SCRIPT).paragraphs.map((p) => p.text).join("\n\n");
+  const project = createProject(studio, { description: describeOwnScript(plain) });
+  setOwnScript(studio, project.id, plain);
+  assert.deepEqual(ownScript(studio, project.id)!.flags, [], "nothing in this script is flagged");
+  o.startStage(project.id);
+  await o.idle();
+  // The outline only marks where the chapters begin, so the video goes straight on to its style guide.
+  assert.equal(latestDocument(studio, project.id, "outline")!.status, "approved");
+  assert.equal(approvedScript(studio, project.id)!.markdown.length > 0, true);
+  assert.notEqual(getProject(studio, project.id).stage, "outline");
+  o.stop();
+});
+
+test("the outline of a script with points to look at waits for the person", async () => {
+  const studio = await tempStudio();
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const project = createProject(studio, { description: describeOwnScript(SCRIPT) });
+  setOwnScript(studio, project.id, SCRIPT, { wantedSec: 300 });
+  o.startStage(project.id);
+  await o.idle();
+  assert.equal(getProject(studio, project.id).stage, "outline");
+  assert.equal(latestDocument(studio, project.id, "outline")!.status, "needs_review");
+  o.stop();
+});

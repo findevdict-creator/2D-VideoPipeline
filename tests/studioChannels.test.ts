@@ -13,7 +13,8 @@ import { importAsset, listAssets } from "../packages/core/src/studio/store/asset
 import { addChapter } from "../packages/core/src/studio/store/chapters.js";
 import { channelLibrary, createChannel, deleteChannel, defaultChannel, listChannels, setBumper } from "../packages/core/src/studio/store/channels.js";
 import { saveClip } from "../packages/core/src/studio/store/clips.js";
-import { createGroup, groupLibrary, moveGroup, syncSharedAssets } from "../packages/core/src/studio/store/groups.js";
+import { createGroup, getGroup, groupLibrary, moveGroup, syncSharedAssets } from "../packages/core/src/studio/store/groups.js";
+import { moveToChannel, previewMove } from "../packages/core/src/studio/moveChannel.js";
 import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { addScene, approveScene, saveSpec, versionPaths } from "../packages/core/src/studio/store/scenes.js";
 import { readLayer } from "../packages/core/src/studio/store/settingsLayers.js";
@@ -286,6 +287,39 @@ test("the studio's pages: channels list, a channel page, its logo reaching video
   } finally {
     await server.close();
     o.stop();
+    studio.close();
+  }
+});
+
+test("moving a project says first what changes, and can take out the old channel's files no scene uses", async () => {
+  const studio = await tempStudio();
+  try {
+    const first = defaultChannel(studio);
+    const other = createChannel(studio, { name: "Science" });
+    const group = createGroup(studio, { name: "Physics" });
+    const video = createProject(studio, { description: DESCRIPTION, targetDurationSec: 60, groupId: group.id });
+    const logo = path.join(studio.workspaceDir, "logo.png");
+    writeTestCard(logo, 400, 250);
+    await importAsset(studio, channelLibrary(studio, first.id).id, logo, { label: "Old logo" });
+    const badge = path.join(studio.workspaceDir, "badge.png");
+    writeTestCard(badge, 200, 200);
+    await importAsset(studio, channelLibrary(studio, other.id).id, badge, { label: "Science badge" });
+    await syncSharedAssets(studio, video.id);
+    changeSettings(studio, { level: "channel", id: other.id }, { set: { "voice.pace": "slow" } });
+
+    const preview = previewMove(studio, group.slug, other.slug);
+    assert.deepEqual([preview.from.name, preview.to.name, preview.videos], ["My channel", "Science", 1]);
+    assert.deepEqual(preview.adds, ["Science badge"]);
+    assert.deepEqual(preview.unused, ["Old logo"]);
+    assert.equal(preview.settings.length, 1);
+    assert.match(`${preview.settings[0]!.from} ${preview.settings[0]!.to}`, /the default slow/);
+    assert.equal(getGroup(studio, group.id).channelId, first.id, "a preview moves nothing");
+
+    const done = await moveToChannel(studio, group.slug, other.slug, { dropUnused: true });
+    assert.equal(done.removed, 1);
+    assert.equal(getGroup(studio, group.id).channelId, other.id);
+    assert.deepEqual(listAssets(studio, video.id).map((a) => a.label), ["Science badge"]);
+  } finally {
     studio.close();
   }
 });

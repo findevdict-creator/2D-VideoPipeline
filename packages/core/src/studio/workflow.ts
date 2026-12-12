@@ -15,7 +15,7 @@ import { answerGate } from "./answer.js";
 import { approveCard, cardProblems, listCast } from "./cartoon.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
-import { hasOwnScript, ownScriptCut } from "./ownScript.js";
+import { hasOwnScript, ownScript, ownScriptCut } from "./ownScript.js";
 import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
 import { renderSceneClip } from "./scenes/render.js";
@@ -80,8 +80,8 @@ The task was:
 
 const ABOUT: Record<Project["stage"], string> = {
   outline: "The outline: what the video explains, and its chapters.",
-  bible: "The bible: the voice, the look, and the things that recur.",
-  foundation: "Shared components: recurring things, built once before any scene.",
+  bible: "The style guide: the voice, the look, the colours, and the things that recur.",
+  foundation: "Shared parts: the components and characters that recur, built once before any scene.",
   script: "The script: every word of the narration, written as one piece before any scene is planned.",
   models: "3D models: the objects the script names, built in Blender before any scene is planned.",
   chapters: "The scene list: every scene's narration and what it shows.",
@@ -103,6 +103,11 @@ const ABOUT_STORY: Record<Project["stage"], string> = {
   done: "The story is finished.",
 };
 
+/** The points the checks found in the person's own script that they have neither fixed nor kept as written. */
+export function ownScriptWaitsForYou(studio: Studio, projectId: string): number {
+  return ownScript(studio, projectId)?.flags.filter((f) => !f.accepted).length ?? 0;
+}
+
 /** What a stage waits on, said in a story's words. */
 export const storyWords = (text: string): string =>
   text
@@ -114,7 +119,8 @@ export const storyWords = (text: string): string =>
     .replace(/\bchapters\b/g, "sequences")
     .replace(/\bchapter\b/g, "sequence")
     .replace(/\bThe script\b/g, "The screenplay")
-    .replace(/\bThe bible\b/g, "The story bible");
+    .replace(/\bThe style guide\b/g, "The story bible")
+    .replace(/\bthe style guide\b/g, "the story bible");
 
 /**
  * Starts and follows the work: Claude runs, renders and assembly, each in a lane that
@@ -447,9 +453,9 @@ export class Orchestrator {
         else if (hasOwnScript(studio, projectId) && !ownScriptCut(studio, projectId)) waitingOn.push("Your script has not been cut into chapters as it stands now. Start the outline again.");
         break;
       case "bible":
-        if (waitsForLook(studio, projectId)) waitingOn.push(`This Short uses the look of "${longVideoOf(studio, project)?.title}", whose bible and shared parts are not approved yet. It carries on by itself once they are.`);
-        else if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The bible has not been written yet.");
-        else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The bible has not been written again from the new outline yet.");
+        if (waitsForLook(studio, projectId)) waitingOn.push(`This Short uses the look of "${longVideoOf(studio, project)?.title}", whose style guide and shared parts are not approved yet. It carries on by itself once they are.`);
+        else if (!latestDocument(studio, projectId, "bible")) waitingOn.push("The style guide has not been written yet.");
+        else if (latestDocument(studio, projectId, "bible")!.status === "superseded") waitingOn.push("The style guide has not been written again from the new outline yet.");
         break;
       case "foundation":
         if (project.mode === "story") {
@@ -540,7 +546,7 @@ export class Orchestrator {
     // Held Short first, a video still gets its bible and shared parts, because its Shorts are drawn with them.
     if (project.shortFirst === "held" && project.stage !== "bible" && project.stage !== "foundation") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on.");
     if (waitsForLook(studio, projectId)) {
-      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's bible and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own under Plan.`);
+      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's style guide and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own on its Shorts page.`);
       return this.startStage(projectId, notes, opts);
     }
     const review = (kind: "outline" | "bible") => {
@@ -553,7 +559,7 @@ export class Orchestrator {
         if (project.description.trim().length < 10) throw new Error("Describe the video in at least a sentence before its outline is started. Its Brief tab is where the description is written.");
         this.settleResearch(projectId, opts.skipResearch === true);
         review("outline");
-        return [this.startRun({ projectId, kind: "outline", notes })];
+        return [this.startRun({ projectId, kind: "outline", notes }, (finished) => this.afterOwnScriptOutline(finished))];
       case "bible":
         review("bible");
         return [this.startRun({ projectId, kind: "bible", notes })];
@@ -592,6 +598,26 @@ export class Orchestrator {
         return [];
       default:
         return [];
+    }
+  }
+
+  /**
+   * The outline of the person's own script only says where its chapters begin: the words are
+   * theirs and already settled, so there is nothing to judge, and it is approved by itself.
+   * It stops for the person only when there is something to decide: the script has points
+   * they have not looked at yet, the outline was reopened, or the cut did not work out.
+   */
+  private afterOwnScriptOutline(run: AgentRun): void {
+    const { studio } = this;
+    if (run.status !== "done" || this.stopped) return;
+    const project = getProject(studio, run.projectId);
+    if (project.stage !== "outline" || project.reopened || !hasOwnScript(studio, project.id)) return;
+    if (ownScriptWaitsForYou(studio, project.id)) return;
+    if (this.stageStatus(project.id).waitingOn.length) return;
+    try {
+      this.approveStage(project.id, "Approved by itself: the outline of your own script only marks where its chapters begin.");
+    } catch (err) {
+      appendRunLog(studio, run, "info", `The outline of your script was not approved by itself: ${(err as Error).message}`);
     }
   }
 
@@ -826,7 +852,7 @@ export class Orchestrator {
       case "foundation":
         if (getProject(studio, projectId).mode === "story") {
           const cast = listCast(studio, projectId);
-          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Assets first.");
+          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast and files first.");
           for (const member of cast) if (!member.card.approved) approveCard(studio, member.assetId);
         }
         for (const s of listShared(studio, projectId)) if (s.status !== "approved") approveShared(studio, projectId, s.name, notes);

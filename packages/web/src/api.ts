@@ -29,6 +29,7 @@ export type GroupSnapshot = ReturnType<typeof groupSnapshot>;
 /** A channel holds projects, and has assets of its own: its logo, its intro and its outro. */
 export type ChannelSummary = ReturnType<typeof channelList>[number];
 export type ChannelSnapshot = ReturnType<typeof channelSnapshot>;
+export type MovePreview = import("../../core/src/studio/moveChannel").MovePreview;
 export type AssetSource = ReturnType<typeof sourceList>[number];
 export interface NewVideo {
   description: string;
@@ -93,6 +94,12 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
   return data as T;
 }
 
+export interface SetupCheck {
+  items: { id: string; name: string; state: "ready" | "stand-in" | "missing"; detail: string; unlocks: string; how: string; needed: boolean }[];
+  ready: number;
+  total: number;
+}
+
 export const api = {
   projects: () => request<{ workspace: string; runner: string; channels: ChannelSummary[]; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
   group: (slug: string) => request<GroupSnapshot>("GET", `/api/groups/${encodeURIComponent(slug)}`),
@@ -101,7 +108,11 @@ export const api = {
   updateChannel: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/channels/${encodeURIComponent(slug)}`, patch),
   deleteChannel: (slug: string) => request("DELETE", `/api/channels/${encodeURIComponent(slug)}`),
   setBumper: (slug: string, slot: "intro" | "outro", asset: string | null) => request("PUT", `/api/channels/${encodeURIComponent(slug)}/${slot}`, { asset }),
-  moveGroup: (slug: string, channel: string) => request<{ channel: string }>("POST", `/api/groups/${encodeURIComponent(slug)}/channel`, { channel }),
+  moveGroup: (slug: string, channel: string, dropUnused = false) => request<{ channel: string; added: number; removed: number }>("POST", `/api/groups/${encodeURIComponent(slug)}/channel`, { channel, dropUnused }),
+  /** What moving a project to a channel would change. Changes nothing. */
+  setupCheck: () => request<SetupCheck>("GET", "/api/setup"),
+  recheckSetup: () => request<SetupCheck>("POST", "/api/setup/recheck"),
+  previewMove: (slug: string, channel: string) => request<MovePreview>("GET", `/api/groups/${encodeURIComponent(slug)}/channel/${encodeURIComponent(channel)}`),
   createGroup: (input: { name: string; description?: string; channel?: string }) => request<{ slug: string }>("POST", "/api/groups", input),
   updateGroup: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/groups/${encodeURIComponent(slug)}`, patch),
   deleteGroup: (slug: string) => request("DELETE", `/api/groups/${encodeURIComponent(slug)}`),

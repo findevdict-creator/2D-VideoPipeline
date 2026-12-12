@@ -96,7 +96,7 @@ const choice = (key: string, section: string, label: string, help: string, lowes
 export const STAGE_LABELS: Record<ClaudeStage, { label: string; does: string }> = {
   research: { label: "Research", does: "Searches the web before the outline and proposes sources and pictures for you to pick from." },
   outline: { label: "Outline", does: "Plans the video: its promise, its thread and its chapters. Short, and everything after follows from it." },
-  bible: { label: "Bible", does: "Chooses the look and writes the rulebook every scene follows." },
+  bible: { label: "Style guide", does: "Chooses the look and writes the rulebook every scene follows." },
   foundation: { label: "Shared parts", does: "Builds the components and characters that scenes share." },
   script: { label: "Script", does: "Writes the whole narration as one piece." },
   chapter: { label: "Scene planning", does: "Turns each chapter into its scene list." },
@@ -174,7 +174,7 @@ export const SETTINGS: SettingDef[] = [
   },
   choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble. A chosen style sets this itself.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
   text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another.", "video", [...FONTS]),
-  bool("styles.suggestPerChapter", "Look", "Suggest a style for each chapter", "When the outline is written, Claude tags each chapter (maths, history, mystery...) and suggests a film style for it, at most three in the video. You confirm or change them on the Plan tab before anything is drawn.", "video"),
+  bool("styles.suggestPerChapter", "Look", "Suggest a style for each chapter", "When the outline is written, Claude tags each chapter (maths, history, mystery...) and suggests a film style for it, at most three in the video. You confirm or change them on the Style guide page before anything is drawn.", "video"),
   bool("styles.shareAccentAndFont", "Look", "Mixed styles keep the video's accent and font", "A chapter or scene in another style keeps that style's own ground and colours but uses the video's accent colour and font, so the parts read as one video. Off, it takes the style's own six colours and font.", "video"),
   ]),
   ...grouped("Colours", PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" }))),

@@ -282,6 +282,8 @@ function groupSummary(studio: Studio, group: Group) {
     ...group,
     /** The long videos. Shorts are counted apart: each lives inside one of these. */
     videos: videos.filter((v) => !v.shortOf).length,
+    /** Of those, the stories: a project can hold both kinds, and each mode counts its own. */
+    stories: videos.filter((v) => !v.shortOf && v.mode === "story").length,
     shorts: videos.filter((v) => v.shortOf).length,
     sharedAssets: library ? listAssets(studio, library.id).length : 0,
     updatedAt: [group.updatedAt, ...videos.map((v) => v.updatedAt)].sort().at(-1)!,

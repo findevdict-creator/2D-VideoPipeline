@@ -267,7 +267,7 @@ export async function generateImage(studio: Studio, projectId: string, opts: Gen
   const project = getProject(studio, projectId);
   const cfg = studio.config.studio.images;
   const p = projectPaths(studio, project);
-  if (!project.settings.images.enabled) throw new Error("Generated images are switched off for this video. The person switches them on under Assets.");
+  if (!project.settings.images.enabled) throw new Error("Generated images are switched off for this video. The person switches them on under Files.");
   const prompt = opts.prompt.trim();
   if (prompt.length < 10) throw new Error("Describe the picture in at least a few words.");
   const aspect = opts.aspect ?? project.aspect;
@@ -292,7 +292,7 @@ export async function generateImage(studio: Studio, projectId: string, opts: Gen
     image = placeholder({ prompt: `${prompt}#${previous ? (generatedInfo(previous)!.round ?? 0) + 1 : 0}`, aspect, references });
   } else {
     const { key } = imageKey(studio);
-    if (!key) throw new Error("There is no Google AI Studio key yet. Paste one under Assets, or set GEMINI_API_KEY before starting the studio.");
+    if (!key) throw new Error("There is no Google AI Studio key yet. Paste one under Files, or set GEMINI_API_KEY before starting the studio.");
     image = await requestImage(cfg, key, { prompt, aspect, references });
   }
 

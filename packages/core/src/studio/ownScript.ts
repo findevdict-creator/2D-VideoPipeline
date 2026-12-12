@@ -642,7 +642,7 @@ const carryAccepted = (flags: OwnScriptFlag[], before: OwnScriptFlag[]) => flags
  */
 export function setOwnScript(studio: Studio, projectId: string, raw: string, opts: { /** The length the person asked for, if they chose one. */ wantedSec?: number | null } = {}): Project {
   const project = getProject(studio, projectId);
-  if (project.stage !== "outline") throw new Error("The script can be given or replaced until the outline is approved. After that, ask for changes to the script on Plan → Script.");
+  if (project.stage !== "outline") throw new Error("The script can be given or replaced until the outline is approved. After that, ask for changes to the script on the Script page.");
   notWhilePlanning(studio, project.id);
   const problems = ownScriptProblems(raw);
   if (problems.length) throw new Error(problems.join(" "));

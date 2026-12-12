@@ -5,13 +5,13 @@ import { listen, type Stage } from "./api";
 
 export const STAGES: { stage: Stage; name: string }[] = [
   { stage: "outline", name: "Outline" },
-  { stage: "bible", name: "Bible" },
+  { stage: "bible", name: "Style guide" },
   { stage: "foundation", name: "Shared parts" },
   { stage: "script", name: "Script" },
   { stage: "models", name: "3D models" },
   { stage: "chapters", name: "Scene list" },
   { stage: "scenes", name: "Scenes" },
-  { stage: "assembly", name: "Video" },
+  { stage: "assembly", name: "Final video" },
 ];
 
 /** The same stages as a story names them. */
@@ -22,7 +22,7 @@ export const STORY_STAGES: { stage: Stage; name: string }[] = [
   { stage: "script", name: "Screenplay" },
   { stage: "chapters", name: "Shot list" },
   { stage: "scenes", name: "Shots" },
-  { stage: "assembly", name: "Video" },
+  { stage: "assembly", name: "Final video" },
 ];
 export type Mode = "explainer" | "story";
 export const stagesOf = (mode: string | undefined) => (mode === "story" ? STORY_STAGES : STAGES);
@@ -44,8 +44,8 @@ export function wordsOf(mode: string | undefined) {
     Chapters: story ? "Sequences" : "Chapters",
     script: story ? "screenplay" : "script",
     Script: story ? "Screenplay" : "Script",
-    bible: story ? "story bible" : "bible",
-    Bible: story ? "Story bible" : "Bible",
+    bible: story ? "story bible" : "style guide",
+    Bible: story ? "Story bible" : "Style guide",
     outline: story ? "story outline" : "outline",
     Outline: story ? "Story outline" : "Outline",
     sceneList: story ? "shot list" : "scene list",
@@ -134,7 +134,7 @@ export function closedMidRun(run: { status: string; error?: string | null } | un
 
 export const RUN_KIND: Record<string, string> = {
   outline: "Outline",
-  bible: "Bible",
+  bible: "Style guide",
   foundation: "Shared parts",
   script: "Script",
   chapter: "Scene list",
@@ -247,6 +247,105 @@ export function Toasts({ children }: { children: React.ReactNode }) {
         ))}
       </div>
     </ToastContext.Provider>
+  );
+}
+
+// ---------- Dialogs: asking before something that cannot be undone ----------
+
+/** A window over the page, closed with Escape or a click outside it. */
+export function Dialog({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="dialog-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section className={`dialog ${wide ? "dialog-wide" : ""}`} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
+        <h3>{title}</h3>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+/** A "More" button whose menu holds what is used rarely, or cannot be undone, away from the everyday buttons. */
+export function MoreMenu({ children, label = "More" }: { children: React.ReactNode; label?: string }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => ref.current?.open && !ref.current.contains(e.target as Node) && ref.current.removeAttribute("open");
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, []);
+  return (
+    <details className="more-menu" ref={ref}>
+      <summary className="btn btn-quiet">{label} ▾</summary>
+      <div className="more-items" onClick={() => ref.current?.removeAttribute("open")}>
+        {children}
+      </div>
+    </details>
+  );
+}
+
+export interface Ask {
+  title: string;
+  /** What happens, in a sentence or a few lines. Each string is a paragraph. */
+  body: React.ReactNode | string[];
+  /** The words on the button that goes ahead, such as "Delete for good". */
+  yes: string;
+  no?: string;
+  /** A red button, for what removes something. */
+  danger?: boolean;
+}
+const AskContext = createContext<(ask: Ask) => Promise<boolean>>(async () => false);
+/** Ask the person before going on, in the studio's own window. Resolves to true when they go ahead. */
+export const useAsk = () => useContext(AskContext);
+
+/**
+ * A drop-in for the browser's confirm(), in the studio's own window. The first sentence is the
+ * question, the rest the explanation; a question that deletes or removes gets a red button named
+ * after what it does.
+ */
+export function useConfirm() {
+  const ask = useAsk();
+  return useCallback(
+    (text: string) => {
+      const [first, ...rest] = text.split("\n\n");
+      const cut = /^(.+?[?])\s+(.*)$/s.exec(first!);
+      const title = cut ? cut[1]! : first!;
+      const body = [...(cut ? [cut[2]!] : []), ...rest];
+      const verb = /^(Delete|Remove|Forget|Reopen|Approve|Allow|Make|Put|Stop|Start)\b/.exec(title)?.[1];
+      const danger = verb === "Delete" || verb === "Remove" || verb === "Forget";
+      return ask({ title, body: body.length ? body : [], yes: verb === "Delete" && /for good/.test(title) ? "Delete for good" : (verb ?? "Continue"), danger });
+    },
+    [ask],
+  );
+}
+
+export function Asking({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState<(Ask & { answer: (yes: boolean) => void }) | null>(null);
+  const ask = useCallback((a: Ask) => new Promise<boolean>((resolve) => setOpen({ ...a, answer: resolve })), []);
+  const close = (yes: boolean) => {
+    open?.answer(yes);
+    setOpen(null);
+  };
+  return (
+    <AskContext.Provider value={ask}>
+      {children}
+      {open && (
+        <Dialog title={open.title} onClose={() => close(false)}>
+          {Array.isArray(open.body) ? open.body.filter(Boolean).map((line, i) => <p key={i}>{line}</p>) : open.body}
+          <div className="row dialog-actions">
+            <button className="btn btn-quiet" onClick={() => close(false)}>
+              {open.no ?? "Cancel"}
+            </button>
+            <button className={`btn ${open.danger ? "btn-danger-solid" : "btn-primary"}`} autoFocus onClick={() => close(true)}>
+              {open.yes}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </AskContext.Provider>
   );
 }
 

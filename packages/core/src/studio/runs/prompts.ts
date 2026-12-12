@@ -106,7 +106,7 @@ Narration is spoken at about 150 words a minute; use that to judge how much fits
   },
   bible: {
     agent: "art-director",
-    role: `Your job: write the video's bible, the short rulebook every later step follows, so that scenes made separately look and sound like one video.
+    role: `Your job: write the video's bible, the short rulebook every later step follows, so that scenes made separately look and sound like one video. The studio shows it to the person as the "style guide": when their notes say style guide, they mean this document.
 
 1. Read the outline with document_read. Look at every reference: asset_view for an image, reference_keyframes for a video.
 2. Choose the look and set it with theme_set: six colours with strong contrast between text and background, a font family, and one sentence each on visual style and icon style. project_get shows the theme as it is now: when its "locked" is true, the person chose the colours and font themselves, so pass those same colours and font and build the rest of the look around them.

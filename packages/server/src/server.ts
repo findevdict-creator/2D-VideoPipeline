@@ -47,12 +47,15 @@ import { getLanguage } from "@studio/core/studio/model/language";
 import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
 import { createChannel, deleteChannel, getChannel, setBumper, updateChannel } from "@studio/core/studio/store/channels";
-import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveGroup, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
+import { moveToChannel, previewMove } from "@studio/core/studio/moveChannel";
+import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { createShortFromScenes, suggestScenes } from "@studio/core/studio/fromScenes";
 import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, createShorts } from "@studio/core/studio/shorts";
 import { filmStyleCards, isFilmStyle } from "@studio/core/studio/model/filmStyle";
 import { blenderView, changeSettings, describeSettings, promoteSettings, setFilmStyle, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
+import { forgetManimStatus } from "@studio/core/studio/renderers/manim";
+import { setupCheck } from "./setupCheck.js";
 import type { Asset } from "@studio/core/studio/store/assets";
 import { channelList, channelSnapshot, castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
@@ -152,6 +155,9 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     clear: Array.isArray(body?.clear) ? body.clear.filter((k: unknown): k is string => typeof k === "string") : undefined,
   });
   // Every style a video can be made in, by group, for the style picker. The guides themselves are for the makers of a video, not for the page.
+  route("GET", "/api/setup", () => setupCheck(studio));
+  // Look again after something was installed: what was learned about Python is forgotten.
+  route("POST", "/api/setup/recheck", () => (forgetBlenderStatus(), forgetManimStatus(), setupCheck(studio)));
   route("GET", "/api/film-styles", () => ({ groups: filmStyleCards() }));
   route("GET", "/api/settings/studio", () => describeSettings(studio, { level: "studio" }));
   route("PUT", "/api/settings/studio", ({ body }) => refuse(() => changeSettings(studio, { level: "studio" }, changes(body))));
@@ -181,13 +187,17 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     return { ok: true };
   });
   // A project moves to another channel with its videos, which are given that channel's assets.
+  // With dropUnused, the old channel's files that no scene uses are taken out of the videos.
   route("POST", "/api/groups/:group/channel", ({ params, body }) =>
     refuse(async () => {
       const channel = getChannel(studio, String(body?.channel ?? ""));
-      for (const copy of await moveGroup(studio, params.group!, channel.id)) prepare(copy);
-      return { channel: channel.slug };
+      const { added, removed } = await moveToChannel(studio, params.group!, channel.id, { dropUnused: body?.dropUnused === true });
+      for (const copy of added) prepare(copy);
+      return { channel: channel.slug, added: added.length, removed };
     }),
   );
+  // What moving the project to a channel would change, before the person confirms it.
+  route("GET", "/api/groups/:group/channel/:channel", ({ params }) => refuse(() => previewMove(studio, params.group!, params.channel!)));
 
   // ---------- Channels, which hold projects ----------
   route("POST", "/api/channels", ({ body }) => refuse(() => ({ slug: createChannel(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined }).slug })));

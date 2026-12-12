@@ -233,7 +233,7 @@ test("Short first: the long video makes its bible and shared parts for the Short
     await o.idle();
     let short = await ok("GET", `/api/projects/${approved.shorts[0]}`);
     assert.deepEqual([short.project.sharesLook, short.documents.bible, short.look.held], [1, null, false]);
-    assert.match(short.stage.waitingOn.join(" "), /bible and shared parts are not approved yet/);
+    assert.match(short.stage.waitingOn.join(" "), /style guide and shared parts are not approved yet/);
 
     // With the bible and the shared parts approved, the long video is on hold and the waiting Short has its look.
     assert.equal((await ok("POST", `/api/projects/${made.slug}/stage/approve`, {})).stage, "foundation");

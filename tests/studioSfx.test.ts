@@ -497,7 +497,9 @@ test("a video from the person's script carries their sounds to the scene plan, t
     const slug = made.slug;
     o.startStage(made.id);
     await o.idle();
-    for (const stage of ["bible", "foundation", "chapters", "scenes"]) {
+    // A script with nothing to decide has its outline approved by itself, and the style guide is written.
+    assert.equal(getProject(studio, made.id).stage, "bible");
+    for (const stage of ["foundation", "chapters", "scenes"]) {
       assert.equal(o.approveStage(made.id).stage, stage);
       await o.idle();
     }

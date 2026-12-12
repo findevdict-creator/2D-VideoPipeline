@@ -223,7 +223,7 @@ export class MockStudioRunner implements StudioRunner {
           const paragraphs = own.paragraphs as { n: number; underHeading?: string; visualNote?: string }[];
           const headed = paragraphs.filter((p) => p.underHeading);
           const starts = headed.length && headed[0]!.n === 1 ? headed.map((p) => ({ title: p.underHeading!, fromParagraph: p.n })) : [{ title: "The question", fromParagraph: 1 }, ...(paragraphs.length > 3 ? [{ title: "How it works", fromParagraph: Math.ceil(paragraphs.length / 2) + 1 }] : [])];
-          await call("document_save", { kind: "outline", markdown: `# ${project.title}\n\n## Promise\n\nThe outline of the person's own script, in ${starts.length} chapter(s).\n\n${starts.map((c) => `## ${c.title}\n\nParagraphs: from ${c.fromParagraph}.`).join("\n\n")}${notes ? `\n\n_Revised: ${notes}_` : ""}` });
+          await call("document_save", { kind: "outline", markdown: `# ${project.title}\n\n## Promise\n\nYour script, in ${starts.length === 1 ? "one chapter" : `${starts.length} chapters`}.\n\n${starts.map((c) => `## ${c.title}\n\nBegins at paragraph ${c.fromParagraph}.`).join("\n\n")}${notes ? `\n\n_Revised: ${notes}_` : ""}` });
           const hard = paragraphs.find((p) => /\b(live action|actor|crowd|celebrity)\b/i.test(p.visualNote ?? ""));
           await call("script_chapters", {
             chapters: starts.map((c) => ({ ...c, goal: "The viewer follows this part of the script" })),

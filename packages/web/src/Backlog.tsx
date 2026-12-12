@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { api, type BacklogEntry, type ProjectSummary } from "./api";
 import { LENGTHS, SHAPE } from "./NewVideo";
-import { Chip, duration, Link, PLAN, useAction, useRoute, useView, ViewToggle } from "./ui";
+import { useConfirm, Chip, duration, Link, PLAN, useAction, useRoute, useView, ViewToggle } from "./ui";
 
 /** Videos in backlog order: the ones the person placed first, then the rest, oldest first. */
 export function inOrder(videos: ProjectSummary[]): ProjectSummary[] {
@@ -36,6 +36,7 @@ function due(date: string | null, plan: string): { text: string; late: boolean }
  * lists the videos that are in no project.
  */
 export function Backlog({ videos, group, mode, onChanged }: { videos: ProjectSummary[]; group?: string; mode?: "explainer" | "story"; onChanged: () => void }) {
+  const confirm = useConfirm();
   const { go } = useRoute();
   const [busy, act] = useAction();
   const [view, setView] = useView("backlog", "list");
@@ -55,8 +56,8 @@ export function Backlog({ videos, group, mode, onChanged }: { videos: ProjectSum
     void act(async () => (await api.orderBacklog(ids), onChanged()));
   };
   const start = (video: ProjectSummary) => act(async () => (await api.startStage(video.slug), go(`/p/${encodeURIComponent(video.slug)}`)));
-  const remove = (video: ProjectSummary) => {
-    if (!confirm(`Delete “${video.title}” for good? ${video.started ? "Its plan, scenes, renders, exports and files are removed from this computer." : "Its notes and any files added to it are removed."} This cannot be undone.`)) return;
+  const remove = async (video: ProjectSummary) => {
+    if (!(await confirm(`Delete “${video.title}” for good? ${video.started ? "Its plan, scenes, renders, exports and files are removed from this computer." : "Its notes and any files added to it are removed."} This cannot be undone.`))) return;
     void act(async () => (await api.deleteVideo(video.slug), onChanged()), "Deleted");
   };
   const canStart = (v: ProjectSummary) => !v.started && v.description.trim().length >= 10;

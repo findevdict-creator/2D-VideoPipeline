@@ -428,7 +428,7 @@ label.file-button { flex-direction: row; font-weight: inherit; font-size: inheri
 .notice-good { background: var(--good-bg); color: var(--good); }
 .settings { display: grid; gap: 10px; }
 .settings-lead { margin: 0 0 4px; }
-.settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .settings-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .settings-tab:hover { color: var(--text); }
 .settings-tab-on { color: var(--text); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -702,10 +702,68 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 
 /* Mixed styles: a chapter's or a scene's own film style. */
 .chapter-style { gap: 8px; margin: 6px 0 4px; }
-.chapter-style .chapter-tag { width: 9.5em; flex: none; }
+.chapter-style .chapter-tag { width: 12em; flex: none; }
 .chapter-style .style-picker { max-width: 460px; }
 .mixed-summary { margin: 0 0 8px; }
 .chapter-style > .grow { flex: 1 1 220px; min-width: 0; }
 .chapter-style .style-chosen { min-width: 0; }
 .chapter-style .style-chosen-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest-styles { margin: 4px 0; }
+
+/* ---------- Dialogs ---------- */
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 18, 24, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 16px 16px;
+  overflow-y: auto;
+}
+.dialog {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 40px rgba(16, 24, 40, 0.25);
+  width: min(520px, 100%);
+  padding: 20px 22px;
+}
+.dialog-wide { width: min(680px, 100%); }
+.dialog h3 { margin: 0 0 10px; }
+.dialog p { margin: 0 0 10px; }
+.dialog ul { margin: 4px 0 12px; padding-left: 20px; }
+.dialog-actions { justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn-danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-danger-solid:hover { filter: brightness(0.95); }
+.chapter-breaks { margin: 4px 0 6px; padding-left: 20px; }
+
+/* The new-video form: length, shape and style side by side, each as wide as the others. */
+.new-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; margin: 8px 0; }
+.new-grid > label, .new-grid > .new-length > label { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.new-grid select, .new-grid input { width: 100%; }
+.new-length .link { margin-top: 6px; padding: 0; text-align: left; }
+@media (max-width: 760px) { .new-grid { grid-template-columns: 1fr; } }
+
+/* One page a stage: a heading inside a page, and the Scene list's rows. */
+.section-title { font-size: 1.05rem; margin: 28px 0 12px; }
+.scene-rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.scene-row { display: flex; gap: 12px; width: 100%; text-align: left; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; font: inherit; color: inherit; }
+.scene-row:hover, .scene-row.scene-open { border-color: var(--accent); }
+.scene-row-words { display: block; margin-top: 2px; }
+.checks-panel { margin-top: 32px; }
+.page-title { margin: 18px 0 12px; }
+.page-title h2 { margin: 0; font-size: 1.25rem; }
+.activity-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); text-decoration: none; }
+.activity-link:hover { color: var(--accent); }
+.more-menu { position: relative; }
+.more-menu > summary { list-style: none; cursor: pointer; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 240px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14); padding: 4px; display: grid; }
+.more-item { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 0; background: none; border-radius: 6px; font: inherit; color: var(--text); cursor: pointer; }
+.more-item:hover { background: var(--panel-2); }
+.more-danger { color: var(--bad); }
+.setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.setup-item h3 { margin: 0; }
+.setup-item p { margin: 6px 0; }

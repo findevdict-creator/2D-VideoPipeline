@@ -98,7 +98,7 @@ function credited(cfg: PhotosConfig, link: string): string {
   }
 }
 
-const NO_KEY = "There is no Unsplash access key yet. Paste one under Assets, or set UNSPLASH_ACCESS_KEY before starting the studio.";
+const NO_KEY = "There is no Unsplash access key yet. Paste one under Files, or set UNSPLASH_ACCESS_KEY before starting the studio.";
 
 async function ask(cfg: PhotosConfig, key: string, url: string): Promise<unknown> {
   let res: Response;

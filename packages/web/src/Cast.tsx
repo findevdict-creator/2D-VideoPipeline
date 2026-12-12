@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api, type Asset, type CastCard, type CastSheet, type Drawing, type Snapshot } from "./api";
-import { Chip, useAction } from "./ui";
+import { useConfirm, Chip, useAction } from "./ui";
 
 const SHAPES = ["X", "A", "B", "C", "D", "E", "F", "G", "H"] as const;
 const ROLES: Record<string, string> = { character: "Character", set: "Set", prop: "Prop" };
@@ -33,6 +33,7 @@ export function CastSection({ snap, story }: { snap: Snapshot; story: boolean })
 }
 
 function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
+  const confirm = useConfirm();
   const drawing = asset.drawing!;
   const card = drawing.card;
   const [busy, act] = useAction();
@@ -138,7 +139,7 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
               </button>
             )}
             <span className="grow" />
-            <button className="btn btn-quiet btn-danger" disabled={busy} onClick={() => confirm(`Remove “${asset.label}” from this ${asset.fromShared ? "video" : "list"}? Shots that use it can no longer be built.`) && act(() => api.deleteAsset(asset.id), "Removed")}>
+            <button className="btn btn-quiet btn-danger" disabled={busy} onClick={async () => (await confirm(`Remove “${asset.label}” from this ${asset.fromShared ? "video" : "list"}? Shots that use it can no longer be built.`)) && act(() => api.deleteAsset(asset.id), "Removed")}>
               Remove
             </button>
           </div>

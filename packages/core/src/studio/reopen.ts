@@ -55,8 +55,8 @@ function writtenAfterOutline(studio: Studio, projectId: string): string[] {
   const scenes = listScenes(studio, projectId);
   const chapters = new Set(scenes.map((s) => s.chapterId)).size;
   return [
-    live("bible") ? "the bible" : "",
-    built ? count(built, "shared component", "shared components") : "",
+    live("bible") ? "the style guide" : "",
+    built ? count(built, "shared part", "shared parts") : "",
     live("script") ? "the script" : "",
     scenes.length ? `the scene ${chapters === 1 ? "list of 1 chapter" : `lists of ${chapters} chapters`} (${count(scenes.length, "scene", "scenes")})` : "",
   ].filter(Boolean);

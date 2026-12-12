@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import { CastSection } from "./Cast";
 import { api, type Asset, type AssetSource, type Photo, type Snapshot } from "./api";
-import { Chip, duration, useAction } from "./ui";
+import { useConfirm, Chip, duration, useAction } from "./ui";
 
 // ---------- Assets ----------
 
@@ -129,7 +129,7 @@ function CopyAssets({ slug }: { slug: string }) {
   if (!sources) {
     return (
       <>
-        <p className="muted small">Use a file you already added somewhere else: in another video, or in the shared assets of any project. It is copied here with its name and its notes.</p>
+        <p className="muted small">Use a file you already added somewhere else: in another video, or in the files of any project or channel. It is copied here with its name and its notes.</p>
         <button className="btn" disabled={busy} onClick={load}>
           {busy ? "Looking…" : "Show what there is"}
         </button>
@@ -247,6 +247,7 @@ function AddLink({ slug }: { slug: string }) {
 
 /** The switch that allows AI-generated images for this video, the key, and a box to ask for one. */
 function GeneratedImages({ snap, slug, shared }: { snap: Snapshot; slug: string; shared: boolean }) {
+  const confirm = useConfirm();
   const [busy, act] = useAction();
   const im = snap.images;
   const [prompt, setPrompt] = useState("");
@@ -259,7 +260,7 @@ function GeneratedImages({ snap, slug, shared }: { snap: Snapshot; slug: string;
     <section>
       <label className="check">
         <input type="checkbox" checked={im.enabled} disabled={busy} onChange={(e) => act(() => api.allowImages(slug, e.target.checked), e.target.checked ? "Generated images are allowed here" : "Generated images are off here")} />
-        {shared ? "Allow making AI-generated images here, as shared assets" : "Allow AI-generated images in this video"}
+        {shared ? "Allow making AI-generated images here, as project files" : "Allow AI-generated images in this video"}
       </label>
       <p className="muted small">
         Off: Claude draws everything in code and uses only the files you add. On: Claude may also make pictures with Google's image model ({im.model}) for image scenes, and you can ask for one here. Each image
@@ -287,7 +288,7 @@ function GeneratedImages({ snap, slug, shared }: { snap: Snapshot; slug: string;
                 Change it
               </button>{" "}
               ·{" "}
-              <button className="link danger" disabled={busy} onClick={() => confirm("Forget the key?") && act(() => api.saveImageKey(""), "Key removed")}>
+              <button className="link danger" disabled={busy} onClick={async () => (await confirm("Forget the key?")) && act(() => api.saveImageKey(""), "Key removed")}>
                 Forget it
               </button>
             </>
@@ -327,6 +328,7 @@ function GeneratedImages({ snap, slug, shared }: { snap: Snapshot; slug: string;
 
 /** Search Unsplash for real photographs and add one as an image. Free with the person's own access key. */
 function UnsplashPhotos({ snap, slug }: { snap: Snapshot; slug: string }) {
+  const confirm = useConfirm();
   const [busy, act] = useAction();
   const ph = snap.photos;
   const [w, h] = snap.project.aspect.split(":").map(Number) as [number, number];
@@ -394,7 +396,7 @@ function UnsplashPhotos({ snap, slug }: { snap: Snapshot; slug: string }) {
                 Change it
               </button>{" "}
               ·{" "}
-              <button className="link danger" disabled={busy} onClick={() => confirm("Forget the key?") && act(() => api.savePhotoKey(""), "Key removed")}>
+              <button className="link danger" disabled={busy} onClick={async () => (await confirm("Forget the key?")) && act(() => api.savePhotoKey(""), "Key removed")}>
                 Forget it
               </button>
             </>
@@ -472,6 +474,7 @@ function UnsplashPhotos({ snap, slug }: { snap: Snapshot; slug: string }) {
 
 /** For a picture research found: where it is from, and whether Claude may show it or only look at it. */
 function ResearchNote({ asset }: { asset: Asset }) {
+  const confirm = useConfirm();
   const [busy, act] = useAction();
   const info = asset.research!;
   return (
@@ -486,7 +489,7 @@ function ResearchNote({ asset }: { asset: Asset }) {
       {info.lookOnly ? (
         <p className="notice">
           <strong>For looking at only.</strong> Claude sees what it shows and cannot put it in a scene.{" "}
-          <button className="link" disabled={busy} onClick={() => confirm("Allow this picture in the video? Do this only when you have checked that you may show it, for example because you have permission or its licence allows it.") && act(() => api.setLookOnly(asset.id, false), "Allowed in the video")}>
+          <button className="link" disabled={busy} onClick={async () => (await confirm("Allow this picture in the video? Do this only when you have checked that you may show it, for example because you have permission or its licence allows it.")) && act(() => api.setLookOnly(asset.id, false), "Allowed in the video")}>
             I may show it
           </button>
         </p>
@@ -503,6 +506,7 @@ function ResearchNote({ asset }: { asset: Asset }) {
 }
 
 function AssetCard({ asset, shared }: { asset: Asset; shared: boolean }) {
+  const confirm = useConfirm();
   const [again, setAgain] = useState<string | null>(null);
   const [docNote, setDocNote] = useState(asset.sourceNote);
   const [busy, act] = useAction();
@@ -669,7 +673,7 @@ function AssetCard({ asset, shared }: { asset: Asset; shared: boolean }) {
           onBlur={() => note !== (asset.reference?.note ?? "") && act(() => api.editAsset(asset.id, { reference: { role, note } }))}
         />
       )}
-      <button className="link danger" disabled={busy} onClick={() => confirm(shared ? `Remove “${asset.label}” from the shared assets? Videos that already have a copy keep it.` : `Remove “${asset.label}”?`) && act(() => api.deleteAsset(asset.id))}>
+      <button className="link danger" disabled={busy} onClick={async () => (await confirm(shared ? `Remove “${asset.label}” from the shared assets? Videos that already have a copy keep it.` : `Remove “${asset.label}”?`)) && act(() => api.deleteAsset(asset.id))}>
         Remove
       </button>
     </section>

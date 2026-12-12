@@ -294,7 +294,7 @@ export function assetSources(studio: Studio, projectId: string) {
       const channel = channelId ? channels.get(channelId) : undefined;
       return {
         project: from,
-        name: channel ? `Assets of the channel ${channel.name}` : from.kind === "library" ? `Shared assets of ${group?.name ?? "a project"}` : from.title,
+        name: channel ? `Files of the channel ${channel.name}` : from.kind === "library" ? `Files of the project ${group?.name ?? "a project"}` : from.title,
         group: group?.name ?? null,
         /** True for what belongs to the same project, or the same channel, as the video that asks. */
         near: Boolean((project.groupId && from.groupId === project.groupId) || (channelId && channelId === ownChannel)),
