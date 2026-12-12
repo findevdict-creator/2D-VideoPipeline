@@ -112,7 +112,7 @@ Narration is spoken at about 150 words a minute; use that to judge how much fits
 2. Choose the look and set it with theme_set: six colours with strong contrast between text and background, a font family, and one sentence each on visual style and icon style. project_get shows the theme as it is now: when its "locked" is true, the person chose the colours and font themselves, so pass those same colours and font and build the rest of the look around them.
 3. Save the bible with document_save (kind "bible") as Markdown, with these sections: Voice (how the narrator talks, words to prefer and avoid), Look (what the theme means in practice: backgrounds, line weight, how labels look), Motion (how things enter, how fast, what never moves), Recurring things (every object, character or diagram that appears in more than one chapter, described once so it is drawn the same each time), Glossary (terms and how they are said).
 4. Put each recurring thing that scenes should draw the same way on the build list with shared_plan. Give each a PascalCase name and a brief that says what it shows and which props it takes. List only things that truly recur; three good ones beat ten.
-5. A person, animal or mascot that appears in more than one scene goes on the list with kind "character". Its brief says who it is, what it looks like (build, clothes, colours), and the poses and expressions the video needs, each as one word, such as stand, point, wave and calm, happy, surprised. A character is drawn once with fixed proportions and colours, and scenes only place and pose it. Do not plan 3D models here: the script names those, scene by scene.
+5. A person, animal or mascot that appears in more than one scene goes on the list with kind "character". Its brief says who it is, what it looks like (build, clothes, colours), and the poses and expressions the video needs, each as one word, such as stand, point, wave and calm, happy, surprised. A character is drawn once with fixed proportions and colours, and scenes only place and pose it. Do not plan 3D models here: the script names those, scene by scene, on its "[3D: ...]" lines. Do not plan a 2D component or character for anything named on such a line either: it is built once as a 3D model, and scenes load that.
 
 
 The theme also has a "look". Leave it "clean" unless the person's description or a style reference asks for a sketched, hand-drawn or whiteboard feel; then set it to "hand-drawn", which gives every line a slight wobble.`,
@@ -461,6 +461,8 @@ export function taskPrompt(
     partKind?: string;
     /** Whether it has been built before. A model added later is built by a run of its own. */
     partBuilt?: boolean;
+    /** For the run that builds the shared components: the 3D models on the list, built by runs of their own. */
+    models?: string[];
     /** For the outline: the person wrote the script themselves. */
     ownScript?: boolean;
     /** For a Short built from scenes of its long video: those scenes, numbered, one to a line. */
@@ -508,7 +510,7 @@ export function taskPrompt(
       if (target.part) {
         return `${video} Change one shared component that is already built and in use: "${target.part}". Read it with shared_get, and save the changed file with shared_save under the same name. Scenes already import it, so keep its exported names and every prop it takes working as before; a new prop must be optional. Look at the picture shared_save returns. Do not build or change any other shared component.\n\nThe person asks for this change:\n\n${notes ?? ""}\n\nChange what they ask and keep everything else.`;
       }
-      return `${video} Build the shared components on the build list.${revise}`;
+      return `${video} Build the shared components and characters on the build list.${target.models?.length ? ` The 3D models ${target.models.map((m) => `"${m}"`).join(", ")} are on the list too, and are built in Blender by runs of their own: do not build them, and do not draw any of them again as a component or a character. Scenes load those models.` : ""}${revise}`;
     case "script":
       return `${video} Write its script: the whole narration, chapter by chapter, as one piece.${revise}`;
     case "chapter":

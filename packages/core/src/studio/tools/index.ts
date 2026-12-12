@@ -55,7 +55,7 @@ import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } fr
 import { videoMaterial } from "../material.js";
 import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
 import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
-import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, saveModel, sceneModels, usableInScenes } from "../models3d.js";
+import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, modelPlan, saveModel, sceneModels, usableInScenes } from "../models3d.js";
 import { modelPictures } from "../renderers/modelPreview.js";
 import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
 import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
@@ -972,6 +972,10 @@ const tools: ToolDef<any>[] = [
       // 3D models come from the script, scene by scene, and are put on the list when it is approved.
       const models = items.filter((i) => i.kind === "model").map((i) => i.name);
       if (models.length) throw new ToolRefusal(`${models.join(", ")}: 3D models are named in the script, under the paragraphs that show them, and are built after the script is approved. Plan only components and characters here.`);
+      // Something the script names as a 3D model is built once, in Blender: a 2D version of it would be drawn twice.
+      const in3d = new Set(modelPlan(ctx.studio, ctx.projectId).models.map((m) => m.name.toLowerCase()));
+      const twice = items.filter((i) => in3d.has(i.name.toLowerCase())).map((i) => i.name);
+      if (twice.length) throw new ToolRefusal(`${twice.join(", ")}: the script names ${twice.length === 1 ? "this as a 3D model" : "these as 3D models"}, built once in Blender, and scenes load ${twice.length === 1 ? "it" : "them"}. Leave ${twice.length === 1 ? "it" : "them"} off this list.`);
       return { shared: planShared(ctx.studio, ctx.projectId, items).map((s) => ({ name: s.name, kind: s.kind, status: s.status })) };
     },
   }),

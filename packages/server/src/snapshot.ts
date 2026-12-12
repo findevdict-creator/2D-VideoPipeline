@@ -32,7 +32,7 @@ import { continuesFrom, getScene, getVersion, listReviews, listScenes, listVersi
 import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions, type SharedAsset } from "@studio/core/studio/store/shared";
-import { modelBuilding, modelPlan } from "@studio/core/studio/models3d";
+import { modelBuilding, modelPlan, partsToBuild } from "@studio/core/studio/models3d";
 import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
 import { LANGUAGES } from "@studio/core/studio/model/language";
@@ -335,11 +335,17 @@ export function channelSnapshot(studio: Studio, idOrSlug: string) {
 
 /** A built 3D model as the shared-parts tab shows it. */
 function modelPlanView(studio: Studio, project: Project) {
-  if (project.mode === "story") return { models: [], problems: [] };
+  if (project.mode === "story") return { models: [], problems: [], leftOut: [], canChoose: false, beforeParts: false };
   const plan = modelPlan(studio, project.id);
   return {
     models: plan.models.map((m) => ({ name: m.name, describe: m.describe, parts: m.parts, animations: m.animations, reused: plan.reused.find((r) => r.name === m.name)?.label ?? null })),
     problems: plan.problems,
+    /** Named by the script and left off the build list by the person. */
+    leftOut: plan.leftOut.map((m) => ({ name: m.name, describe: m.describe })),
+    /** Until the shared parts are built, models can be left out and put back. */
+    canChoose: ["outline", "script", "bible", "models"].includes(project.stage),
+    /** At the 3D models stage with shared parts still to build: approving the list starts the builds, and they are approved with the shared parts. */
+    beforeParts: partsToBuild(studio, project.id),
   };
 }
 
