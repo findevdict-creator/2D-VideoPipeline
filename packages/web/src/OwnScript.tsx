@@ -364,7 +364,7 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
               </button>
             </div>
           ) : (
-            <p className="muted small">The outline is approved, so the script is settled. Read it under Plan → Script, where changes to it can still be asked for.</p>
+            <p className="muted small">The outline is approved, so the script is settled. Read it on the Script page, where changes to it can still be asked for.</p>
           )}
         </>
       )}

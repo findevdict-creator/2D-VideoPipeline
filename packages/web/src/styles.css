@@ -702,7 +702,7 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 
 /* Mixed styles: a chapter's or a scene's own film style. */
 .chapter-style { gap: 8px; margin: 6px 0 4px; }
-.chapter-style .chapter-tag { width: 9.5em; flex: none; }
+.chapter-style .chapter-tag { width: 12em; flex: none; }
 .chapter-style .style-picker { max-width: 460px; }
 .mixed-summary { margin: 0 0 8px; }
 .chapter-style > .grow { flex: 1 1 220px; min-width: 0; }
@@ -745,3 +745,22 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .new-grid select, .new-grid input { width: 100%; }
 .new-length .link { margin-top: 6px; padding: 0; text-align: left; }
 @media (max-width: 760px) { .new-grid { grid-template-columns: 1fr; } }
+
+/* One page a stage: a heading inside a page, and the Scene list's rows. */
+.section-title { font-size: 1.05rem; margin: 28px 0 12px; }
+.scene-rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.scene-row { display: flex; gap: 12px; width: 100%; text-align: left; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; font: inherit; color: inherit; }
+.scene-row:hover, .scene-row.scene-open { border-color: var(--accent); }
+.scene-row-words { display: block; margin-top: 2px; }
+.checks-panel { margin-top: 32px; }
+.page-title { margin: 18px 0 12px; }
+.page-title h2 { margin: 0; font-size: 1.25rem; }
+.activity-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); text-decoration: none; }
+.activity-link:hover { color: var(--accent); }
+.more-menu { position: relative; }
+.more-menu > summary { list-style: none; cursor: pointer; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 240px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14); padding: 4px; display: grid; }
+.more-item { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 0; background: none; border-radius: 6px; font: inherit; color: var(--text); cursor: pointer; }
+.more-item:hover { background: var(--panel-2); }
+.more-danger { color: var(--bad); }

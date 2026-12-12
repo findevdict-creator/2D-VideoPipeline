@@ -11,7 +11,7 @@ export const STAGES: { stage: Stage; name: string }[] = [
   { stage: "models", name: "3D models" },
   { stage: "chapters", name: "Scene list" },
   { stage: "scenes", name: "Scenes" },
-  { stage: "assembly", name: "Video" },
+  { stage: "assembly", name: "Final video" },
 ];
 
 /** The same stages as a story names them. */
@@ -22,7 +22,7 @@ export const STORY_STAGES: { stage: Stage; name: string }[] = [
   { stage: "script", name: "Screenplay" },
   { stage: "chapters", name: "Shot list" },
   { stage: "scenes", name: "Shots" },
-  { stage: "assembly", name: "Video" },
+  { stage: "assembly", name: "Final video" },
 ];
 export type Mode = "explainer" | "story";
 export const stagesOf = (mode: string | undefined) => (mode === "story" ? STORY_STAGES : STAGES);
@@ -269,6 +269,24 @@ export function Dialog({ title, onClose, children, wide }: { title: React.ReactN
   );
 }
 
+/** A "More" button whose menu holds what is used rarely, or cannot be undone, away from the everyday buttons. */
+export function MoreMenu({ children, label = "More" }: { children: React.ReactNode; label?: string }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => ref.current?.open && !ref.current.contains(e.target as Node) && ref.current.removeAttribute("open");
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, []);
+  return (
+    <details className="more-menu" ref={ref}>
+      <summary className="btn btn-quiet">{label} ▾</summary>
+      <div className="more-items" onClick={() => ref.current?.removeAttribute("open")}>
+        {children}
+      </div>
+    </details>
+  );
+}
+
 export interface Ask {
   title: string;
   /** What happens, in a sentence or a few lines. Each string is a paragraph. */
@@ -282,6 +300,27 @@ export interface Ask {
 const AskContext = createContext<(ask: Ask) => Promise<boolean>>(async () => false);
 /** Ask the person before going on, in the studio's own window. Resolves to true when they go ahead. */
 export const useAsk = () => useContext(AskContext);
+
+/**
+ * A drop-in for the browser's confirm(), in the studio's own window. The first sentence is the
+ * question, the rest the explanation; a question that deletes or removes gets a red button named
+ * after what it does.
+ */
+export function useConfirm() {
+  const ask = useAsk();
+  return useCallback(
+    (text: string) => {
+      const [first, ...rest] = text.split("\n\n");
+      const cut = /^(.+?[?])\s+(.*)$/s.exec(first!);
+      const title = cut ? cut[1]! : first!;
+      const body = [...(cut ? [cut[2]!] : []), ...rest];
+      const verb = /^(Delete|Remove|Forget|Reopen|Approve|Allow|Make|Put|Stop|Start)\b/.exec(title)?.[1];
+      const danger = verb === "Delete" || verb === "Remove" || verb === "Forget";
+      return ask({ title, body: body.length ? body : [], yes: verb === "Delete" && /for good/.test(title) ? "Delete for good" : (verb ?? "Continue"), danger });
+    },
+    [ask],
+  );
+}
 
 export function Asking({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState<(Ask & { answer: (yes: boolean) => void }) | null>(null);

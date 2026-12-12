@@ -106,7 +106,7 @@ A Short is written to rules of its own, in [`packages/lib/guides/shorts.md`](pac
 The tabs follow the order of the work: **Brief**, **Settings**, **Research**, **Assets**, **Plan**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
 
 - **Plan** is shown a part at a time: Outline, Bible, Script, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
-- **Plan → Script** has **Export script as Markdown**: one file with the whole narration, chapter by chapter, with how long each chapter runs, for reading and marking up outside the studio. A chapter that already has scenes is given scene by scene, in the words the narrator says now.
+- **the Script page** has **Export script as Markdown**: one file with the whole narration, chapter by chapter, with how long each chapter runs, for reading and marking up outside the studio. A chapter that already has scenes is given scene by scene, in the words the narrator says now.
 - **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. The same button above the chapters does it for the whole video. Scenes still being built, failed or out of date are left for you to look at.
 - **Script checks** holds the three readings of the script. Each shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click: a scene that is already built is built again and comes back for your review, and one that is only planned is changed through its chapter's scene list. A finding whose place cannot be matched to a scene or chapter has no button.
 
@@ -126,15 +126,15 @@ The video is then built backwards from your words. Claude reads the script, writ
 
 The format is plain text: paragraphs of narration with an empty line between them, an optional line `[Visual: …]` under a paragraph for what is on screen while it is said, and an optional `## ` heading where a chapter begins. A line `[Sound: airplane flyover | start | low]` under a paragraph asks for a sound effect in it: what is heard, then optionally when (`start`, `end`, `at 2.5s` or `on "words of the narration"`) and how loud (`low`, `medium`, `high` or a percentage). In a JSON script the same is a scene's `"sfx": { "cue": "airplane flyover", "at": "start", "volume": "low" }`, or a list of them. [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md) describes it, with the request to paste into ChatGPT so the script arrives in this form; under the script box, the form offers the two requests, for a JSON script and for a plain text one, each with its own **Copy** button.
 
-What the checks find is advice and holds nothing back. Under **Plan → Outline** and **Plan → Script**, "Your own script" lists it: the length against one you asked for, an opening that greets before it promises, filler, an ending that recaps, long stretches with nothing new, and visual notes that are hard to build, such as filmed footage. Change the script and paste it again while the outline is not approved, after which the outline is written again from it, or press **Keep as written**. Where a visual note cannot be built, the scene's plan starts "Instead of the note:" and says why. After the outline is approved, "Ask for changes to the script" still works as for any script, and has Claude rewrite what you ask.
+What the checks find is advice and holds nothing back. Under **the Outline page** and **the Script page**, "Your own script" lists it: the length against one you asked for, an opening that greets before it promises, filler, an ending that recaps, long stretches with nothing new, and visual notes that are hard to build, such as filmed footage. Change the script and paste it again while the outline is not approved, after which the outline is written again from it, or press **Keep as written**. Where a visual note cannot be built, the scene's plan starts "Instead of the note:" and says why. After the outline is approved, "Ask for changes to the script" still works as for any script, and has Claude rewrite what you ask.
 
 ### The script comes first
 
-Scene lists are written one chapter at a time, and a video written that way reads as a row of chapters: each one opens as if the video were starting again, nothing is set up early for later, and a term gets explained twice. So the narration is written first, whole. One run writes every chapter's words in a single document, keeps to the running example the outline names under **Thread**, ends each chapter on the question the next one picks up, and explains each term once. You read it on **Plan → Script** and approve it or ask for changes, as with the outline.
+Scene lists are written one chapter at a time, and a video written that way reads as a row of chapters: each one opens as if the video were starting again, nothing is set up early for later, and a term gets explained twice. So the narration is written first, whole. One run writes every chapter's words in a single document, keeps to the running example the outline names under **Thread**, ends each chapter on the question the next one picks up, and explains each term once. You read it on **the Script page** and approve it or ask for changes, as with the outline.
 
 Once it is approved, the wording is settled. Each scene list is that chapter's section cut into scenes, with a picture for each; a list that strays from the script is refused, unless you asked for the change in a note on that chapter.
 
-The script can still be changed after it is approved. On **Plan → Script**, "Ask for changes to the script" has Claude write a new version, which waits for you while everything goes on from the approved one. When you approve it, only the chapters whose words changed get their scene lists cut again, and each comes back for your approval. A built scene whose words did not change keeps what was built for it; one whose words changed is made again. "Ask for changes" on the Scene list step is a different thing: it rewrites the scene lists, not the script.
+The script can still be changed after it is approved. On **the Script page**, "Ask for changes to the script" has Claude write a new version, which waits for you while everything goes on from the approved one. When you approve it, only the chapters whose words changed get their scene lists cut again, and each comes back for your approval. A built scene whose words did not change keeps what was built for it; one whose words changed is made again. "Ask for changes" on the Scene list step is a different thing: it rewrites the scene lists, not the script.
 
 ```bash
 npm run studio -- revise-script <project> --notes "Make chapter 2 pick up the question chapter 1 ends on"
@@ -145,7 +145,7 @@ A quick video does not need the step. Switch **Write the full script first** off
 
 ### Going back to the outline
 
-Stages move forward, with one exception. While no scene of a video is built, its outline can be reopened: **Plan → Outline → Reopen the outline**. The studio asks first, and names what would be written again.
+Stages move forward, with one exception. While no scene of a video is built, its outline can be reopened: **the Outline page → Reopen the outline**. The studio asks first, and names what would be written again.
 
 Reopening removes nothing. The video goes back to its outline stage with the approved outline as a draft. From there:
 
@@ -198,7 +198,7 @@ Each scene has a type, which decides how it is made.
 
 Whatever its type, a scene becomes the same thing: a silent clip exactly as long as its narration, with the same captions, the same palette and font, and the same entrance. That is why scenes of different types can sit next to each other in one video and be joined without re-encoding.
 
-Claude chooses a type for each scene when it plans a chapter. Under **Plan → Kinds of scene** you choose which types it may pick from, and you can change any scene's type by hand before it is built.
+Claude chooses a type for each scene when it plans a chapter. Under **Style guide → Kinds of scene** you choose which types it may pick from, and you can change any scene's type by hand before it is built.
 
 ### 3D scenes, and models from Blender
 
@@ -393,7 +393,7 @@ Every run that builds a shared part or a scene first reads the studio's design g
 
 ### Voice
 
-**Plan → Voice** chooses the narrator and the pace for a project. There are 27 English Kokoro voices, American and British, female and male; "Listen" plays a short sample before you decide. A new project starts with the default in `pipeline.config.json` (`voice.voice`, `af_heart`).
+**Style guide → Voice** chooses the narrator and the pace for a project. There are 27 English Kokoro voices, American and British, female and male; "Listen" plays a short sample before you decide. A new project starts with the default in `pipeline.config.json` (`voice.voice`, `af_heart`).
 
 Changing the voice does not build any scene again. Each scene's narration is recorded again in the new voice the next time a preview or the final video is put together, and what happens on screen follows the new timing. Scenes keep their approval.
 
@@ -404,7 +404,7 @@ npm run studio -- voice <project> bm_george slow   # a voice, and optionally slo
 
 ### Your own voice
 
-**Plan → Voice → Clone my voice** makes a narrator from a recording of you. Record 10 to 30 seconds in the page (it shows a text to read), or choose a recording you already have, give it a name such as "My voice", and save. The voice then appears at the top of the Narrator list under **Your voices**, in every project, and is chosen per video like any other. "Listen" speaks a sample in it, and the **Test line** box lets you hear a sentence of your own instead of the usual one.
+**Style guide → Voice → Clone my voice** makes a narrator from a recording of you. Record 10 to 30 seconds in the page (it shows a text to read), or choose a recording you already have, give it a name such as "My voice", and save. The voice then appears at the top of the Narrator list under **Your voices**, in every project, and is chosen per video like any other. "Listen" speaks a sample in it, and the **Test line** box lets you hear a sentence of your own instead of the usual one.
 
 A good recording is most of the result: a quiet room, the microphone close, no music or echo, one speaker, spoken the way you want your videos to sound. Only clone a voice that is yours or that you have permission to use.
 
@@ -443,7 +443,7 @@ Colours you choose yourself outrank the style: they stay, and only the line styl
 
 A video can mix styles: Blueprint for the maths, a 1920s newsreel for the history, a halftone dossier for the mysteries. Each chapter has a **Style** on the Plan and Scenes tabs, which is the video's own until you choose another, and a scene can override its chapter's in its drawer. A video uses at most three styles, its own included, so it still reads as one video.
 
-- **Claude can suggest them.** Tick "Let Claude suggest a style for each chapter" on the new-video form (or switch on Settings → Look → "Suggest a style for each chapter"). When it writes the outline, Claude tags each chapter (Maths, History, Mystery...) and picks a style for each kind of part. You confirm or change them on the Plan tab before anything is drawn.
+- **Claude can suggest them.** Tick "Let Claude suggest a style for each chapter" on the new-video form (or switch on Settings → Look → "Suggest a style for each chapter"). When it writes the outline, Claude tags each chapter (Maths, History, Mystery...) and picks a style for each kind of part. You confirm or change them on the Style guide page before anything is drawn.
 - **One accent and one font.** Forcing every style onto one palette turns them all into the same style, because a style is mostly its ground and its values: paper against slate, monochrome against colour. So a chapter in another style keeps that style's own ground and colours and takes the video's accent colour and font, which is what ties the parts together. Where the video's accent cannot be seen on a style's ground, that style keeps its own. Switch "Mixed styles keep the video's accent and font" off to give each style all its own colours.
 - **The joins.** The first scene after a change of style opens on a short wipe in the accent colour, and a picture is never continued across a change of style.
 - **What Claude is told.** The bible gets a section for each extra style. A chapter's scene list and each scene are built in their own style, and shared parts take their colours from the scene they are drawn in.
@@ -455,7 +455,7 @@ The 99 styles are adapted from the style guides of [Lemo-Opuscar](https://github
 
 ### Colours and font
 
-Claude chooses six colours and a font when it writes the bible, unless the video is made in a style, whose colours it keeps. You can choose them yourself instead, at any stage, under **Plan → Look → Change colours and font**: pick a ready-made scheme (Midnight, Paper, Chalkboard, Sunset, Forest, Black and white, Pastel, Blueprint), or set any of the six colours with a colour picker or a hex code, and type a font. A sample shows the combination before you save, and the studio warns when text would be hard to read.
+Claude chooses six colours and a font when it writes the bible, unless the video is made in a style, whose colours it keeps. You can choose them yourself instead, at any stage, under **Style guide → Look → Change colours and font**: pick a ready-made scheme (Midnight, Paper, Chalkboard, Sunset, Forest, Black and white, Pastel, Blueprint), or set any of the six colours with a colour picker or a hex code, and type a font. A sample shows the combination before you save, and the studio warns when text would be hard to read.
 
 Once you have chosen, Claude keeps your colours and font and writes the bible around them, including when you ask it to revise the bible. "Let Claude choose again" hands the choice back. Choose before you approve the outline if you want the whole video built in your colours from the start.
 
@@ -472,7 +472,7 @@ Scenes take their colours from the theme, so scenes already drawn only need rend
 
 ### The hand-drawn look
 
-Under **Plan → Look → Lines**, a video can be drawn clean or hand-drawn. A chosen style sets this itself. Hand-drawn makes every edge waver slightly and redraws the wobble a few times a second, the way a line drawn again for each frame does. Captions stay sharp. It applies to 2D, 3D and image scenes, not to video clips and Manim scenes.
+Under **Style guide → Look → Lines**, a video can be drawn clean or hand-drawn. A chosen style sets this itself. Hand-drawn makes every edge waver slightly and redraws the wobble a few times a second, the way a line drawn again for each frame does. Captions stay sharp. It applies to 2D, 3D and image scenes, not to video clips and Manim scenes.
 
 Changing the look, the colours or the font marks the scenes already drawn as out of date, and "Render all again" on the Scenes tab redraws them without a Claude run.
 
@@ -489,15 +489,15 @@ Changing the look, the colours or the font marks the scenes already drawn as out
    | **Stable Audio Open** (default) | Stability AI Community License: free, also for videos that earn money, under one million US dollars of yearly revenue | Its download asks you to accept the licence once on Hugging Face, with a free account | `npm run setup:sfx -- --hf-token <token>` |
    | **MMAudio** | Code MIT, model weights **CC-BY-NC 4.0**: for videos that do not earn money | Can also watch the scene's finished picture (`"sync": true` in a scene's sound), so the sound follows what moves | `npm run setup:sfx -- --engine mmaudio`, then `"studio": { "sounds": { "engine": "mmaudio" } }` in `pipeline.config.json` |
 
-2. **[Freesound](https://freesound.org)**, searched for public-domain (Creative Commons 0) sounds only, when no model is installed or the model fails. It needs a free API key, pasted under **Plan → Sound** or set as `FREESOUND_API_KEY`.
+2. **[Freesound](https://freesound.org)**, searched for public-domain (Creative Commons 0) sounds only, when no model is installed or the model fails. It needs a free API key, pasted under **Style guide → Sound** or set as `FREESOUND_API_KEY`.
 
 All of it is optional. With no model and no key, described sounds are left out, the log says so, and everything else works as before. `npm run studio -- sfx <project> status` says what this machine has.
 
-**Effects under the voice.** An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses; pops and clicks keep their level, because they are meant to land on a word. Under **Plan → Sound**, next to the voice volume, you set how loud effects are, whether the longer ones dip, and how much of them is left under the voice.
+**Effects under the voice.** An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses; pops and clicks keep their level, because they are meant to land on a word. Under **Style guide → Sound**, next to the voice volume, you set how loud effects are, whether the longer ones dip, and how much of them is left under the voice.
 
-**Music.** Under **Plan → Sound**, choose one of your sounds as music. It is repeated to the length of the video, fades in at the start and out at the end, plays quietly under the narration and comes up where nobody speaks for a moment, then goes back down before the next words. Short gaps between sentences are ignored, so it does not pump. You set both levels, or keep the music at one level.
+**Music.** Under **Style guide → Sound**, choose one of your sounds as music. It is repeated to the length of the video, fades in at the start and out at the end, plays quietly under the narration and comes up where nobody speaks for a moment, then goes back down before the next words. Short gaps between sentences are ignored, so it does not pump. You set both levels, or keep the music at one level.
 
-**Voice volume.** Voice engines speak at different levels, and most of them quietly. So every narration clip is evened out to one loudness when the sound is mixed, whichever engine or cloned voice spoke it, and the finished mix is set to -14 LUFS, the level YouTube plays videos at, with its loudest moments held 1.5 dB under full scale so nothing clips. Narration you already have is not recorded again. Under **Plan → Sound**, "How loud the voice is" moves the voice from there: 100% is that standard level, more makes the voice (and so the video) louder against the music and effects, less makes it quieter. The same goes for review copies, previews, the final video, exports and the audio of extra languages. A video whose narration is silent is left as it is.
+**Voice volume.** Voice engines speak at different levels, and most of them quietly. So every narration clip is evened out to one loudness when the sound is mixed, whichever engine or cloned voice spoke it, and the finished mix is set to -14 LUFS, the level YouTube plays videos at, with its loudest moments held 1.5 dB under full scale so nothing clips. Narration you already have is not recorded again. Under **Style guide → Sound**, "How loud the voice is" moves the voice from there: 100% is that standard level, more makes the voice (and so the video) louder against the music and effects, less makes it quieter. The same goes for review copies, previews, the final video, exports and the audio of extra languages. A video whose narration is silent is left as it is.
 
 Sound is mixed when a scene's review copy, a preview or the final video is put together. Changing an effect, the music or a level never renders a scene again.
 
@@ -521,7 +521,7 @@ The shape the scenes were built in is exported as it is. Another shape is made f
 
 A wide video cannot fill a vertical frame without losing its sides. When the video is meant for phones, choose 9:16 when you create the project: then every scene is laid out for a vertical frame and nothing is cropped.
 
-**Subtitles.** The narration is drawn in the picture word by word by default. "Draw subtitles in the video" under **Plan → Subtitles** turns that off or on for the project (`npm run studio -- subtitles <project> off`); clips are drawn again the next time a preview or the final video is put together, and no scene is built again. An export has its own "Subtitles in the picture" tick (`--subtitles on|off`), so the same video can be exported both ways. The `.srt` file is written either way.
+**Subtitles.** The narration is drawn in the picture word by word by default. "Draw subtitles in the video" under **Style guide → Subtitles** turns that off or on for the project (`npm run studio -- subtitles <project> off`); clips are drawn again the next time a preview or the final video is put together, and no scene is built again. An export has its own "Subtitles in the picture" tick (`--subtitles on|off`), so the same video can be exported both ways. The `.srt` file is written either way.
 
 ```bash
 npm run studio -- export <project> --format shorts                      # fills the frame
@@ -863,7 +863,7 @@ In [`pipeline.config.json`](pipeline.config.json), under `studio`. The voice and
 | `studio.sounds.engine` | `stable-audio` | The model that makes sounds described in words: `stable-audio`, `mmaudio` (weights CC-BY-NC) or `off`. Also `STUDIO_SOUND_ENGINE` |
 | `studio.sounds.fullPrecision` | `false` | Run the sound model at full precision. Half precision is what fits 8 GB |
 | `studio.sounds.waitForGpuMin` | `20` | How long the sound model waits for the graphics card while Blender or a voice uses it, before leaving the sounds for the next time |
-| `studio.sounds.freesound.apiKey` | empty | A Freesound API key. Better set as `FREESOUND_API_KEY` or pasted under Plan → Sound |
+| `studio.sounds.freesound.apiKey` | empty | A Freesound API key. Better set as `FREESOUND_API_KEY` or pasted under Style guide → Sound |
 | `render.blender.python` | empty | Python to run Blender with. Empty means the one `setup:blender` installed. Also `BLENDER_PYTHON` |
 | `render.manim.timeoutSec` | `600` | How long Manim may take to draw one scene before it is stopped |
 | `render.manim.latex` | `auto` | `off` shows equations as plain text even when LaTeX is installed |

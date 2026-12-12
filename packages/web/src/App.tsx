@@ -6,7 +6,7 @@ import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
 import { SettingsForm } from "./Settings";
 import { Crumbs, PageBar, Shell, SideSection } from "./Shell";
-import { ago, Asking, Dialog, Link, Router, Toasts, useAction, useAsk, useLive, useMode, useRoute } from "./ui";
+import { useConfirm, ago, Asking, Dialog, Link, Router, Toasts, useAction, useAsk, useLive, useMode, useRoute } from "./ui";
 
 export function App() {
   return (
@@ -130,6 +130,7 @@ function HomePage() {
 
 /** The videos that were put away: each can come back, or go for good. */
 function Archived({ videos, onChanged }: { videos: ProjectSummary[]; onChanged: () => void }) {
+  const confirm = useConfirm();
   const [busy, act] = useAction();
   return (
     <details className="archived">
@@ -149,7 +150,7 @@ function Archived({ videos, onChanged }: { videos: ProjectSummary[]; onChanged: 
             <button
               className="btn btn-small btn-quiet btn-danger"
               disabled={busy}
-              onClick={() => confirm(`Delete “${v.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone.`) && act(async () => (await api.deleteVideo(v.slug), onChanged()), "Video deleted")}
+              onClick={async () => (await confirm(`Delete “${v.title}” for good? Its plan, scenes, renders, exports and files are removed from this computer. This cannot be undone.`)) && act(async () => (await api.deleteVideo(v.slug), onChanged()), "Video deleted")}
             >
               Delete
             </button>
@@ -188,6 +189,7 @@ const GROUP_TABS = [
 ] as const;
 
 function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
+  const confirm = useConfirm();
   const { go } = useRoute();
   const [busy, act] = useAction();
   const load = useCallback(() => api.group(slug), [slug]);
@@ -229,8 +231,8 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
     name: story && t.id === "videos" ? "Stories" : story && t.id === "assets" ? "Shared cast and files" : t.name,
     count: t.id === "settings" ? undefined : t.id === "videos" ? inWork.length : t.id === "backlog" ? waiting.length : group.sharedAssets,
   }));
-  const remove = () => {
-    if (!confirm(`Remove the project “${group.name}”? Its ${data.videos.length === 1 ? "video is" : `${data.videos.length} videos are`} kept, in no project. Its project files are removed; copies already in videos stay.`)) return;
+  const remove = async () => {
+    if (!(await confirm(`Remove the project “${group.name}”? Its ${data.videos.length === 1 ? "video is" : `${data.videos.length} videos are`} kept, in no project. Its project files are removed; copies already in videos stay.`))) return;
     void act(async () => (await api.deleteGroup(slug), go("/")));
   };
   return (
@@ -442,6 +444,7 @@ const CHANNEL_TABS = [
 ] as const;
 
 function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
+  const confirm = useConfirm();
   const { go } = useRoute();
   const [busy, act] = useAction();
   const load = useCallback(() => api.channel(slug), [slug]);
@@ -468,8 +471,8 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
   const current = CHANNEL_TABS.find((t) => t.id === tab)?.id ?? "projects";
   const base = `/c/${encodeURIComponent(slug)}`;
   const tabs = CHANNEL_TABS.map((t) => ({ ...t, count: t.id === "projects" ? channel.projects : t.id === "assets" ? channel.assets : undefined }));
-  const remove = () => {
-    if (!confirm(`Remove the channel “${channel.name}”? Its files, intro and outro are removed. Copies already in videos stay.`)) return;
+  const remove = async () => {
+    if (!(await confirm(`Remove the channel “${channel.name}”? Its files, intro and outro are removed. Copies already in videos stay.`))) return;
     void act(async () => (await api.deleteChannel(slug), go("/")), "Channel removed");
   };
   return (

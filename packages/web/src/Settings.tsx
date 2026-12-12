@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { listen, settingsApi, type SettingsLevel, type SettingsView, type SettingValue } from "./api";
 import { StylePicker } from "./StylePicker";
-import { Chip, Link, useAction, useToast } from "./ui";
+import { useConfirm, Chip, Link, useAction, useToast } from "./ui";
 import { UsageTable } from "./Usage";
 
 const LEVEL_NAME: Record<string, string> = { studio: "the global settings", channel: "the channel", project: "the project", video: "the video", scene: "this scene", file: "pipeline.config.json", default: "the built-in default" };
@@ -32,6 +32,7 @@ const remembered = () => {
  * global" takes that back. The tab stays the same from one settings page to the next.
  */
 export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLevel; id?: string; tab?: string; onChanged?: () => void }) {
+  const confirm = useConfirm();
   const [view, setView] = useState<SettingsView>();
   const [failed, setFailed] = useState<string>();
   const [chosen, setChosen] = useState<string | undefined>(() => tab ?? remembered());
@@ -114,7 +115,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
             <button
               className="btn btn-small"
               disabled={busy}
-              onClick={() => confirm(level === "studio" ? `Put ${ownHere.length === 1 ? "this setting" : `these ${ownHere.length} settings`} back to the defaults?` : `Stop setting ${ownHere.length === 1 ? "it" : `these ${ownHere.length}`} here and follow what is inherited?`) && change({ clear: ownHere.map((s) => s.key) }, level === "studio" ? "Reset" : "Now inherited")}
+              onClick={async () => (await confirm(level === "studio" ? `Put ${ownHere.length === 1 ? "this setting" : `these ${ownHere.length} settings`} back to the defaults?` : `Stop setting ${ownHere.length === 1 ? "it" : `these ${ownHere.length}`} here and follow what is inherited?`)) && change({ clear: ownHere.map((s) => s.key) }, level === "studio" ? "Reset" : "Now inherited")}
             >
               {level === "studio" ? "Reset this tab" : level === "scene" ? "Use the video's for these" : "Use global for these"}
             </button>
@@ -123,8 +124,8 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
                 className="btn btn-small"
                 disabled={busy}
                 title="Set these values in the global settings, so every video in every project uses them"
-                onClick={() =>
-                  confirm(`Make ${ownHere.length === 1 ? "this value" : `these ${ownHere.length} values`} the global ${ownHere.length === 1 ? "setting" : "settings"}? Every video in every project then uses ${ownHere.length === 1 ? "it" : "them"}, except a video that has set its own.`) &&
+                onClick={async () =>
+                  (await confirm(`Make ${ownHere.length === 1 ? "this value" : `these ${ownHere.length} values`} the global ${ownHere.length === 1 ? "setting" : "settings"}? Every video in every project then uses ${ownHere.length === 1 ? "it" : "them"}, except a video that has set its own.`)) &&
                   act(async () => saved(await settingsApi.promote(level, id, ownHere.map((s) => s.key)), "Now global"))
                 }
               >

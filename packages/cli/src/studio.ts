@@ -557,7 +557,7 @@ async function run(
       const s = soundStatus(studio);
       console.log(`Sound effects are ${project.settings.sfx.enabled ? "on" : "off"} for this video.`);
       console.log(s.engine === "off" ? "No sound model is chosen (studio.sounds.engine in pipeline.config.json)." : s.modelReady ? `${s.engineName} makes described sounds on this machine. ${s.licence}` : `${s.engineName} is not installed. Run: ${s.setup}`);
-      console.log(s.freesoundReady ? "Freesound's public-domain sounds are searched as well." : "There is no Freesound key (FREESOUND_API_KEY, or paste one under Plan → Sound).");
+      console.log(s.freesoundReady ? "Freesound's public-domain sounds are searched as well." : "There is no Freesound key (FREESOUND_API_KEY, or paste one under Style guide → Sound).");
       if (!s.ready) console.log("Until one of the two is there, sounds a scene describes in words are left out. Everything else works.");
       return;
     }
@@ -689,7 +689,7 @@ async function run(
       for (const accent of ["American", "British"] as const) for (const gender of ["female", "male"] as const) console.log(`${accent}, ${gender}: ${VOICES.filter((v) => v.accent === accent && v.gender === gender).map((v) => v.id).join(", ")}`);
       const clones = listClones(studio);
       if (clones.length) console.log(`Your voices: ${clones.map((c) => `${cloneId(c.slug)} (${c.name})`).join(", ")}. Add .chatterbox to one to have Chatterbox speak it.`);
-      else console.log(`Your own voice: clone it in the studio's page, under Plan → Voice → Clone my voice.`);
+      else console.log(`Your own voice: clone it in the studio's page, under Style guide → Voice → Clone my voice.`);
       console.log(`\nChoose one: npm run studio -- voice ${project.slug} bm_george slow`);
       return;
     }

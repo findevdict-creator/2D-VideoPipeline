@@ -192,6 +192,6 @@ There is no script stage, because the script is already yours.
 
 ## Flags
 
-When the script comes in, and again when the outline is written, the studio checks it and shows what it found under **Plan → Script**: the length against the one you asked for, an opening that warms up before the promise, filler phrases, an ending that recaps, long stretches with nothing new, and visual notes that are hard to build. Every flag is advice. Change your script and paste it again while the outline is not yet approved, or press **Keep as written** and it is made as it is.
+When the script comes in, and again when the outline is written, the studio checks it and shows what it found on the **Script** page: the length against the one you asked for, an opening that warms up before the promise, filler phrases, an ending that recaps, long stretches with nothing new, and visual notes that are hard to build. Every flag is advice. Change your script and paste it again while the outline is not yet approved, or press **Keep as written** and it is made as it is.
 
 The video's length is the script's length. To make it shorter, cut the script.

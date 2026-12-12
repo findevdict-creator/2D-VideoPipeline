@@ -4,10 +4,11 @@ import { api, settingsApi, type Keyframes, type SceneDetail, type Snapshot } fro
 import { SettingsForm } from "./Settings";
 import { RunLog } from "./RunLog";
 import { VersionCompare } from "./VersionCompare";
-import { ago, Chip, closedMidRun, duration, NotesBox, RUN_STATUS, SCENE_STATUS, TYPE_NAME, useAction } from "./ui";
+import { useConfirm, ago, Chip, closedMidRun, duration, NotesBox, RUN_STATUS, SCENE_STATUS, TYPE_NAME, useAction } from "./ui";
 
 /** One scene, opened: watch it, approve it or say what to change, and see how it got here. */
 export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneId: string; snapshot: Snapshot; refreshKey: number; onClose: () => void }) {
+  const confirm = useConfirm();
   const [scene, setScene] = useState<SceneDetail>();
   const [busy, act] = useAction();
   const [asking, setAsking] = useState(false);
@@ -211,9 +212,9 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
           <button
             className="btn btn-danger"
             disabled={busy || working || order.length < 2}
-            onClick={() => {
+            onClick={async () => {
               const built = scene.current ? " Everything built for it is deleted too." : "";
-              if (!confirm(`Delete scene ${scene.label}, “${scene.title}”?${built} This cannot be undone.`)) return;
+              if (!(await confirm(`Delete scene ${scene.label}, “${scene.title}”?${built} This cannot be undone.`))) return;
               void act(async () => {
                 await api.deleteScene(scene.id);
                 onClose();
@@ -271,7 +272,7 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
         {scene.spec && scene.spec.sfx.length > 0 && (
           <>
             <h4>
-              Sound effects {!snapshot.project.settings.sfx.enabled && <span className="muted small">· switched off for this video on the Plan tab</span>}
+              Sound effects {!snapshot.project.settings.sfx.enabled && <span className="muted small">· switched off for this video on the Style guide page</span>}
             </h4>
             <table className="table">
               <tbody>
@@ -292,7 +293,7 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
                                 : <>Made by {made.sound.madeBy}{made.sound.synced ? ", following the picture" : ""}</>
                               : sounds.ready
                                 ? `Not made yet. ${sounds.modelReady ? sounds.engineName : "Freesound"} is asked the next time this scene is rendered or the video is put together.`
-                                : "Left out: no sound model is installed and there is no Freesound key. See Plan → Sound."}
+                                : "Left out: no sound model is installed and there is no Freesound key. See Sound on the Style guide page."}
                             {made?.sound && made.url && <audio className="audio" src={made.url} controls preload="none" />}
                             {made?.sound && (
                               <button className="link" disabled={busy} onClick={() => act(() => api.soundAgain(made.sound!.key), "The next render makes another one")}>

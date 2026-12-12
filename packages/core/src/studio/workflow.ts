@@ -546,7 +546,7 @@ export class Orchestrator {
     // Held Short first, a video still gets its bible and shared parts, because its Shorts are drawn with them.
     if (project.shortFirst === "held" && project.stage !== "bible" && project.stage !== "foundation") throw new Error("This video is on hold while its Shorts are made. Choose \"Make the full video\" to carry on.");
     if (waitsForLook(studio, projectId)) {
-      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's style guide and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own under Plan.`);
+      if (!this.takeLookAndGoOn(projectId)) throw new Error(`This Short uses the look of "${longVideoOf(studio, project)?.title}", and waits until that video's style guide and shared parts are approved. It then carries on by itself. To go on now, give it a look of its own on its Shorts page.`);
       return this.startStage(projectId, notes, opts);
     }
     const review = (kind: "outline" | "bible") => {

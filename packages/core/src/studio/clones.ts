@@ -79,7 +79,7 @@ function readClone(studio: Studio, slug: string): ClonedVoice | undefined {
 
 export function getClone(studio: Studio, slug: string): ClonedVoice {
   const voice = /^[a-z0-9-]+$/.test(slug) ? readClone(studio, slug) : undefined;
-  if (!voice) throw new Error(`There is no cloned voice "${slug}". It may have been deleted. Choose another narrator under Plan → Voice.`);
+  if (!voice) throw new Error(`There is no cloned voice "${slug}". It may have been deleted. Choose another narrator under Style guide → Voice.`);
   return voice;
 }
 
