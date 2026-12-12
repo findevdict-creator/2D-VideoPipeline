@@ -139,11 +139,13 @@ function AskWay({ number, name, tag, children, prompt, copy }: { number: number;
  * The help under the script box, in two parts that are kept apart: how to have ChatGPT write
  * the script, with the two requests to copy, and the format itself for a script written by hand.
  */
-export function ScriptFormat() {
+export function ScriptFormat(_: { compact?: boolean } = {}) {
   return (
     <>
-      <section className="ask-chatgpt">
-        <h3>No script yet? Have ChatGPT write it</h3>
+      <details className="ask-chatgpt">
+        <summary>
+          <strong>No script yet? Have ChatGPT write it</strong> <span className="muted small">· copy a request, paste it into ChatGPT, paste the answer above</span>
+        </summary>
         <p className="small">
           There are <strong>two ways</strong> to ask, and you need only one. Plan the video with ChatGPT first, then copy one of these requests, paste it into the same chat, and paste its answer into <strong>Your script</strong> above. In the
           request, replace <code>[N]</code> with the number of words you want: 150 words is one minute.
@@ -156,7 +158,7 @@ export function ScriptFormat() {
             ChatGPT writes paragraphs of narration with a <code>[Visual: …]</code> line under each. Easier to read and to change by hand. Claude chooses how the scenes join.
           </AskWay>
         </div>
-      </section>
+      </details>
       <details className="script-more">
         <summary>Writing it by hand? The two formats the studio reads</summary>
         <p className="small muted">This is only about how a script is laid out. Whichever you use, it goes in the same box above.</p>
