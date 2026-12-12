@@ -161,15 +161,11 @@ function HomePage() {
       <Crumbs>
         <span>Home</span>
       </Crumbs>
-      <PageBar title={story ? "Your stories" : "Home"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined}>
-        <Link to="/new" className="btn btn-primary">
-          {story ? "New story" : "New video"}
-        </Link>
-      </PageBar>
+      <PageBar title={story ? "Your stories" : "Home"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
       <p className="muted lead">
         {story
-          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “New project” in the sidebar."
-          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the files they share. A channel's logo, intro and outro go into every video of it. Start a project with “New project” in the sidebar."}
+          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “+ Project” in the sidebar."
+          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the files they share. A channel's logo, intro and outro go into every video of it. Start a project with “+ Project” in the sidebar."}
       </p>
       {data?.channels.map((c) => {
         const projects = data.groups.filter((g) => g.channelId === c.id);
@@ -193,7 +189,7 @@ function HomePage() {
                 ))}
               </div>
             ) : (
-              <p className="muted small">No project in this channel yet. Make one with “New project” in the sidebar while the channel is open.</p>
+              <p className="muted small">No project in this channel yet. Make one with “+ Project” in the sidebar while the channel is open.</p>
             )}
           </section>
         );
@@ -639,7 +635,7 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
             ))}
           </div>
         ) : (
-          <p className="muted">No project in this channel yet. Make one with “New project” in the sidebar, or move one here from its page.</p>
+          <p className="muted">No project in this channel yet. Make one with “+ Project” in the sidebar, or move one here from its page.</p>
         ))}
       {current === "branding" && <Branding data={data} slug={slug} onChanged={refresh} />}
       {current === "assets" && (

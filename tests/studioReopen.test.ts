@@ -27,7 +27,7 @@ async function plannedVideo(studio: Studio, o: NoRenderOrchestrator) {
   const project = createProject(studio, { description: DESCRIPTION, targetDurationSec: 360, settings: SCRIPT_FIRST.settings });
   o.startStage(project.id);
   await o.idle();
-  for (const stage of ["bible", "foundation", "script", "chapters"]) {
+  for (const stage of ["script", "bible", "foundation", "chapters"]) {
     assert.equal(o.approveStage(project.id).stage, stage);
     await o.idle();
   }
@@ -81,7 +81,7 @@ test("the outline can be reopened while no scene is built, and kept as it was", 
   o.stop();
 });
 
-test("approving a reopened outline has the bible, shared components, script and scene lists written again", async () => {
+test("approving a reopened outline has the script, style guide, shared components and scene lists written again", async () => {
   const studio = await tempStudio(SCRIPT_FIRST);
   const runner = new MockStudioRunner();
   runner.scenesPerChapter = 3;
@@ -100,9 +100,9 @@ test("approving a reopened outline has the bible, shared components, script and 
   assert.match(taskPrompt(getProject(studio, project.id), rewrite), /reopened it to have it written again/);
   assert.deepEqual(status(studio, project.id, "outline"), [2, "needs_review"]);
   assert.throws(() => o.keepOutline(project.id), /has been worked on/);
-  assert.equal(o.approveStage(project.id).stage, "bible");
+  assert.equal(o.approveStage(project.id).stage, "script");
   await o.idle();
-  for (const stage of ["foundation", "script", "chapters"]) {
+  for (const stage of ["bible", "foundation", "chapters"]) {
     assert.equal(o.approveStage(project.id).stage, stage);
     await o.idle();
   }
@@ -121,13 +121,22 @@ test("approving a reopened outline has the bible, shared components, script and 
   assert.equal(reopenInfo(studio, project.id).canKeep, false);
   assert.throws(() => o.keepOutline(project.id), /has been worked on since it was reopened/);
 
-  // Approving it: the scene lists go, earlier versions of everything else stay, and the bible is written again.
-  assert.equal(o.approveStage(project.id).stage, "bible");
+  // Approving it: the scene lists go, earlier versions of everything else stay, and the script is written again first.
+  assert.equal(o.approveStage(project.id).stage, "script");
   assert.equal(getProject(studio, project.id).reopened, null);
   assert.equal(listScenes(studio, project.id).length, 0);
   assert.deepEqual(listChapters(studio, project.id).map((c) => c.status), ["planned", "planned"]);
   assert.equal(approvedScript(studio, project.id), undefined);
   assert.deepEqual(listShared(studio, project.id).map((s) => [s.status, s.currentVersion, s.approvedVersion]), [["planned", 2, null]]);
+  for (const run of listRuns(studio, project.id, { active: true })) o.cancel(run.id);
+  await o.idle();
+  assert.match(o.stageStatus(project.id).waitingOn.join(), /script has not been written again from the new outline yet/);
+  o.startStage(project.id);
+  await o.idle();
+  assert.deepEqual(status(studio, project.id, "script"), [3, "needs_review"]);
+
+  // Then the style guide, from the new script.
+  assert.equal(o.approveStage(project.id).stage, "bible");
   await o.idle();
   assert.deepEqual(status(studio, project.id, "bible"), [3, "needs_review"]);
   assert.deepEqual(listDocuments(studio, project.id).filter((d) => d.kind === "bible").map((d) => d.status), ["superseded", "superseded", "needs_review"]);
@@ -143,13 +152,6 @@ test("approving a reopened outline has the bible, shared components, script and 
   const badge = listShared(studio, project.id)[0]!;
   assert.deepEqual([badge.status, sharedVersions(studio, badge.id).map((v) => v.version)], ["needs_review", [1, 2, 3]]);
 
-  assert.equal(o.approveStage(project.id).stage, "script");
-  for (const run of listRuns(studio, project.id, { active: true })) o.cancel(run.id);
-  await o.idle();
-  assert.match(o.stageStatus(project.id).waitingOn.join(), /script has not been written again from the new outline yet/);
-  o.startStage(project.id);
-  await o.idle();
-  assert.deepEqual(status(studio, project.id, "script"), [3, "needs_review"]);
   assert.equal(o.approveStage(project.id).stage, "chapters");
   await o.idle();
   assert.equal(approvedScript(studio, project.id)!.sections.length, 2);

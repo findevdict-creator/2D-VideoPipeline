@@ -80,7 +80,7 @@ The task was:
 
 const ABOUT: Record<Project["stage"], string> = {
   outline: "The outline: what the video explains, and its chapters.",
-  bible: "The style guide: the voice, the look, the colours, and the things that recur.",
+  bible: "The style guide: the voice, the look, the colours, and the things that recur, designed from the script.",
   foundation: "Shared parts: the components and characters that recur, built once before any scene.",
   script: "The script: every word of the narration, written as one piece before any scene is planned.",
   models: "3D models: the objects the script names, built in Blender before any scene is planned.",
@@ -652,7 +652,11 @@ export class Orchestrator {
     const { studio } = this;
     if (getProject(studio, projectId).stage !== "script") throw new Error("The script can only be skipped while it is the stage the video is at.");
     for (const run of listRuns(studio, projectId, { active: true })) if (run.targetKind === "script") this.cancel(run.id);
-    updateProject(studio, projectId, { stage: "chapters" });
+    // This video goes without a script from now on, so the stages after the look do not come back to it.
+    updateProject(studio, projectId, { settings: { script: { fullFirst: false } } });
+    // Skipped before the look was made: the style guide is written next, from the outline.
+    const lookDone = latestDocument(studio, projectId, "bible")?.status === "approved";
+    updateProject(studio, projectId, { stage: lookDone ? (needsModelStage(studio, projectId) ? "models" : "chapters") : "bible" });
     this.startStage(projectId);
     return getProject(studio, projectId);
   }
@@ -829,7 +833,15 @@ export class Orchestrator {
     // A video built from the person's own script has its script already: there is nothing to write.
     // After the words come the 3D models they name, when they name any; then the scene lists.
     const afterScript = (): Project["stage"] => (needsModelStage(studio, projectId) ? "models" : "chapters");
-    const writing = (): Project["stage"] => (!hasOwnScript(studio, projectId) && scriptFirst(studio, getProject(studio, projectId)) ? "script" : afterScript());
+    // Once the script is approved, its words are settled and the stages after it follow; until then it is written next.
+    const scriptDone = () => latestDocument(studio, projectId, "script")?.status === "approved";
+    const writing = (): Project["stage"] => (!scriptDone() && !hasOwnScript(studio, projectId) && scriptFirst(studio, getProject(studio, projectId)) ? "script" : afterScript());
+    // An explainer has its script written straight after the outline, so the style guide, the shared parts and the 3D
+    // models are designed from the words the scenes will say. A Short drawn with its long video's look, and a video made
+    // Short first, still take their look first: the Shorts are drawn with it before any script exists.
+    const project0 = getProject(studio, projectId);
+    const scriptBeforeLook = () =>
+      project0.mode !== "story" && !hasOwnScript(studio, projectId) && !project0.shortFirst && !project0.sharesLook && scriptFirst(studio, getProject(studio, projectId));
     switch (status.stage) {
       case "outline":
         approveDocument(studio, latestDocument(studio, projectId, "outline")!.id, notes);
@@ -837,6 +849,10 @@ export class Orchestrator {
         redoAfterOutline(studio, projectId);
         // The person's own script, cut into the chapters of this outline, is approved with it: the words are theirs.
         if (hasOwnScript(studio, projectId)) approveDocument(studio, latestDocument(studio, projectId, "script")!.id, "The person's own script.");
+        if (scriptBeforeLook() && !scriptDone()) {
+          next("script");
+          break;
+        }
         next("bible");
         // A Short that uses its long video's look has that video's bible and shared components, so it goes straight on to its words.
         // Until the long video has a look to give, the Short waits for it instead of drawing one of its own.
@@ -846,7 +862,7 @@ export class Orchestrator {
         approveDocument(studio, latestDocument(studio, projectId, "bible")!.id, notes);
         // With nothing to build, the foundation stage would only be a button to press.
         // A story always stops at its cast: the person approves who is in it before anything is written for them.
-        next(listShared(studio, projectId).length || getProject(studio, projectId).mode === "story" ? "foundation" : writing());
+        next(listShared(studio, projectId).some((s) => s.kind !== "model") || getProject(studio, projectId).mode === "story" ? "foundation" : writing());
         if (getProject(studio, projectId).stage !== "foundation" && this.lookSettled(projectId)) return getProject(studio, projectId);
         break;
       case "foundation":
@@ -861,7 +877,8 @@ export class Orchestrator {
         break;
       case "script":
         approveDocument(studio, latestDocument(studio, projectId, "script")!.id, notes);
-        next(afterScript());
+        // Written before the look: the style guide is written next, from these words.
+        next(latestDocument(studio, projectId, "bible")?.status === "approved" ? afterScript() : "bible");
         break;
       case "models":
         for (const s of listShared(studio, projectId)) if (s.kind === "model" && s.status === "needs_review") approveShared(studio, projectId, s.name, notes);
@@ -1461,6 +1478,10 @@ export function runStyle(studio: Studio, project: Project, run: AgentRun): { fil
     case "bible":
     case "foundation": {
       const used = usedStyles(studio, project.id);
+      // Styles not suggested with the outline (a script of the person's own, or the switch turned on later) are suggested
+      // with the style guide, from the script, while no chapter has one yet.
+      const unsuggested = run.targetKind === "bible" && project.settings.styles.suggestPerChapter && project.mode !== "story" && !listChapters(studio, project.id).some((c) => c.styleTag || c.filmStyle);
+      if (unsuggested) return { filmStyle: own, mixed: { suggest: { max: MAX_STYLES }, shared } };
       return { filmStyle: own, ...(used.length > 1 ? { mixed: { styles: used.map((u) => ({ id: u.id, chapters: u.chapters })), shared } } : {}) };
     }
     case "chapter": {

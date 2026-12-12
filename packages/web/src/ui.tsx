@@ -5,9 +5,9 @@ import { listen, type Stage } from "./api";
 
 export const STAGES: { stage: Stage; name: string }[] = [
   { stage: "outline", name: "Outline" },
+  { stage: "script", name: "Script" },
   { stage: "bible", name: "Style guide" },
   { stage: "foundation", name: "Shared parts" },
-  { stage: "script", name: "Script" },
   { stage: "models", name: "3D models" },
   { stage: "chapters", name: "Scene list" },
   { stage: "scenes", name: "Scenes" },

@@ -39,17 +39,19 @@ A video moves through these stages, shown as steps at the top of its page. Each 
 | Stage | What Claude does | What you review |
 |---|---|---|
 | 1. Outline | Splits your description into chapters, each with a length | The outline and the chapter list |
-| 2. Style guide | Writes the rules every scene follows: voice, look, colours, motion, and the things that recur | The style guide, the colours, the voice and the sound |
-| 3. Shared parts | Builds each recurring thing once, with a preview picture: components and characters with their poses and expressions | Each part |
-| 4. Script | Writes every word of the narration as one piece, a section per chapter, so each chapter leads into the next and the video keeps one thread | The whole script, read from start to end |
+| 2. Script | Writes every word of the narration as one piece, a section per chapter, so each chapter leads into the next and the video keeps one thread | The whole script, read from start to end |
+| 3. Style guide | Writes the rules every scene follows from the script: voice, look, colours, motion, and the things that recur. When asked, suggests a film style for each chapter | The style guide, the colours, the styles, the voice and the sound, a tab each |
+| 4. Shared parts | Builds each recurring thing once, with a preview picture: components and characters with their poses and expressions | Each part |
 | 5. 3D models | Builds in Blender each 3D model the script names. Shown for every explainer, marked "none needed" when the script names none | Each model, from four sides |
 | 6. Scene list | Cuts each chapter's part of the script into scenes, one chapter after another, and gives each scene what the viewer sees and its type. The script checks are on this page | Each chapter's scenes. You can edit a scene's narration, idea or type by hand |
 | 7. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
 | 8. Final video | Joins the approved clips with the narration, and writes subtitles | The finished video |
 
+The script comes before the style guide so that the look, the recurring things, the shared parts and the 3D models are designed from the words the scenes will say. A video without a script stage (one chapter, or "Write the full script first" off) goes from the outline to the style guide. A video made Short first, and a Short drawn with its long video's look, still take their look before their words, because the Shorts are drawn with it before any script exists. A story keeps its own order: story bible and cast first, then the screenplay written for that cast.
+
 After the final video, **Publish** holds what goes out with it: the title, description and tags, the thumbnail, the export for each site, and other languages, in that order.
 
-3D models come after the script on purpose: the script decides which models the video needs. The Shared parts page says so and links to the 3D models page, and the 3D models page warns when the script names models but Blender is not set up.
+3D models come after the script and the shared parts on purpose: the script decides which models the video needs. The Shared parts page says so and links to the 3D models page, and the 3D models page warns when the script names models but Blender is not set up.
 
 Shared parts come before any scene on purpose. A camera, a character or a recurring diagram is drawn once, so ten scenes built at the same time all show the same camera. The scene lists name the parts where they belong, and both 2D and 3D scenes are told to draw with them. Which parts a scene uses is read from the imports in its code, not from what the scene says about itself. If a scene's plan names a shared part and its code does not import it, the scene's review says so under **Worth knowing**: the scene may have drawn its own version.
 
@@ -71,7 +73,7 @@ Lists of videos have the same **Cards / List** switch. The choice is kept on you
 
 ### Setting a video up before the outline
 
-A video's sidebar lists its pages in the order of the work, in three groups. **Set up** is what is decided before anything is written: **Brief** (what the video is), **Research**, **Files** and **Settings** (how it is made). **Make** has a page for each stage: Outline, Style guide, Shared parts, Script, 3D models, Scene list and Scenes. **Finish** has Final video, Publish and Shorts. Until the outline is started, the top of the page shows the Set up pages as steps with a button to the next one and **Start the outline**. Every step can be skipped. On the new-video form, "Start the outline straight away" is ticked by default; untick it to create the video and open these steps first. A video made in a project already holds the project's files at that point.
+A video's sidebar lists its pages in the order of the work, in three groups that fold: the group holding the open page is open, and the others show how many pages they hold. Channels fold the same way around their projects, and **Collapse** at the bottom turns the sidebar into a strip of icons. **Set up** is what is decided before anything is written: **Brief** (what the video is), **Research**, **Files** and **Settings** (how it is made). **Make** has a page for each stage: Outline, Style guide, Shared parts, Script, 3D models, Scene list and Scenes. **Finish** has Final video, Publish and Shorts. Until the outline is started, the top of the page shows the Set up pages as steps with a button to the next one and **Start the outline**. Every step can be skipped. A new video is made from its project: **New video in this project** opens the New video page, with what the video is on the left and its title, length, shape, style and what to make on the right. With **I have a script**, the help for having ChatGPT write one is folded under the script box. "Start the outline straight away" is ticked by default; untick it to create the video and open these steps first. A video made in a project already holds the project's files at that point.
 
 The length and the shape can be changed on the Brief until the outline is started. After that they are fixed, because everything is planned to them.
 

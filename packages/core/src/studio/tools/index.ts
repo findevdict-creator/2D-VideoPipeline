@@ -21,7 +21,7 @@ import { SOUND_GUIDE } from "../sound/builtin.js";
 import { soundInfo, soundStatus } from "../sound/described.js";
 import type { ModelInfo } from "../assets/gltf.js";
 import { listAssets, listProjectReferences, listSceneReferences, type Asset } from "../store/assets.js";
-import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
+import { getChapter, listChapters, proposeChapters, setChapterStyleRow } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths, type Project } from "../store/projects.js";
 import type { Studio } from "../studio.js";
@@ -774,6 +774,43 @@ const tools: ToolDef<any>[] = [
         videoTargetSec: getProject(ctx.studio, ctx.projectId).targetDurationSec,
         note: "Where a chapter is far from its target, adjust it and save the whole script again.",
       };
+    },
+  }),
+  defineTool({
+    name: "chapter_styles",
+    description:
+      "Only when asked to suggest styles, in the style guide run: give each chapter a tag, what kind of part it is in a word or two, and the film style it is made in. A chapter left without a style keeps the video's own. The person confirms or changes every style before anything is drawn.",
+    writers: ["bible"],
+    input: z.object({
+      chapters: z
+        .array(
+          z.object({
+            position: z.number().int().min(1).describe("The chapter's number, as project_get gives it"),
+            tag: z.string().min(1).max(40).describe("What kind of part this chapter is, such as Maths or History"),
+            style: z.string().optional().describe("The id of the film style, from film_styles_list. Left out, the chapter keeps the video's own style"),
+          }),
+        )
+        .min(1)
+        .max(40),
+    }),
+    handler: (ctx, { chapters }) => {
+      scopeOf(ctx, ["bible"]);
+      const project = getProject(ctx.studio, ctx.projectId);
+      if (!project.settings.styles.suggestPerChapter || isShortVideo(project) || project.mode === "story") throw new ToolRefusal("This video is made in one style, so there is nothing to suggest.");
+      const own = project.settings.theme.filmStyle;
+      const unknown = chapters.find((c) => c.style !== undefined && !FILM_STYLE_IDS.includes(c.style));
+      if (unknown) throw new ToolRefusal(`There is no style "${unknown.style}". Take the ids from film_styles_list.`);
+      const all = listChapters(ctx.studio, project.id);
+      const missing = chapters.find((c) => !all.some((x) => x.position === c.position));
+      if (missing) throw new ToolRefusal(`There is no chapter ${missing.position}. project_get lists the chapters.`);
+      const styles = new Set(all.map((x) => chapters.find((c) => c.position === x.position)?.style ?? own));
+      if (styles.size > MAX_STYLES) throw new ToolRefusal(`That is ${styles.size} styles, and a video is made in at most ${MAX_STYLES}, the video's own counting when a chapter keeps it. Give chapters of the same kind the same style.`);
+      for (const c of chapters) {
+        const chapter = all.find((x) => x.position === c.position)!;
+        setChapterStyleRow(ctx.studio, chapter.id, c.style === undefined || c.style === own ? null : c.style, c.tag);
+      }
+      ctx.studio.emit("chapter.changed", { projectId: project.id });
+      return { chapters: listChapters(ctx.studio, project.id).map((c) => ({ position: c.position, title: c.title, tag: c.styleTag ?? null, style: filmStyle(chapterStyleId(ctx.studio, c, project)).name })) };
     },
   }),
   defineTool({

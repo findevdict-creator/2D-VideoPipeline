@@ -818,3 +818,5 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .ask-chatgpt[open] > summary { margin-bottom: 10px; }
 .empty-start { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
 @media (max-width: 1100px) { .new-layout { grid-template-columns: 1fr; } .new-side { position: static; max-height: none; } }
+.setting-inline { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.guide-tabs { margin-bottom: 14px; }

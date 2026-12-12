@@ -20,18 +20,34 @@ import { tempStudio } from "./helpers/studio.js";
 const DESCRIPTION = "How noise-cancelling headphones erase sound with more sound.";
 const SCRIPT_FIRST = { settings: { script: { fullFirst: true } } };
 
-/** Plan a video up to the stage after its shared parts: the script, or the scene lists when it has none. */
+/**
+ * Plan a video up to its script, which an explainer writes straight after the outline, or, for a
+ * video without one, up to the stage after its shared parts.
+ */
 async function pastSharedParts(studio: Studio, o: Orchestrator, seconds: number, settings?: Record<string, unknown>) {
   const project = createProject(studio, { description: DESCRIPTION, targetDurationSec: seconds, settings });
   o.startStage(project.id);
   await o.idle();
-  assert.equal(o.approveStage(project.id).stage, "bible");
+  const first = o.approveStage(project.id).stage;
   await o.idle();
+  if (first === "script") return { project, stage: first };
+  assert.equal(first, "bible");
   assert.equal(o.approveStage(project.id).stage, "foundation");
   await o.idle();
   const stage = o.approveStage(project.id).stage;
   await o.idle();
   return { project, stage };
+}
+
+/** Approve the script, then the style guide and the shared parts written from it: the stage after them. */
+async function approveScriptAndLook(o: Orchestrator, projectId: string) {
+  assert.equal(o.approveStage(projectId).stage, "bible", "the style guide is written from the approved script");
+  await o.idle();
+  assert.equal(o.approveStage(projectId).stage, "foundation");
+  await o.idle();
+  const stage = o.approveStage(projectId).stage;
+  await o.idle();
+  return stage;
 }
 
 const chapterNarration = (studio: Studio, projectId: string, chapterId: string) => listScenes(studio, projectId, chapterId).map((s) => sceneNarration(studio, s)).join(" ");
@@ -84,8 +100,7 @@ test("the script is written and approved as one piece, and each scene list is cu
   assert.equal(revision!.payload.resumeFrom, first!.claudeSessionId);
   assert.equal(latestDocument(studio, project.id, "script")!.version, 2);
 
-  assert.equal(o.approveStage(project.id).stage, "chapters");
-  await o.idle();
+  assert.equal(await approveScriptAndLook(o, project.id), "chapters");
   const script = approvedScript(studio, project.id)!;
   assert.equal(script.version, 2);
   assert.deepEqual(script.sections.map((s) => s.title), chapters.map((c) => c.title));
@@ -111,8 +126,7 @@ test("a scene list that strays from the approved script is refused, unless the p
   const studio = await tempStudio(SCRIPT_FIRST);
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
   const { project } = await pastSharedParts(studio, o, 240);
-  o.approveStage(project.id);
-  await o.idle();
+  await approveScriptAndLook(o, project.id);
   const chapter = listChapters(studio, project.id)[1]!;
   const kept = listScenes(studio, project.id, chapter.id).map((s) => ({ title: s.title, type: s.type, narration: sceneNarration(studio, s), visualIdea: "Two dots and a line" }));
   const strayed = kept.map((s, i) => ({ ...s, narration: i === 0 ? "Glass is made by melting sand in a furnace until it flows like thick honey down a slope." : s.narration }));
@@ -164,7 +178,12 @@ test("a video skips the script when that is switched off, when it has one chapte
   const skipped = await pastSharedParts(studio, o, 240);
   assert.equal(skipped.stage, "script");
   assert.throws(() => o.skipScript(short.project.id), /only be skipped while it is the stage/);
-  assert.equal(o.skipScript(skipped.project.id).stage, "chapters");
+  // Skipped before the look: the style guide and the shared parts are made, then the scene lists, which write their own words.
+  assert.equal(o.skipScript(skipped.project.id).stage, "bible");
+  await o.idle();
+  assert.equal(o.approveStage(skipped.project.id).stage, "foundation");
+  await o.idle();
+  assert.equal(o.approveStage(skipped.project.id).stage, "chapters");
   await o.idle();
   assert.equal(approvedScript(studio, skipped.project.id), undefined);
   assert.equal(listChapters(studio, skipped.project.id).every((c) => c.status === "script_review"), true);
@@ -259,7 +278,7 @@ test("an approved script can still be changed: the new version waits, and only t
   assert.equal(listScenes(studio, project.id).length, 0);
   assert.throws(() => o.approveScript(project.id), /Approve the script with the stage/);
 
-  assert.equal(o.approveStage(project.id).stage, "chapters");
+  assert.equal(await approveScriptAndLook(o, project.id), "chapters");
   await o.idle();
   assert.equal(o.approveStage(project.id).stage, "scenes");
   await o.idle();
