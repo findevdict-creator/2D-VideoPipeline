@@ -16,6 +16,8 @@ Jobs:
   {"mode": "gp-inspect", "file"}       what a .blend file holds for story mode: Grease Pencil objects, layers, drawings, animations
   {"mode": "gp-sheet", "file", "object", "outDir", "size"?}
                                        draw the pictures a character is approved from (needs a graphics card, as Eevee does)
+  {"mode": "gp-draw", "source", "name", "role", "palette"?, "look"?, "blend"}
+                                       run a drawing's build(d) (see gp_draw), save it as a .blend file, and read it back as gp-inspect does
 A "check" or "render" job with "kind": "cartoon" builds the scene on the flat stage of cartoon.py.
 "data" is the path of the scene's data file (see pipeline_blender). While rendering, a line
 "STUDIO_PROGRESS <done> <total>" is written after each frame.
@@ -338,6 +340,43 @@ def build_asset(job: dict) -> dict:
     return {"ok": True, "parts": parts, "animations": kit.animations(), "triangles": count, "size": [round(v, 4) for v in kit.size_of()], "warnings": warnings}
 
 
+def draw_cast(job: dict) -> dict:
+    """Run a Grease Pencil drawing's build(d) in an empty file and save it. Nothing is written when the code fails."""
+    import bpy
+    from cartoon import inspect_file
+    from gp_draw import Sketch
+
+    source = Path(job["source"])
+    code = source.read_text(encoding="utf8")
+    problems = [
+        text.replace("build(a)", "build(d)").replace("the kit: def build(a):", "the sketch: def build(d):").replace("to build the asset", "to draw it")
+        for text in check_source(code, None, subject="asset")
+    ]
+    if "bpy" in code:
+        problems.append("A drawing does not use bpy: draw only with what d gives you (d.paint, d.layer, the layer's shapes, d.face, d.spot).")
+    if problems:
+        return {"ok": False, "problems": problems}
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 24
+    sketch = Sketch(job["name"], job.get("role") or "character", job.get("palette") or {}, job.get("look") or "")
+    try:
+        load_build(source)(sketch)
+    except Exception as err:  # noqa: BLE001 - every error in the drawing's own code is reported the same way
+        return {"ok": False, "problems": [scene_error(err, source)]}
+    problems, warnings, hints = sketch.finish()
+    if problems:
+        return {"ok": False, "problems": problems, "warnings": warnings}
+    blend = Path(job["blend"])
+    blend.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True, copy=True)
+    if not blend.exists():
+        return {"ok": False, "problems": ["Blender drew it but could not save the file."]}
+    info = inspect_file(str(blend))
+    info.pop("ok", None)
+    return {"ok": True, "drawn": hints, "warnings": warnings, "info": info}
+
+
 def probe() -> dict:
     try:
         import bpy
@@ -388,6 +427,8 @@ def main() -> None:
             from cartoon import inspect_file
 
             answer(inspect_file(job["file"]))
+        elif mode == "gp-draw":
+            answer(draw_cast(job))
         elif mode == "gp-sheet":
             from cartoon import render_sheet
 

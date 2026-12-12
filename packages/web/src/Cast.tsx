@@ -11,7 +11,8 @@ const ROLES: Record<string, string> = { character: "Character", set: "Set", prop
  */
 export function CastSection({ snap, story }: { snap: Snapshot; story: boolean }) {
   const cast = snap.assets.filter((a) => a.drawing);
-  if (!cast.length && !story) return null;
+  const drawing = snap.castDrawing;
+  if (!cast.length && !story && !drawing?.cartoonShots) return null;
   const waiting = cast.filter((a) => !a.drawing?.card?.approved).length;
   return (
     <section className="asset-group cast">
@@ -19,16 +20,119 @@ export function CastSection({ snap, story }: { snap: Snapshot; story: boolean })
         Cast <span className="muted">· {cast.length}</span> {waiting > 0 && <Chip tone="warn">{waiting === 1 ? "1 waits for your approval" : `${waiting} wait for your approval`}</Chip>}
       </h4>
       <p className="muted small">
-        Your Grease Pencil files. Each one is a character, a set or a prop. Its card says what it is called, who speaks for it, which drawings are its mouth shapes and expressions, and which saved animations it can play. Claude fills
-        the cards in at the Cast stage; you can also fill them in yourself. Shots use a cast member only as its approved card describes it, so a character stays the same in every shot.
+        The Grease Pencil drawings cartoon shots are acted by: yours, or ones Claude drew. Each one is a character, a set or a prop. Its card says what it is called, who speaks for it, which drawings are its mouth shapes and expressions, and
+        which saved animations it can play. Shots use a cast member only as its approved card describes it, so a character stays the same in every shot.
       </p>
-      {!cast.length && <p className="muted">No cast yet. Drop your .blend files above: one file for each character, set or prop works best.</p>}
+      {!cast.length && !drawing?.drawing.length && <p className="muted">No cast yet. Drop your .blend files above, one file for each character, set or prop, or have Claude draw one below.</p>}
+      {drawing?.drawing.map((d) => (
+        <p key={d.runId} className="row centred small">
+          <Chip tone="busy">{d.change ? "Changing" : "Drawing"}</Chip> Claude is drawing {d.name} with Grease Pencil{d.change ? " again, with your change" : ""}. It appears here for your approval when it is done.
+        </p>
+      ))}
       <div className="cast-list">
         {cast.map((asset) => (
           <CastMember key={asset.id} asset={asset} snap={snap} />
         ))}
       </div>
+      {drawing && snap.project.kind === "video" && <DrawCast snap={snap} />}
     </section>
+  );
+}
+
+/** Ask Claude to draw a cast member: from a description, or after one of the video's shared 2D parts. */
+function DrawCast({ snap }: { snap: Snapshot }) {
+  const [busy, act] = useAction();
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("character");
+  const [brief, setBrief] = useState("");
+  const [from, setFrom] = useState("");
+  const parts = snap.shared.filter((s) => s.kind !== "model" && s.currentVersion > 0);
+  const ready = snap.castDrawing.ready;
+  const fromPart = parts.find((p) => p.name === from);
+  const canDraw = ready && name.trim().length > 0 && (brief.trim().length >= 10 || Boolean(fromPart));
+  return (
+    <details className="card fold-card draw-cast" open={!snap.assets.some((a) => a.drawing) || undefined}>
+      <summary>Have Claude draw a cast member</summary>
+      {!ready ? (
+        <p className="warn small">{snap.castDrawing.why} The Set-up check page says how to set it up.</p>
+      ) : (
+        <div className="form">
+          <p className="muted small">
+            Claude draws it with Grease Pencil in the video's look, with eyes that blink, a mouth that follows its lines, and a few poses and expressions. It joins the cast with its sheet of drawings, and waits for your approval like a file you
+            added.
+          </p>
+          {parts.length > 0 && (
+            <label>
+              Draw it after a shared part (optional)
+              <select
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  if (e.target.value && !name.trim()) setName(e.target.value);
+                  const part = parts.find((p) => p.name === e.target.value);
+                  if (part?.kind === "character") setRole("character");
+                }}
+              >
+                <option value="">No: draw it from my description</option>
+                {parts.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name} ({p.kind === "character" ? "character" : "component"})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {fromPart && (
+            <div className="row centred small">
+              {fromPart.versions.at(-1)?.previewUrl && <img className="draw-cast-from" src={fromPart.versions.at(-1)!.previewUrl!} alt={fromPart.name} />}
+              <span className="muted">The 2D scenes draw {fromPart.name} like this. Claude draws the same thing for cartoon shots, so the viewer sees one {fromPart.kind === "character" ? "character" : "thing"} in both.</span>
+            </div>
+          )}
+          <div className="row wrap">
+            <label>
+              Name in the story
+              <input value={name} maxLength={30} placeholder="Pip" onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              It is a
+              <select value={role} onChange={(e) => setRole(e.target.value)}>
+                {Object.entries(ROLES).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            {fromPart ? "Anything to add (optional)" : role === "set" ? "The place: what is in it, the time of day, the mood" : role === "prop" ? "What it is and how it looks" : "Who they are and how they look"}
+            <textarea
+              rows={3}
+              maxLength={1500}
+              value={brief}
+              placeholder={role === "character" ? "A small, round, cheerful robot with one antenna, a teal body and big eyes. Curious and a bit clumsy." : role === "set" ? "A sunny meadow with one big tree on the left and hills behind." : "A red diamond kite with a long tail."}
+              onChange={(e) => setBrief(e.target.value)}
+            />
+          </label>
+          <div className="row">
+            <button
+              className="btn btn-primary"
+              disabled={busy || !canDraw}
+              onClick={() =>
+                act(async () => {
+                  await api.drawCast(snap.project.slug, { name: name.trim(), role, brief: brief.trim(), ...(from ? { from } : {}) });
+                  setName("");
+                  setBrief("");
+                  setFrom("");
+                }, `Claude is drawing ${name.trim()}`)
+              }
+            >
+              Draw it
+            </button>
+          </div>
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -41,6 +145,9 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
   const [sheetError, setSheetError] = useState<string>();
   const [editing, setEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [change, setChange] = useState("");
+  const changing = Boolean(card && snap.castDrawing?.drawing.some((d) => d.name.toLowerCase() === card.name.toLowerCase()));
   useEffect(() => {
     let stale = false;
     api.castSheet(asset.id).then(
@@ -66,9 +173,10 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
             {card && <Chip>{ROLES[card.role]}</Chip>}
             {card?.approved ? <Chip tone="good">Approved</Chip> : <Chip tone="warn">Not approved yet</Chip>}
             {asset.fromShared && <Chip>Shared in the project</Chip>}
+            {drawing.drawn && <Chip tone="busy">Drawn by Claude</Chip>}
           </div>
           <span className="muted small">
-            {asset.label} · saved with Blender {drawing.blender}
+            {drawing.drawn ? `Version ${drawing.drawn.version}${drawing.drawn.from ? `, drawn after the shared part ${drawing.drawn.from}` : ""}` : asset.label} · saved with Blender {drawing.blender}
             {drawing.converted ? " · converted from the older Grease Pencil format" : ""}
           </span>
           {card?.description && <p>{card.description}</p>}
@@ -133,6 +241,11 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
                 {editing ? "Close the card" : "Edit the card"}
               </button>
             )}
+            {drawing.drawn && (
+              <button className="btn" disabled={changing} onClick={() => setAsking(!asking)}>
+                {changing ? "Claude is drawing it again…" : "Ask for a change"}
+              </button>
+            )}
             {sheet && sheet.pictures.length > 1 && (
               <button className="btn btn-quiet" onClick={() => setShowAll(!showAll)}>
                 {showAll ? "Hide the drawings" : `Show all ${sheet.pictures.length - 1} drawings`}
@@ -145,6 +258,30 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
           </div>
         </div>
       </div>
+      {asking && drawing.drawn && (
+        <div className="form">
+          <label>
+            What should change in the drawing
+            <textarea rows={2} value={change} placeholder="Make the scarf red and the eyes a little bigger." onChange={(e) => setChange(e.target.value)} />
+          </label>
+          <div className="row">
+            <button
+              className="btn btn-primary"
+              disabled={busy || change.trim().length < 3}
+              onClick={() =>
+                act(async () => {
+                  await api.redrawCast(asset.id, change.trim());
+                  setChange("");
+                  setAsking(false);
+                }, `Claude is drawing ${card?.name ?? asset.label} again`)
+              }
+            >
+              Draw it again
+            </button>
+            <span className="muted small">The new version takes the place of this one and waits for your approval again. Shots that use it are rendered again.</span>
+          </div>
+        </div>
+      )}
       {showAll && sheet && !editing && <Sheet sheet={sheet} card={card} />}
       {editing && card && <CardEditor asset={asset} drawing={drawing} card={card} sheet={sheet} snap={snap} onDone={() => setEditing(false)} />}
     </section>

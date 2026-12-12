@@ -20,7 +20,7 @@ import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
 import { SOUND_GUIDE } from "../sound/builtin.js";
 import { soundInfo, soundStatus } from "../sound/described.js";
 import type { ModelInfo } from "../assets/gltf.js";
-import { listAssets, listProjectReferences, listSceneReferences, type Asset } from "../store/assets.js";
+import { getAsset, listAssets, listProjectReferences, listSceneReferences, type Asset } from "../store/assets.js";
 import { getChapter, listChapters, proposeChapters, setChapterStyleRow } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths, type Project } from "../store/projects.js";
@@ -47,7 +47,7 @@ import {
   CONTINUING_TYPES,
   continuesFrom,
 } from "../store/scenes.js";
-import { characterInfo, findShared, listShared, planShared, readShared, requestShared, saveShared, setSharedPreview, SHARED_KINDS, SHARED_NAME, type SharedAsset } from "../store/shared.js";
+import { characterInfo, findShared, listShared, sharedVersions, planShared, readShared, requestShared, saveShared, setSharedPreview, SHARED_KINDS, SHARED_NAME, type SharedAsset } from "../store/shared.js";
 import { cueFrames, ensureVoice } from "../voice.js";
 import { checkCrop, checkSourceRefs, documentInfo, figureFromPage, listSources, pagePicture, readSource, searchSources } from "../documents.js";
 import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../images.js";
@@ -57,6 +57,7 @@ import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../res
 import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
 import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, modelPlan, saveModel, sceneModels, usableInScenes } from "../models3d.js";
 import { modelPictures } from "../renderers/modelPreview.js";
+import { drawCastMember, drawnFrom, castOfTarget } from "../castDraw.js";
 import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
 import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
 import { screenplayLines, screenplaySpoken } from "../script.js";
@@ -119,6 +120,14 @@ function modelSummary(model: ModelInfo) {
 }
 
 /** A shared asset as agents see it in a list: what it is and how a scene uses it. */
+/** The picture of a shared part's newest version, as its card shows it, when there is one. */
+function sharedPreviewFile(ctx: ToolContext, s: SharedAsset): string | undefined {
+  const version = sharedVersions(ctx.studio, s.id).at(-1);
+  if (!version?.previewPath) return undefined;
+  const file = projectPaths(ctx.studio, getProject(ctx.studio, ctx.projectId)).abs(version.previewPath);
+  return fs.existsSync(file) ? file : undefined;
+}
+
 function sharedSummary(ctx: ToolContext, s: SharedAsset) {
   if (s.kind === "model") {
     const usable = s.approvedVersion !== null && s.assetId !== null;
@@ -543,9 +552,11 @@ const tools: ToolDef<any>[] = [
       return {
         cast: cast.map((m) => {
           const obj = mainObject(m.info, m.card.object);
+          const drawn = drawnFrom(getAsset(ctx.studio, m.assetId));
           return {
             ...castSummary(m),
             file: m.label,
+            ...(drawn ? { drawnByClaude: { version: drawn.version, brief: drawn.brief, ...(drawn.from ? { drawnAfter: drawn.from } : {}), ...(building ? { code: drawn.code } : {}) } } : {}),
             ...(building
               ? {
                   card: m.card,
@@ -563,7 +574,7 @@ const tools: ToolDef<any>[] = [
               : {}),
           };
         }),
-        ...(cast.length ? {} : { note: "This video has no Grease Pencil files yet, so there is no cast. The person adds .blend files under Assets." }),
+        ...(cast.length ? {} : { note: "This video has no Grease Pencil files yet, so there is no cast. The person adds .blend files under Assets, or has Claude draw a cast member under Cast." }),
         ...(building ? { mouthShapes: MOUTH_GUIDE, voices: { note: "A character's voice is a Kokoro voice or one the person cloned (clone.<name>). Empty means the narrator's.", kokoro: VOICES.map((v) => v.id) } } : {}),
       };
     },
@@ -715,7 +726,15 @@ const tools: ToolDef<any>[] = [
     handler: (ctx, { name }) => {
       const asset = findShared(ctx.studio, ctx.projectId, name);
       if (!asset) throw new ToolRefusal(`There is no shared asset called "${name}". Use shared_list to see what exists.`);
-      return { ...sharedSummary(ctx, asset), code: readShared(ctx.studio, ctx.projectId, name) ?? null, ...(asset.kind === "model" ? { language: "python", savedWith: "model_save" } : {}) };
+      // A run that draws a cast member after this part looks at it as the 2D scenes show it.
+      const drawing = ctx.run?.targetKind === "foundation" && castOfTarget(ctx.run.targetId) !== undefined;
+      const preview = drawing ? sharedPreviewFile(ctx, asset) : undefined;
+      return {
+        ...sharedSummary(ctx, asset),
+        code: readShared(ctx.studio, ctx.projectId, name) ?? null,
+        ...(asset.kind === "model" ? { language: "python", savedWith: "model_save" } : {}),
+        ...(preview ? { images: [{ file: preview, caption: `${asset.name} as the 2D scenes draw it.` }] } : {}),
+      };
     },
   }),
 
@@ -1294,6 +1313,10 @@ const tools: ToolDef<any>[] = [
           problems.push(`The narration of these scenes keeps only ${Math.round(kept * 100)}% of this chapter's approved script. The person approved that wording: cut it into scenes sentence by sentence, in order, without adding, dropping or rewriting sentences. Read it under "yourChapter" with document_read (kind "script").`);
         }
       }
+      // A cartoon shot only places and directs the video's Grease Pencil cast. Without one, it cannot be built at all.
+      if (!story && scenes.some((s) => s.type === "cartoon") && !listCast(studio, project.id).length) {
+        problems.push('A "cartoon" scene acts the video\'s Grease Pencil cast, and this video has none: cast_list is empty, and a shared 2D part is not a cast member. Use "remotion-2d" for these scenes. The person can have Claude draw a cast member under Cast, after which cartoon scenes can be planned.');
+      }
       const hasKind = (kind: string) => listAssets(studio, project.id).some((a) => a.kind === kind);
       if (scenes.some((s) => s.type === "illustration") && !hasKind("image")) problems.push("An illustration scene needs an image, and this project has none. Use another type, or add a photograph with photo_add first when project_get says photos.available.");
       if (scenes.some((s) => s.type === "footage") && !hasKind("video")) problems.push("A footage scene needs a video clip, and this project has none. Use another type.");
@@ -1329,6 +1352,48 @@ const tools: ToolDef<any>[] = [
       if (!saved.ok) return { saved: false, problems: saved.problems };
       pushSharedDetails(ctx.studio, assetId);
       return { saved: true, name: saved.card.name, role: saved.card.role, looks: Object.keys(saved.card.looks), animations: Object.keys(saved.card.moves), mouthShapes: saved.card.mouth ? Object.keys(saved.card.mouth.shapes) : [], note: "The person looks at the sheet and approves the card." };
+    },
+  }),
+
+  defineTool({
+    name: "cast_draw",
+    description:
+      "Draw the cast member your run is drawing: a Python file whose build(d) draws it with Grease Pencil, as the drawing guide says. The studio runs it in Blender and keeps it in the video's cast, with a card filled in from the drawing that waits for the person's approval. Answers with problems to fix, or with pictures of the whole figure and of every drawing of every layer that swaps. Saving again draws a new version.",
+    writers: ["foundation"],
+    input: z.object({
+      name: z.string().describe("The name the task gives"),
+      code: z.string().min(40).describe("The whole Python file, defining build(d)"),
+      description: z.string().max(600).optional().describe("For the card: who this is and how they talk, or what it is, in two sentences"),
+    }),
+    handler: async (ctx, { name, code, description }) => {
+      const run = scopeOf(ctx, ["foundation"]);
+      const own = castOfTarget(run.targetId);
+      if (!own) throw new ToolRefusal("This run is not drawing a cast member. Only a run the person started to draw one may call cast_draw.");
+      if (own.toLowerCase() !== name.trim().toLowerCase()) throw new ToolRefusal(`This run draws "${own}" and nothing else. Save it under that name.`);
+      const request = run.payload.cast;
+      const result = await drawCastMember(ctx.studio, ctx.projectId, { name: own, role: request?.role ?? "character", code, description, brief: request?.brief, from: request?.from, createdBy: run.agent });
+      if (!result.saved) return { saved: false, problems: result.problems, ...(result.warnings?.length ? { warnings: result.warnings } : {}) };
+      let images: { file: string; caption: string }[] = [];
+      let note = "Look at every picture. Fix what is wrong and save again; when it is right, you are done. The person approves the card.";
+      try {
+        images = await castSheetStrips(ctx.studio, result.asset.id);
+      } catch (err) {
+        note = `It is saved, but its pictures could not be drawn here: ${(err as Error).message} Check the code against the guide once more instead.`;
+      }
+      return {
+        saved: true,
+        version: result.version,
+        name: result.card.name,
+        role: result.card.role,
+        heightM: mainObject(drawingInfo(result.asset)!, result.card.object)?.size[1],
+        looks: Object.keys(result.card.looks),
+        canLipSync: Boolean(result.card.mouth),
+        blinks: Boolean(result.card.blink),
+        ...(result.warnings.length ? { warnings: result.warnings } : {}),
+        ...(result.staleScenes.length ? { shotsToRenderAgain: result.staleScenes.length } : {}),
+        note,
+        images,
+      };
     },
   }),
 

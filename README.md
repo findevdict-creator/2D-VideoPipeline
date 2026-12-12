@@ -394,6 +394,14 @@ What it needs: Blender, installed with `npm run setup:blender`, and a graphics c
 
 What it does not do yet: lip-sync is worked out from the spelling and timing of the words, which is right for a cartoon mouth of up to nine shapes but is not a phoneme-accurate track; a walk needs a walk animation saved in the file, otherwise a move slides the figure; and there is no channel outro of its own.
 
+#### Cast members Claude draws
+
+You do not have to draw the whole cast yourself. Under **Cast**, **Have Claude draw a cast member** takes a name, whether it is a character, a set or a prop, and a sentence or two on how it looks. Claude writes the drawing as a short Python file against the helper in [`python/blender/gp_draw.py`](python/blender/gp_draw.py), following [`python/blender/DRAWING.md`](python/blender/DRAWING.md): flat Grease Pencil shapes on named layers, drawn in the video's colours and look. Every character it draws gets eyes that blink, the nine mouth shapes lip-sync uses, the expressions happy, surprised, angry and sad, and the poses its brief calls for, such as wave or point. The studio runs the file in Blender and adds the result to the cast with its sheet, exactly like a file you dropped in, and it waits for your approval like one.
+
+**Draw it after a shared part** turns one of an explainer's 2D shared parts, such as a mascot, into a cast member: Claude looks at the part's picture and code and draws the same thing in Grease Pencil, so cartoon shots and 2D scenes show one character. This is the fix when a cartoon scene names a shared 2D part: a cartoon shot can only stage the Grease Pencil cast, and now says so, naming the way out.
+
+A drawn member has **Ask for a change**: Claude draws it again in the same asset, keeping its name, its voice and its looks, and the cartoon shots that use it are rendered again. Your own files are never redrawn. An explainer whose scene types include cartoon shows the Cast section too, and its scene lists may only plan cartoon scenes once it has a cast.
+
 ### Design guide
 
 **Changing a shared part after it is approved.** On the **Shared parts** tab, every built part has "Ask for a change". Claude saves a new version of that one part, keeping its name and props. Every scene that draws it, approved ones included, is rendered again with the new version and comes back under "Needs your review", so you judge the change where it shows: in the scenes. Shorts that use the video's look get the new version the same way. A finished video goes back to waiting for a new render. Approving the new version of the part is one button and holds nothing back.
