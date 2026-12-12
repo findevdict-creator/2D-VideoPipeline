@@ -1,19 +1,21 @@
-import React, { useCallback, useState } from "react";
-import { api, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import React, { useCallback, useEffect, useState } from "react";
+import { api, type MovePreview, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
 import { Backlog } from "./Backlog";
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
 import { SettingsForm } from "./Settings";
 import { Crumbs, PageBar, Shell, SideSection } from "./Shell";
-import { ago, Link, Router, Toasts, useAction, useLive, useMode, useRoute } from "./ui";
+import { ago, Asking, Dialog, Link, Router, Toasts, useAction, useAsk, useLive, useMode, useRoute } from "./ui";
 
 export function App() {
   return (
     <Toasts>
-      <Router>
-        <Pages />
-      </Router>
+      <Asking>
+        <Router>
+          <Pages />
+        </Router>
+      </Asking>
     </Toasts>
   );
 }
@@ -190,6 +192,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [adding, setAdding] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [mode] = useMode();
   if (missing) {
     return (
@@ -232,6 +235,9 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
         <Link to="/">Home</Link> <span>›</span> <Link to={`/c/${encodeURIComponent(data.channel.slug)}`}>{data.channel.name}</Link> <span>›</span> <span>{group.name}</span>
       </Crumbs>
       <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${group.videos === 1 ? "1 video" : `${group.videos} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 project file" : `${group.sharedAssets} project files`}`}>
+        <button className="btn btn-quiet" onClick={() => setMoving(true)} title={`In the channel ${data.channel.name}`}>
+          Move to channel
+        </button>
         {!editing && (
           <button
             className="btn btn-quiet"
@@ -245,6 +251,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
           </button>
         )}
       </PageBar>
+      {moving && <MoveToChannel group={group.slug} name={group.name} current={data.channel.slug} channels={data.channels} onClose={() => setMoving(false)} onMoved={refresh} />}
       <SideSection kicker="This project" title={group.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
       {editing && (
         <div className="project-head">
@@ -257,25 +264,6 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
               What it is for
               <input value={about} onChange={(e) => setAbout(e.target.value)} />
             </label>
-            {data.channels.length > 1 && (
-              <label>
-                Channel
-                <select
-                  value={data.channel.slug}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const to = data.channels.find((c) => c.slug === e.target.value);
-                    if (to && confirm(`Move “${group.name}” to the channel “${to.name}”? Its videos then follow that channel's settings, intro and outro, and are given its assets.`)) void act(async () => (await api.moveGroup(slug, to.slug), refresh()), `Moved to ${to.name}`);
-                  }}
-                >
-                  {data.channels.map((c) => (
-                    <option key={c.id} value={c.slug}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <div className="row">
               <button className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={() => act(async () => (await api.updateGroup(slug, { name: name.trim(), description: about.trim() }), setEditing(false), refresh()), "Saved")}>
                 Save
@@ -327,6 +315,108 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
       {current === "assets" && <SharedAssets slug={data.librarySlug} story={story} />}
       {current === "settings" && <SettingsForm level="project" id={group.id} />}
     </main>
+  );
+}
+
+/**
+ * Move a project to another channel. Before anything moves, it says what changes: the
+ * settings, the intro and outro, the files the videos are given and the old channel's files
+ * no scene uses, which can be taken out. With one channel, it offers to make a second.
+ */
+function MoveToChannel({ group, name, current, channels, onClose, onMoved }: { group: string; name: string; current: string; channels: { slug: string; name: string }[]; onClose: () => void; onMoved: () => void }) {
+  const [busy, act] = useAction();
+  const others = channels.filter((c) => c.slug !== current);
+  const [to, setTo] = useState(others[0]?.slug ?? "");
+  const [newName, setNewName] = useState("");
+  const [preview, setPreview] = useState<MovePreview>();
+  const [drop, setDrop] = useState(true);
+  useEffect(() => {
+    setPreview(undefined);
+    if (to) void api.previewMove(group, to).then(setPreview).catch(() => undefined);
+  }, [group, to]);
+  const make = () =>
+    act(async () => {
+      const made = await api.createChannel({ name: newName.trim() });
+      setTo(made.slug);
+      setNewName("");
+      onMoved();
+    }, "Channel made");
+  const move = () =>
+    act(async () => {
+      const done = await api.moveGroup(group, to, drop);
+      onMoved();
+      onClose();
+      return done;
+    }, `Moved to ${preview?.to.name ?? "the channel"}`);
+  const p = preview;
+  const swap = (what: string, slot?: { from: string | null; to: string | null }) => (!slot || slot.from === slot.to ? null : <li>{what}: {slot.from ?? "none"} becomes {slot.to ?? "none"}.</li>);
+  return (
+    <Dialog title={`Move “${name}” to another channel`} onClose={onClose} wide>
+      {others.length === 0 && !to ? (
+        <>
+          <p>This is your only channel. Make a second one to move the project there.</p>
+          <div className="row">
+            <input value={newName} placeholder="Name of the new channel" onChange={(e) => setNewName(e.target.value)} />
+            <button className="btn btn-primary" disabled={busy || newName.trim().length < 2} onClick={() => void make()}>
+              Make the channel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <label>
+            Move to
+            <select value={to} disabled={busy} onChange={(e) => setTo(e.target.value)}>
+              {channels
+                .filter((c) => c.slug !== current)
+                .map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {!p ? (
+            <p className="muted">Working out what changes…</p>
+          ) : (
+            <>
+              <p>
+                Its {p.videos === 1 ? "video moves" : `${p.videos} videos move`} with it, Shorts included. From now on:
+              </p>
+              <ul>
+                {swap("Intro", p.intro)}
+                {swap("Outro", p.outro)}
+                {p.settings.length ? (
+                  <li>
+                    {p.settings.length === 1 ? "One setting differs" : `${p.settings.length} settings differ`}: {p.settings.slice(0, 6).map((s) => `${s.label} (${s.from} becomes ${s.to})`).join("; ")}
+                    {p.settings.length > 6 ? "; and more" : ""}.
+                  </li>
+                ) : (
+                  <li>The two channels set the same settings, so nothing changes there.</li>
+                )}
+                {p.adds.length > 0 && <li>Every video is given the channel's files: {p.adds.join(", ")}.</li>}
+                {p.intro.from === p.intro.to && p.outro.from === p.outro.to && !p.adds.length && <li>{p.to.name} has no intro, outro or files of its own yet.</li>}
+              </ul>
+              {p.unused.length > 0 && (
+                <label className="check">
+                  <input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} /> Take {p.from.name}'s files out of the videos where no scene uses them: {p.unused.join(", ")}
+                </label>
+              )}
+              {p.used.length > 0 && <p className="muted small">Kept, because scenes use them: {p.used.join(", ")}.</p>}
+              {p.exported > 0 && <p className="notice small">{p.exported === 1 ? "1 video was" : `${p.exported} videos were`} exported before. An export keeps the intro and outro it was made with: export again to change them.</p>}
+            </>
+          )}
+          <div className="row dialog-actions">
+            <button className="btn btn-quiet" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" disabled={busy || !p} onClick={() => void move()}>
+              Move to {p?.to.name ?? "the channel"}
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 

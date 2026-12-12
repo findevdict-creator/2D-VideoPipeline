@@ -709,3 +709,32 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .chapter-style .style-chosen { min-width: 0; }
 .chapter-style .style-chosen-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest-styles { margin: 4px 0; }
+
+/* ---------- Dialogs ---------- */
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 18, 24, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 16px 16px;
+  overflow-y: auto;
+}
+.dialog {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 40px rgba(16, 24, 40, 0.25);
+  width: min(520px, 100%);
+  padding: 20px 22px;
+}
+.dialog-wide { width: min(680px, 100%); }
+.dialog h3 { margin: 0 0 10px; }
+.dialog p { margin: 0 0 10px; }
+.dialog ul { margin: 4px 0 12px; padding-left: 20px; }
+.dialog-actions { justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn-danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-danger-solid:hover { filter: brightness(0.95); }
+.chapter-breaks { margin: 4px 0 6px; padding-left: 20px; }

@@ -47,7 +47,8 @@ import { getLanguage } from "@studio/core/studio/model/language";
 import { saveTranslation } from "@studio/core/studio/translations";
 import { getVersion } from "@studio/core/studio/store/scenes";
 import { createChannel, deleteChannel, getChannel, setBumper, updateChannel } from "@studio/core/studio/store/channels";
-import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveGroup, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
+import { moveToChannel, previewMove } from "@studio/core/studio/moveChannel";
+import { assetSources, copyAsset, createGroup, deleteGroup, getGroup, groupLibrary, moveVideo, pushSharedDetails, shareWithGroup, shareWithShorts, syncAllShorts, syncSharedAssets, updateGroup } from "@studio/core/studio/store/groups";
 import { createShortFromScenes, suggestScenes } from "@studio/core/studio/fromScenes";
 import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, createShorts } from "@studio/core/studio/shorts";
 import { filmStyleCards, isFilmStyle } from "@studio/core/studio/model/filmStyle";
@@ -181,13 +182,17 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     return { ok: true };
   });
   // A project moves to another channel with its videos, which are given that channel's assets.
+  // With dropUnused, the old channel's files that no scene uses are taken out of the videos.
   route("POST", "/api/groups/:group/channel", ({ params, body }) =>
     refuse(async () => {
       const channel = getChannel(studio, String(body?.channel ?? ""));
-      for (const copy of await moveGroup(studio, params.group!, channel.id)) prepare(copy);
-      return { channel: channel.slug };
+      const { added, removed } = await moveToChannel(studio, params.group!, channel.id, { dropUnused: body?.dropUnused === true });
+      for (const copy of added) prepare(copy);
+      return { channel: channel.slug, added: added.length, removed };
     }),
   );
+  // What moving the project to a channel would change, before the person confirms it.
+  route("GET", "/api/groups/:group/channel/:channel", ({ params }) => refuse(() => previewMove(studio, params.group!, params.channel!)));
 
   // ---------- Channels, which hold projects ----------
   route("POST", "/api/channels", ({ body }) => refuse(() => ({ slug: createChannel(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined }).slug })));

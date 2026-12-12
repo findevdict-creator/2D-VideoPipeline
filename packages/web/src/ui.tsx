@@ -250,6 +250,66 @@ export function Toasts({ children }: { children: React.ReactNode }) {
   );
 }
 
+// ---------- Dialogs: asking before something that cannot be undone ----------
+
+/** A window over the page, closed with Escape or a click outside it. */
+export function Dialog({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="dialog-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section className={`dialog ${wide ? "dialog-wide" : ""}`} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
+        <h3>{title}</h3>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+export interface Ask {
+  title: string;
+  /** What happens, in a sentence or a few lines. Each string is a paragraph. */
+  body: React.ReactNode | string[];
+  /** The words on the button that goes ahead, such as "Delete for good". */
+  yes: string;
+  no?: string;
+  /** A red button, for what removes something. */
+  danger?: boolean;
+}
+const AskContext = createContext<(ask: Ask) => Promise<boolean>>(async () => false);
+/** Ask the person before going on, in the studio's own window. Resolves to true when they go ahead. */
+export const useAsk = () => useContext(AskContext);
+
+export function Asking({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState<(Ask & { answer: (yes: boolean) => void }) | null>(null);
+  const ask = useCallback((a: Ask) => new Promise<boolean>((resolve) => setOpen({ ...a, answer: resolve })), []);
+  const close = (yes: boolean) => {
+    open?.answer(yes);
+    setOpen(null);
+  };
+  return (
+    <AskContext.Provider value={ask}>
+      {children}
+      {open && (
+        <Dialog title={open.title} onClose={() => close(false)}>
+          {Array.isArray(open.body) ? open.body.filter(Boolean).map((line, i) => <p key={i}>{line}</p>) : open.body}
+          <div className="row dialog-actions">
+            <button className="btn btn-quiet" onClick={() => close(false)}>
+              {open.no ?? "Cancel"}
+            </button>
+            <button className={`btn ${open.danger ? "btn-danger-solid" : "btn-primary"}`} autoFocus onClick={() => close(true)}>
+              {open.yes}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </AskContext.Provider>
+  );
+}
+
 /** Wrap a request: shows that it is under way and puts a failure where the person will see it. */
 export function useAction(): [boolean, (work: () => Promise<unknown>, done?: string) => Promise<boolean>] {
   const toast = useToast();
