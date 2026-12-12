@@ -1940,6 +1940,8 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
   const statuses = SCENE_FILTERS.find((f) => f.id === filter)?.statuses;
   const jobs = snap.jobs as { id: string; kind: string; targetId: string | null; status: string; progress: number }[];
   const many = snap.chapters.length > 2;
+  // With more than one chapter, one button approves everything and each chapter has a quieter one of its own.
+  const several = snap.chapters.length > 1;
   const stale = snap.scenes.filter((s) => s.status === "stale");
   const waiting = snap.scenes.filter((s) => s.status === "needs_review" || s.status === "rendered").length;
   return (
@@ -1988,7 +1990,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
         </section>
       )}
       <div className="row wrap centred board-tools">
-        {waiting > 0 && (
+        {waiting > 0 && several && (
           <button
             className="btn btn-primary"
             disabled={busy}
@@ -2077,7 +2079,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
               )}
               {toApprove > 0 && (
                 <button
-                  className="btn btn-primary"
+                  className={`btn ${several ? "" : "btn-primary"}`}
                   disabled={busy}
                   title="Approves the scenes of this chapter that are rendered and waiting for your review. Scenes still being built, failed or out of date are left alone."
                   onClick={() =>
@@ -2085,7 +2087,7 @@ function ScenesTab({ snap, checksUrl, open, onOpen }: { snap: Snapshot; checksUr
                     act(() => api.approveChapterScenes(chapter.id), toApprove === 1 ? "Scene approved" : `${toApprove} scenes approved`)
                   }
                 >
-                  {toApprove === 1 ? `Approve the ${w.scene} waiting for review` : `Approve all ${toApprove} ${w.scenes} waiting for review`}
+                  {several ? (toApprove === 1 ? `Approve this ${w.chapter}'s waiting ${w.scene}` : `Approve this ${w.chapter}'s ${toApprove} waiting ${w.scenes}`) : toApprove === 1 ? `Approve the ${w.scene} waiting for review` : `Approve all ${toApprove} ${w.scenes} waiting for review`}
                 </button>
               )}
               {approvedList && unbuilt > 0 && !building && (
