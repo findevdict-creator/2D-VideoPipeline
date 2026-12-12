@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, type MovePreview, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import { api, type MovePreview, type SetupCheck, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
 import { Backlog } from "./Backlog";
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
 import { ProjectPage } from "./ProjectPage";
 import { SettingsForm } from "./Settings";
 import { Crumbs, PageBar, Shell, SideSection } from "./Shell";
-import { useConfirm, ago, Asking, Dialog, Link, Router, Toasts, useAction, useAsk, useLive, useMode, useRoute } from "./ui";
+import { useConfirm, Chip, ago, Asking, Dialog, Link, Router, Toasts, useAction, useAsk, useLive, useMode, useRoute } from "./ui";
 
 export function App() {
   return (
@@ -35,6 +35,8 @@ function Pages() {
         <GroupPage key={group[1]} slug={decodeURIComponent(group[1]!)} tab={group[2]} />
       ) : path === "/settings" ? (
         <StudioSettingsPage />
+      ) : path === "/setup" ? (
+        <SetupPage />
       ) : (
         <HomePage />
       )}
@@ -52,6 +54,61 @@ function StudioSettingsPage() {
       </Crumbs>
       <PageBar title="Global settings" meta="What every project and video follows unless it sets its own" />
       <SettingsForm level="studio" />
+    </main>
+  );
+}
+
+// ---------- What is installed on this computer ----------
+
+const SETUP_STATE = { ready: { tone: "good", label: "Ready" }, "stand-in": { tone: "warn", label: "Stand-in" }, missing: { tone: "quiet", label: "Not set up" } } as const;
+
+/** What the studio can use on this computer, what each part unlocks, and how to set up what is missing. */
+function SetupPage() {
+  const [check, setCheck] = useState<SetupCheck>();
+  const [busy, act] = useAction();
+  useEffect(() => void api.setupCheck().then(setCheck), []);
+  return (
+    <main className="page">
+      <Crumbs>
+        <Link to="/">Home</Link> <span>›</span> <span>Set-up check</span>
+      </Crumbs>
+      <PageBar title="Set-up check" meta={check ? `${check.ready} of ${check.total} ready` : "Looking…"}>
+        <button className="btn" disabled={busy} onClick={() => act(async () => setCheck(await api.recheckSetup()), "Checked again")}>
+          Check again
+        </button>
+      </PageBar>
+      <p className="muted lead">
+        What this computer has for making videos. The first two are needed for every video; the rest unlock kinds of scene and sound, and the studio works without them. Run a command in the studio's folder, then press Check again. The voice
+        and Claude are read when the studio starts, so restart it after setting those up.
+      </p>
+      {check && (
+        <div className="setup-list">
+          {check.items.map((i) => (
+            <section key={i.id} className="card setup-item">
+              <div className="row centred">
+                <h3 className="grow">{i.name}</h3>
+                {i.needed && <span className="muted small">Needed</span>}
+                <Chip tone={SETUP_STATE[i.state].tone}>{SETUP_STATE[i.state].label}</Chip>
+              </div>
+              <p className="muted small">{i.detail}</p>
+              <p>{i.unlocks}</p>
+              {i.how && (
+                <p className="small">
+                  To set it up:{" "}
+                  {i.how.startsWith("npm ") ? (
+                    <>
+                      <code>{i.how.split(", or ")[0]}</code>
+                      {i.how.includes(", or ") ? `, or ${i.how.split(", or ").slice(1).join(", or ")}` : ""}
+                    </>
+                  ) : (
+                    i.how
+                  )}
+                </p>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
     </main>
   );
 }

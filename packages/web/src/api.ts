@@ -94,6 +94,12 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
   return data as T;
 }
 
+export interface SetupCheck {
+  items: { id: string; name: string; state: "ready" | "stand-in" | "missing"; detail: string; unlocks: string; how: string; needed: boolean }[];
+  ready: number;
+  total: number;
+}
+
 export const api = {
   projects: () => request<{ workspace: string; runner: string; channels: ChannelSummary[]; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
   group: (slug: string) => request<GroupSnapshot>("GET", `/api/groups/${encodeURIComponent(slug)}`),
@@ -104,6 +110,8 @@ export const api = {
   setBumper: (slug: string, slot: "intro" | "outro", asset: string | null) => request("PUT", `/api/channels/${encodeURIComponent(slug)}/${slot}`, { asset }),
   moveGroup: (slug: string, channel: string, dropUnused = false) => request<{ channel: string; added: number; removed: number }>("POST", `/api/groups/${encodeURIComponent(slug)}/channel`, { channel, dropUnused }),
   /** What moving a project to a channel would change. Changes nothing. */
+  setupCheck: () => request<SetupCheck>("GET", "/api/setup"),
+  recheckSetup: () => request<SetupCheck>("POST", "/api/setup/recheck"),
   previewMove: (slug: string, channel: string) => request<MovePreview>("GET", `/api/groups/${encodeURIComponent(slug)}/channel/${encodeURIComponent(channel)}`),
   createGroup: (input: { name: string; description?: string; channel?: string }) => request<{ slug: string }>("POST", "/api/groups", input),
   updateGroup: (slug: string, patch: { name?: string; description?: string }) => request<{ slug: string }>("PATCH", `/api/groups/${encodeURIComponent(slug)}`, patch),

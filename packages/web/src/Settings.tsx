@@ -18,6 +18,13 @@ const show = (s: SettingValue, value: unknown): string => {
 };
 
 const TAB_KEY = "studio.settings.tab";
+const ADVANCED_KEY = "studio.settings.advanced";
+/**
+ * The tabs most people never need: how scenes are rendered, other languages, and which Claude
+ * model does each stage. They stay out of sight until asked for, or until one of their values is
+ * set here.
+ */
+const ADVANCED_TABS = ["scenes", "languages", "claude"];
 const remembered = () => {
   try {
     return sessionStorage.getItem(TAB_KEY) ?? undefined;
@@ -37,6 +44,13 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
   const [failed, setFailed] = useState<string>();
   const [chosen, setChosen] = useState<string | undefined>(() => tab ?? remembered());
   const [busy, act] = useAction();
+  const [advanced, setAdvanced] = useState(() => {
+    try {
+      return sessionStorage.getItem(ADVANCED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const toast = useToast();
   const load = useCallback(() => settingsApi.get(level, id).then(setView, (err) => setFailed(err instanceof Error ? err.message : String(err))), [level, id]);
   useEffect(() => {
@@ -58,7 +72,20 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
 
   if (failed) return <p className="notice notice-bad">{failed}</p>;
   if (!view) return <p className="muted">Loading…</p>;
-  const current = view.tabs.find((t) => t.id === chosen) ?? view.tabs[0];
+  const shown = view.settings.filter((s) => s.shown);
+  const inTab = (t: SettingsView["tabs"][number]) => shown.filter((s) => t.sections.includes(s.section));
+  // An advanced tab with a value set here, or the one asked for by name, is never hidden.
+  const visibleTabs = view.tabs.filter((t) => advanced || !ADVANCED_TABS.includes(t.id) || t.id === tab || inTab(t).some((s) => s.own));
+  const hiddenTabs = view.tabs.filter((t) => !visibleTabs.includes(t));
+  const current = visibleTabs.find((t) => t.id === chosen) ?? visibleTabs[0];
+  const toggleAdvanced = (on: boolean) => {
+    setAdvanced(on);
+    try {
+      sessionStorage.setItem(ADVANCED_KEY, on ? "1" : "0");
+    } catch {
+      // Simply not remembered.
+    }
+  };
   if (!current) return <p className="muted">Nothing can be set here.</p>;
   const pick = (tabId: string) => {
     setChosen(tabId);
@@ -69,8 +96,6 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
     }
   };
   // A setting that does not apply here (Cycles samples while the engine is Eevee) is left off the page.
-  const shown = view.settings.filter((s) => s.shown);
-  const inTab = (t: SettingsView["tabs"][number]) => shown.filter((s) => t.sections.includes(s.section));
   const ownHere = inTab(current).filter((s) => s.own);
   const count = ownHere.length === 1 ? "1 setting on this tab is" : `${ownHere.length} settings on this tab are`;
   const blenderChosen = String(view.settings.find((s) => s.key === "three.engine")?.value ?? "").startsWith("blender");
@@ -96,7 +121,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
         )}
       </p>
       <nav className="settings-tabs" role="tablist">
-        {view.tabs.map((t) => {
+        {visibleTabs.map((t) => {
           const own = inTab(t).filter((s) => s.own).length;
           return (
             <button key={t.id} role="tab" aria-selected={t.id === current.id} className={`settings-tab ${t.id === current.id ? "settings-tab-on" : ""}`} onClick={() => pick(t.id)} title={own ? `${own} set ${THIS[level]}` : undefined}>
@@ -105,6 +130,18 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
             </button>
           );
         })}
+        <span className="grow" />
+        {hiddenTabs.length > 0 ? (
+          <button className="link small" onClick={() => toggleAdvanced(true)} title={hiddenTabs.map((t) => t.name).join(", ")}>
+            Advanced: {hiddenTabs.map((t) => t.name).join(", ")}
+          </button>
+        ) : (
+          advanced && (
+            <button className="link small" onClick={() => toggleAdvanced(false)}>
+              Hide advanced
+            </button>
+          )
+        )}
       </nav>
       <div className="card settings-panel" role="tabpanel">
         {ownHere.length > 0 && (
@@ -227,7 +264,8 @@ function Row({ s, level, busy, onSet, onClear }: { s: SettingValue; level: Setti
                 </button>
               ) : null}
             </>
-          ) : (
+          ) : s.origin === "default" || (level === "studio" && s.origin === "studio") ? null : (
+            // Only a value that comes from somewhere other than the built-in default says where.
             <span className="muted">From {LEVEL_NAME[s.origin]}</span>
           )}
         </div>

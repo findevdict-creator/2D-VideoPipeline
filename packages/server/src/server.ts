@@ -54,6 +54,8 @@ import { checkShortFromPrompt, checkShortsRequest, createShortFromPrompt, create
 import { filmStyleCards, isFilmStyle } from "@studio/core/studio/model/filmStyle";
 import { blenderView, changeSettings, describeSettings, promoteSettings, setFilmStyle, LEVELS, type Level, type SettingsChange } from "@studio/core/studio/settings";
 import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
+import { forgetManimStatus } from "@studio/core/studio/renderers/manim";
+import { setupCheck } from "./setupCheck.js";
 import type { Asset } from "@studio/core/studio/store/assets";
 import { channelList, channelSnapshot, castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
@@ -153,6 +155,9 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     clear: Array.isArray(body?.clear) ? body.clear.filter((k: unknown): k is string => typeof k === "string") : undefined,
   });
   // Every style a video can be made in, by group, for the style picker. The guides themselves are for the makers of a video, not for the page.
+  route("GET", "/api/setup", () => setupCheck(studio));
+  // Look again after something was installed: what was learned about Python is forgotten.
+  route("POST", "/api/setup/recheck", () => (forgetBlenderStatus(), forgetManimStatus(), setupCheck(studio)));
   route("GET", "/api/film-styles", () => ({ groups: filmStyleCards() }));
   route("GET", "/api/settings/studio", () => describeSettings(studio, { level: "studio" }));
   route("PUT", "/api/settings/studio", ({ body }) => refuse(() => changeSettings(studio, { level: "studio" }, changes(body))));

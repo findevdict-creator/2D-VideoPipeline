@@ -89,6 +89,7 @@ const ICONS = {
   folder: "M2.5 6V15a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V7.5a1 1 0 0 0-1-1H10L8.3 4.5H3.5a1 1 0 0 0-1 1Z",
   film: "M3.5 4h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.5 7.5v5l4-2.5Z",
   plus: "M10 4.5v11M4.5 10h11",
+  check: "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM6.5 10l2.5 2.5 4.5-5",
   gear: "M10 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
 } as const;
 type IconName = keyof typeof ICONS;
@@ -205,6 +206,7 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
     <aside className="side" hidden={hidden} aria-label="The studio">
       <div className="side-scroll">
         <SideLink to="/" name="Home" on={path === "/"} icon="home" />
+        <SideLink to="/setup" name="Set-up check" on={path === "/setup"} icon="check" />
         <div ref={slot} />
         <div className="side-heading">Channels and projects</div>
         {data?.channels.map((c) => {

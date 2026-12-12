@@ -28,31 +28,38 @@ npm run studio -- --runner mock
 
 `setup:manim` is only needed for scenes of type `manim`. It needs Python 3.11 or later, creates `.venv-manim/`, installs [Manim Community](https://www.manim.community/) and draws a test scene. On Windows and macOS it usually needs nothing else. On Linux, Manim's text drawing is built from source, so install a compiler and Pango first: `sudo apt install build-essential python3-dev pkg-config libcairo2-dev libpango1.0-dev`. Without Manim the studio works as before and simply does not offer that scene type. Equations are typeset when LaTeX is installed ([MiKTeX](https://miktex.org/download) on Windows, MacTeX on macOS, `texlive` on Linux); without it they are shown as plain text in the video's font, such as a² + b² = c², and the scene's check says so.
 
+Once the studio is open, **Set-up check** in the sidebar shows what this computer has (Claude, the voice, Blender, Manim, sound effects, photo search, rendering), what each one unlocks, and the command that sets up what is missing.
+
 On Windows, check that `claude --version` prints a version in the same terminal. If Claude Code is installed but not on your PATH, set `CLAUDE_BIN` to its full path, for example `$env:CLAUDE_BIN = "C:\Users\you\.local\bin\claude.exe"` in PowerShell.
 
 ## How a video is made
 
-A project moves through seven stages. Claude does the work of a stage, then the studio stops and waits for you. Nothing moves on until you approve it, and at every stage you can ask for changes instead.
+A video moves through these stages, shown as steps at the top of its page. Each step opens that stage's own page. Claude does the work of a stage, then the studio stops and waits for you. Nothing moves on until you approve it, and at every stage you can ask for changes instead.
 
 | Stage | What Claude does | What you review |
 |---|---|---|
 | 1. Outline | Splits your description into chapters, each with a length | The outline and the chapter list |
-| 2. Bible | Writes the rules every scene follows: voice, look, colours, motion, and the things that recur | The bible and the colour theme |
-| 3. Shared parts | Builds each recurring thing once, with a preview picture: components, characters with their poses and expressions, and 3D models built in Blender | Each part |
+| 2. Style guide | Writes the rules every scene follows: voice, look, colours, motion, and the things that recur | The style guide, the colours, the voice and the sound |
+| 3. Shared parts | Builds each recurring thing once, with a preview picture: components and characters with their poses and expressions | Each part |
 | 4. Script | Writes every word of the narration as one piece, a section per chapter, so each chapter leads into the next and the video keeps one thread | The whole script, read from start to end |
-| 5. Scene list | Cuts each chapter's part of the script into scenes, one chapter after another, and gives each scene what the viewer sees and its type | Each chapter's scenes. You can edit a scene's narration, idea or type by hand |
-| 6. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
-| 7. Video | Joins the approved clips with the narration, and writes subtitles | The finished video |
+| 5. 3D models | Builds in Blender each 3D model the script names. Shown for every explainer, marked "none needed" when the script names none | Each model, from four sides |
+| 6. Scene list | Cuts each chapter's part of the script into scenes, one chapter after another, and gives each scene what the viewer sees and its type. The script checks are on this page | Each chapter's scenes. You can edit a scene's narration, idea or type by hand |
+| 7. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
+| 8. Final video | Joins the approved clips with the narration, and writes subtitles | The finished video |
+
+After the final video, **Publish** holds what goes out with it: the title, description and tags, the thumbnail, the export for each site, and other languages, in that order.
+
+3D models come after the script on purpose: the script decides which models the video needs. The Shared parts page says so and links to the 3D models page, and the 3D models page warns when the script names models but Blender is not set up.
 
 Shared parts come before any scene on purpose. A camera, a character or a recurring diagram is drawn once, so ten scenes built at the same time all show the same camera. The scene lists name the parts where they belong, and both 2D and 3D scenes are told to draw with them. Which parts a scene uses is read from the imports in its code, not from what the scene says about itself. If a scene's plan names a shared part and its code does not import it, the scene's review says so under **Worth knowing**: the scene may have drawn its own version.
 
 ### Projects, and the assets they share
 
-A **project** holds the videos that belong together, such as a channel or a series. The first page lists your projects and the videos that are in none; a video's own page has a **Project** box at the top that moves it into one or takes it out.
+A **project** holds the videos that belong together, such as a series, and belongs to a **channel**. **Move to channel** at the top of a project's page moves it to another channel. It first shows what changes: the settings that come from the channel, the intro and outro, which of the channel's files come along and which are left out. Tick "Remove the old channel's files that no video uses" to leave nothing behind. The first page lists your projects and the videos that are in none; a video's own page has a **Project** box at the top that moves it into one or takes it out.
 
-Each project has **Shared assets**: files that every video in it can use. Add a logo, a character sheet, a style reference or a report there once, with the same notes and reference marks a video's own files take. Every video in the project is given a copy, straight away and when a new video is created, so a video's folder stays complete in itself. A video can remove its copy and it stays removed, and what you write about a shared file is written in every video that holds one.
+Each project has **Project files**: files that every video in it can use. Add a logo, a character sheet, a style reference or a report there once, with the same notes and reference marks a video's own files take. Every video in the project is given a copy, straight away and when a new video is created, so a video's folder stays complete in itself. A video can remove its copy and it stays removed, and what you write about a shared file is written in every video that holds one.
 
-A file can also be taken from anywhere else: **Assets → Add from another video or project** lists what other videos and other projects' shared assets hold, and copies what you choose.
+A file can also be taken from anywhere else: **Files → Add from another video or project** lists what other videos and other projects' files hold, and copies what you choose.
 
 ### The backlog: every video you mean to make
 
@@ -64,9 +71,9 @@ Lists of videos have the same **Cards / List** switch. The choice is kept on you
 
 ### Setting a video up before the outline
 
-The tabs of a video follow the order of the work, and the first four are what is decided before anything is written: **Brief** (what the video is), **Settings** (how it is made), **Research** and **Assets**. Until the outline is started, the top of the page shows these as steps with a button to the next one and **Start the outline**. Every step can be skipped. "Start with the outline" on the new-video form still plans straight away; **Set up first** creates the video and opens these steps. A video made in a project already holds the project's shared assets at that point.
+A video's sidebar lists its pages in the order of the work, in three groups. **Set up** is what is decided before anything is written: **Brief** (what the video is), **Research**, **Files** and **Settings** (how it is made). **Make** has a page for each stage: Outline, Style guide, Shared parts, Script, 3D models, Scene list and Scenes. **Finish** has Final video, Publish and Shorts. Until the outline is started, the top of the page shows the Set up pages as steps with a button to the next one and **Start the outline**. Every step can be skipped. On the new-video form, "Start the outline straight away" is ticked by default; untick it to create the video and open these steps first. A video made in a project already holds the project's files at that point.
 
-The length and the shape can be changed on the Brief tab until the outline is started. After that they are fixed, because everything is planned to them.
+The length and the shape can be changed on the Brief until the outline is started. After that they are fixed, because everything is planned to them.
 
 ### Research: Claude searches, you pick
 
@@ -91,28 +98,28 @@ A Short is a 9:16 video with its own scenes and its own export, and it lives ins
 
 A Short takes what its long video has. The long video's assets, what research brought in and the kept research brief are copied into each Short when it is planned, whenever something is added to the long video, and again before each of the Short's stages starts. An asset you remove from a Short stays removed. Research is done once, for the long video: a Short's Research tab shows the same research, and what you search for or import there is kept with the long video and reaches all of its Shorts. Images Claude generated for the long video's own scenes are not passed on.
 
-**A Short uses the long video's look.** Unless you untick "Use this video's look and shared parts" when you plan Shorts, each takes the long video's approved bible, its colours and font, and every shared component and character approved there. Such a Short skips its own bible and shared-parts steps: approving its outline goes straight to its scene list, which is written around the parts the long video already has. The parts are copied into the Short and follow the long video: a part changed there reaches the Short, and the Short's scenes that draw it are rendered again. A part you change in the Short itself is the Short's own from then on. A Short planned before the long video's bible and shared parts are approved waits for them once its own outline is approved, and then carries on by itself; it does not draw a look of its own in the meantime. Claude is also told which characters and components the long video has when it plans the angles. Unticked, a Short gets a bible, colours and shared parts of its own, so its characters and diagrams are drawn anew. The choice can be switched on a Short's own **Long video** page while the Short is at its outline or waiting.
+**A Short uses the long video's look.** Unless you untick "Use this video's look and shared parts" when you plan Shorts, each takes the long video's approved style guide, its colours and font, and every shared component and character approved there. Such a Short skips its own style guide and shared-parts steps: approving its outline goes straight to its scene list, which is written around the parts the long video already has. The parts are copied into the Short and follow the long video: a part changed there reaches the Short, and the Short's scenes that draw it are rendered again. A part you change in the Short itself is the Short's own from then on. A Short planned before the long video's style guide and shared parts are approved waits for them once its own outline is approved, and then carries on by itself; it does not draw a look of its own in the meantime. Claude is also told which characters and components the long video has when it plans the angles. Unticked, a Short gets a style guide, colours and shared parts of its own, so its characters and diagrams are drawn anew. The choice can be switched on a Short's own **Long video** page while the Short is at its outline or waiting.
 
 **Write a Short from the video.** Under **Shorts**, "Write a Short from this video" takes your own words for what the Short should be about and a length. The Short is made inside the video with its voice, research, assets and, unless you untick it, its look and shared parts, and its outline is written from what you asked.
 
 **Build a Short from the video's scenes.** Once scenes of the long video are built, **Shorts** offers "Build a Short from this video's scenes". Type the Short's title and Claude ticks the scenes whose pictures could tell it; you tick, untick and reorder until the pick is yours, or pick them yourself. The Short's narration is written new, around those pictures and to the Short's length. Each of its scenes is then drawn again from the code of the scene it comes from: the same picture, laid out for a vertical frame and timed to the new words. That costs a Claude run per scene, but far less than a new scene, and the pictures stay the long video's. The scenes picked are copied into the Short, so a later change to the long video's scene does not shift it. At most 12 scenes go into one Short.
 
-**Shorts first** is for trying a subject before making the whole video. The outline is written for the long video, from your research and assets. When you approve it, the Shorts are planned from it. The long video goes on only as far as its bible and shared parts, which the Shorts are drawn with, and then shows **On hold, Short first**. **Make the full video** carries it on later from the same outline, bible, research and assets. A video that is still at its outline can be made Short first from its **Shorts** page.
+**Shorts first** is for trying a subject before making the whole video. The outline is written for the long video, from your research and assets. When you approve it, the Shorts are planned from it. The long video goes on only as far as its style guide and shared parts, which the Shorts are drawn with, and then shows **On hold, Short first**. **Make the full video** carries it on later from the same outline, style guide, research and assets. A video that is still at its outline can be made Short first from its **Shorts** page.
 
 A Short is written to rules of its own, in [`packages/lib/guides/shorts.md`](packages/lib/guides/shorts.md): one idea, the hook spoken in the first second, a change of picture every two to four seconds, an ending on the payoff, everything that matters in the middle of the vertical frame, a title under 40 characters where it can be, and a vertical cover. A vertical video, or one planned as a Short, is given that guide at every stage in place of the long-video rules where they differ. Its thumbnail prompt asks an image model for a 9:16 cover, never a 16:9 thumbnail, and a drawn cover is 1080 by 1920. The `shorts-check` skill in `.claude/skills` holds the same rules for Claude Code.
 
 ### Finding your way in a video
 
-The tabs follow the order of the work: **Brief**, **Settings**, **Research**, **Assets**, **Plan**, **Shared parts**, **Scenes**, **Script checks**, **Video**, and **Activity** for what Claude is doing. They stay at the top of the window while you scroll.
+There is one menu: the sidebar. Each stage has its own page, the steps at the top link to the same pages, and **Activity** at the top right of each page shows what Claude is doing. Old links to the Plan and Script checks pages still open the right page.
 
-- **Plan** is shown a part at a time: Outline, Bible, Script, Look, voice and sound, and Shorts. A long outline or bible is listed by its headings, each with its first words, and opens a section on a click, so it no longer runs down the whole page.
-- **the Script page** has **Export script as Markdown**: one file with the whole narration, chapter by chapter, with how long each chapter runs, for reading and marking up outside the studio. A chapter that already has scenes is given scene by scene, in the words the narrator says now.
-- **Scenes** has, for each chapter, **Approve all scenes waiting for review**: every scene of that chapter that is rendered is approved in one go. The same button above the chapters does it for the whole video. Scenes still being built, failed or out of date are left for you to look at.
-- **Script checks** holds the three readings of the script. Each shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click: a scene that is already built is built again and comes back for your review, and one that is only planned is changed through its chapter's scene list. A finding whose place cannot be matched to a scene or chapter has no button.
+- **Outline**, **Style guide** and **Script** each show their document. A long one is listed by its headings, each with its first words, and opens a section on a click. The Style guide page also holds the look, the voice, subtitles, the kinds of scene and the sound.
+- **The Script page** has **Export script as Markdown**: one file with the whole narration, chapter by chapter, with how long each chapter runs, for reading and marking up outside the studio. A chapter that already has scenes is given scene by scene, in the words the narrator says now.
+- **Scene list** shows each chapter's scenes as rows to read, change and approve, with the three **Script checks** under them. Each check shows its verdict in a line and its findings on a click. Beside a finding, **Send to scene 2.3** (or **Send to chapter 2**) hands it to Claude as a review note in one click.
+- **Scenes** shows the built scenes as pictures. With more than one chapter, one button above approves every scene waiting for review, and each chapter has a quieter button of its own. Scenes still being built, failed or out of date are left for you to look at.
 
 ### Putting a video away, or deleting it
 
-At the top of a video's page, **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the home page, where each can be restored. **Delete** removes the video for good, with its plan, scenes, renders, exports and files, and asks first. A long video's Shorts are part of it: archiving it puts them away with it, restoring it brings them back, and deleting it deletes them too, after naming them. A Short can also be archived or deleted by itself. Neither works while Claude or a render is busy with the video or one of its Shorts.
+At the top of a video's page, **More** holds **Archive** and **Delete for good**. **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the home page, where each can be restored. **Delete for good** removes the video, with its plan, scenes, renders, exports and files, and asks first in the studio's own window. A long video's Shorts are part of it: archiving it puts them away with it, restoring it brings them back, and deleting it deletes them too, after naming them. A Short can also be archived or deleted by itself. Neither works while Claude or a render is busy with the video or one of its Shorts.
 
 ### Long videos, chapter by chapter
 
@@ -122,7 +129,7 @@ A video can be any length from 10 seconds to an hour. When you start one, pick a
 
 If the script already exists, written by you or by ChatGPT, choose the **I have a script** tab on the new-video form and paste it under **Your script**. From the command line that is `npm run studio -- new --script my-script.txt`. A video that is not started yet can be given one on its **Brief** tab.
 
-The video is then built backwards from your words. Claude reads the script, writes the outline that describes it and says at which paragraph each chapter begins; the studio cuts your own text there, so nothing is retyped. The bible and the shared parts come from what the script and its visual notes keep coming back to. There is no script stage, and each scene list is its chapter's paragraphs cut into scenes: a list that changes a word of them is refused. The video is as long as the script.
+The video is then built backwards from your words. Claude reads the script, writes the outline that describes it and says at which paragraph each chapter begins; the studio cuts your own text there, so nothing is retyped. The Brief lists where each chapter begins. When the checks find nothing for you to decide, that outline is approved by itself and the style guide is written straight away; when they do, it waits for you and the page says why. The style guide and the shared parts come from what the script and its visual notes keep coming back to. There is no script stage, and each scene list is its chapter's paragraphs cut into scenes: a list that changes a word of them is refused. The video is as long as the script.
 
 The format is plain text: paragraphs of narration with an empty line between them, an optional line `[Visual: …]` under a paragraph for what is on screen while it is said, and an optional `## ` heading where a chapter begins. A line `[Sound: airplane flyover | start | low]` under a paragraph asks for a sound effect in it: what is heard, then optionally when (`start`, `end`, `at 2.5s` or `on "words of the narration"`) and how loud (`low`, `medium`, `high` or a percentage). In a JSON script the same is a scene's `"sfx": { "cue": "airplane flyover", "at": "start", "volume": "low" }`, or a list of them. [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md) describes it, with the request to paste into ChatGPT so the script arrives in this form; under the script box, the form offers the two requests, for a JSON script and for a plain text one, each with its own **Copy** button.
 
@@ -151,7 +158,7 @@ Reopening removes nothing. The video goes back to its outline stage with the app
 
 - **Keep it as it was** puts the video back where it stood, with everything as it was. It is offered until you ask Claude for a change.
 - **Write it again** has Claude write a new outline from the description, research and files, and **Ask for changes** has it revise the outline with your notes. Nothing is rewritten until you choose one of the two.
-- **Approve** makes it the outline. The bible, the shared components, the script and the scene lists are then written again from it, one stage after another, each waiting for your approval as before. Earlier versions of the bible, the script and the shared components are kept. Scene lists have no versions and are replaced.
+- **Approve** makes it the outline. The style guide, the shared components, the script and the scene lists are then written again from it, one stage after another, each waiting for your approval as before. Earlier versions of the style guide, the script and the shared components are kept. Scene lists have no versions and are replaced.
 
 Your research, assets, description, settings and thumbnail are never touched. Shorts inside the video stay as they are: each has an outline of its own, which can be reopened the same way. A video on hold Short first can be reopened too, and goes on hold again when its outline is approved, without planning its Shorts a second time.
 
@@ -217,7 +224,7 @@ The model is yours and stays as you made it; Claude arranges and animates it, an
 With Blender set up (`npm run setup:blender`), Claude can also build a 3D model itself, for an object the video's 3D scenes show: a machine, a device, a vehicle, a building, a planet. It writes the model as a short Python file against the helper in [`python/blender/ASSETS.md`](python/blender/ASSETS.md), the studio runs it in Blender without a window, and keeps the result as one of the video's assets, a `.blend` file with a `.glb` copy. From then on it is used exactly like a model you made: Blender scenes and three.js scenes load it, move its named parts and play its animations on cue.
 
 - **The script decides.** Each scene of the script names the 3D models it shows, whoever wrote the script. Claude's scripts and your own text scripts put a line under the paragraph: `[3D: HardDisk | what it is and looks like | parts: Case, Platter, Arm | animations: Spin, Seek]` the first time, and `[3D: HardDisk]` after that. A JSON script describes each model once in a top-level `"models"` list and names it on each scene with `"models": ["HardDisk"]` (see [`packages/lib/guides/own-script.md`](packages/lib/guides/own-script.md)). The lines are never spoken. When you paste a script, a model named but never described, or described without parts, is pointed out.
-- **The order.** Outline, bible (look, components and characters), shared parts, script, then a **3D models** stage when the script names any, then the scene lists. An imported script has no script stage, so its models come right after the shared parts. In the 3D models stage you see the list first: a model already among the video's assets, your own or one shared from the project or channel, is used as it is, and **Build the 3D models** builds the rest, one run each. You approve each model before any scene list is written. Every scene whose words the script names a model for carries it in its plan, is a 3D scene, and is warned when it is checked if it does not load the model.
+- **The order.** Outline, style guide (look, components and characters), shared parts, script, then the **3D models** stage (shown for every explainer, and passed by itself when the script names none), then the scene lists. An imported script has no script stage, so its models come right after the shared parts. In the 3D models stage you see the list first: a model already among the video's assets, your own or one shared from the project or channel, is used as it is, and **Build the 3D models** builds the rest, one run each. You approve each model before any scene list is written. Every scene whose words the script names a model for carries it in its plan, is a 3D scene, and is warned when it is checked if it does not load the model.
 - **Outside the script.** You can also have one built at any time under **Shared parts → Build a 3D model**, from a name and a sentence or two, and a 3D scene that needs one can ask for it there, with a **Build it** button.
 - **Your review.** Each model shows from four sides, with its named parts, animations, size and triangle count, and its Blender code. No scene uses it until you approve it. **Ask for a change** has Claude save a new version; the asset keeps its id, so the scenes that load it are rendered again with it and come back for review.
 - **Sharing.** An approved model is saved to the video first. **Share with project** copies it into every video of the project, and **Add to channel** into every video of the channel. The copy carries its Python with it.
@@ -265,7 +272,7 @@ Any image or clip can also be marked as a **reference** for style, layout or mot
 
 A video can be built on a document: a report to make a case from, a paper to explain, your own notes. Drop it under **Assets** as a `.pdf`, `.docx`, `.txt` or `.md` file, before you approve the outline if the whole video should rest on it.
 
-- **Claude reads it before it writes.** The outline, the bible and every chapter's script are written by runs that are told the document is the material, read it page by page, and can search it for a figure or a name. They are told to state no number, name, date or quotation that is not in it.
+- **Claude reads it before it writes.** The outline, the style guide and every chapter's script are written by runs that are told the document is the material, read it page by page, and can search it for a figure or a name. They are told to state no number, name, date or quotation that is not in it.
 - **Say what to do with it.** Each document has a note, "What Claude should do with it": "argue the case in section 3", or "background only". Without a note it is treated as what the video is about.
 - **Its charts can be shown.** Claude can look at any page of a PDF as a picture, cut out a chart or a table, and use it as an image scene with a camera move and labels on top. The image is kept under Assets and says which page it came from.
 - **You can check the facts.** A scene that takes facts from a document records the pages they are on. The scene drawer lists them under "Where its facts come from", each a link that opens the PDF at that page.
@@ -280,7 +287,7 @@ The instruction to stick to the document reduces invented facts but cannot rule 
 
 ### Links: an article to build on, a video to be like
 
-Under **Assets → Add a link**, paste an address and choose how to use it:
+Under **Files → Add a link**, paste an address and choose how to use it:
 
 - **What the video is about.** For an article, a blog post or a link to a PDF. The studio fetches the page, keeps the article's text without the menus and adverts around it, and from there it is a document like any other: Claude reads it before it plans, takes its facts from it, and scenes record where in it their facts are.
 - **What the video should be like.** For a piece whose shape you want: how it opens, how it orders its points, its pace and tone. Claude follows how it is built on your video's own subject, takes no facts from it and copies none of its wording. A YouTube link starts out as this.
@@ -433,8 +440,8 @@ Every video is made in a **style**, chosen on the new-video form and changeable 
 
 A style is a written guide, not a filter. Choosing one:
 
-- sets the video's six colours, its font and its line style (clean or hand-drawn) to the style's own, and keeps them: when Claude writes the bible it builds the rulebook around them instead of choosing its own;
-- is given to every stage that decides a picture. The bible writes the style out for this video's subject; shared parts and characters are drawn in it; each chapter's scene list describes pictures that style would make, and prefers the scene types it suits; each scene is built to its surfaces, line, colour, type, motion and joins; the thumbnail is designed in it.
+- sets the video's six colours, its font and its line style (clean or hand-drawn) to the style's own, and keeps them: when Claude writes the style guide it builds the rulebook around them instead of choosing its own;
+- is given to every stage that decides a picture. The style guide writes the style out for this video's subject; shared parts and characters are drawn in it; each chapter's scene list describes pictures that style would make, and prefers the scene types it suits; each scene is built to its surfaces, line, colour, type, motion and joins; the thumbnail is designed in it.
 - leaves the words alone. Narration, your own script and an approved script are never touched by a style.
 
 Colours you choose yourself outrank the style: they stay, and only the line style follows it. Every Short of a video is made in that video's style. Going back to "Studio default" lets Claude choose colours and a font again. Changing the style marks scenes already drawn as out of date, and "Render all again" on the Scenes tab redraws them.
@@ -446,7 +453,7 @@ A video can mix styles: Blueprint for the maths, a 1920s newsreel for the histor
 - **Claude can suggest them.** Tick "Let Claude suggest a style for each chapter" on the new-video form (or switch on Settings → Look → "Suggest a style for each chapter"). When it writes the outline, Claude tags each chapter (Maths, History, Mystery...) and picks a style for each kind of part. You confirm or change them on the Style guide page before anything is drawn.
 - **One accent and one font.** Forcing every style onto one palette turns them all into the same style, because a style is mostly its ground and its values: paper against slate, monochrome against colour. So a chapter in another style keeps that style's own ground and colours and takes the video's accent colour and font, which is what ties the parts together. Where the video's accent cannot be seen on a style's ground, that style keeps its own. Switch "Mixed styles keep the video's accent and font" off to give each style all its own colours.
 - **The joins.** The first scene after a change of style opens on a short wipe in the accent colour, and a picture is never continued across a change of style.
-- **What Claude is told.** The bible gets a section for each extra style. A chapter's scene list and each scene are built in their own style, and shared parts take their colours from the scene they are drawn in.
+- **What Claude is told.** The style guide gets a section for each extra style. A chapter's scene list and each scene are built in their own style, and shared parts take their colours from the scene they are drawn in.
 - **Shorts and the thumbnail are made in one style.** A Short built from scenes of the video takes the style most of those scenes are in; any other Short, and the thumbnail, use the video's own.
 
 Changing a chapter's or a scene's style marks the scenes already drawn in it as out of date, and nothing else.
@@ -455,9 +462,9 @@ The 99 styles are adapted from the style guides of [Lemo-Opuscar](https://github
 
 ### Colours and font
 
-Claude chooses six colours and a font when it writes the bible, unless the video is made in a style, whose colours it keeps. You can choose them yourself instead, at any stage, under **Style guide → Look → Change colours and font**: pick a ready-made scheme (Midnight, Paper, Chalkboard, Sunset, Forest, Black and white, Pastel, Blueprint), or set any of the six colours with a colour picker or a hex code, and type a font. A sample shows the combination before you save, and the studio warns when text would be hard to read.
+Claude chooses six colours and a font when it writes the style guide, unless the video is made in a style, whose colours it keeps. You can choose them yourself instead, at any stage, under **Style guide → Look → Change colours and font**: pick a ready-made scheme (Midnight, Paper, Chalkboard, Sunset, Forest, Black and white, Pastel, Blueprint), or set any of the six colours with a colour picker or a hex code, and type a font. A sample shows the combination before you save, and the studio warns when text would be hard to read.
 
-Once you have chosen, Claude keeps your colours and font and writes the bible around them, including when you ask it to revise the bible. "Let Claude choose again" hands the choice back. Choose before you approve the outline if you want the whole video built in your colours from the start.
+Once you have chosen, Claude keeps your colours and font and writes the style guide around them, including when you ask it to revise the style guide. "Let Claude choose again" hands the choice back. Choose before you approve the outline if you want the whole video built in your colours from the start.
 
 The font is used by name, so it must be installed on the computer that renders. A name that is not installed falls back to Inter or the system's sans-serif.
 
@@ -647,7 +654,7 @@ Each piece of work is one Claude Code session, started in the background with `c
 |---|---|
 | `project_get`, `document_read`, `scene_list`, `scene_get`, `asset_list`, `asset_view`, `reference_keyframes`, `shared_list`, `shared_get` | Every run. They only read |
 | `document_save`, `chapters_propose` | The outline run |
-| `document_save`, `theme_set`, `shared_plan` | The bible run |
+| `document_save`, `theme_set`, `shared_plan` | The style guide run |
 | `document_save` | The script run, for the script |
 | `shared_save` | The shared parts run |
 | `scenes_propose` | A scene list run, for its own chapter |
@@ -694,7 +701,7 @@ If renders are still slow with the card in use, the processor is the limit. `ren
 
 Three things keep scene building, where most usage goes, from using more than it needs:
 
-- A scene run is handed its scene, the bible, the design guide and the guide for its scene type with its task, so it does not spend a step fetching each.
+- A scene run is handed its scene, the style guide, the design guide and the guide for its scene type with its task, so it does not spend a step fetching each.
 - A scene run gets one look at its still frames and `studio.maxFixRounds` more. After that it hands the scene over and says what is still not right, and your review notes start a new run with its own looks.
 - Runs get the studio's prompt in place of Claude Code's own (`studio.basePrompt`).
 
@@ -710,7 +717,7 @@ A long video can use more of your Claude plan than one limit window allows. When
 
 If you close the studio while runs are waiting or working (Ctrl+C, closing its window, or turning the computer off), they stop, and everything they saved is kept. When you start the studio again, it picks up from there:
 
-- **Claude was working on a stage** (outline, bible, shared parts, a scene list): the stage says the studio was closed before Claude finished, and **Continue** resumes the same Claude session, which looks at what it already saved and carries on.
+- **Claude was working on a stage** (outline, style guide, shared parts, a scene list): the stage says the studio was closed before Claude finished, and **Continue** resumes the same Claude session, which looks at what it already saved and carries on.
 - **Claude was building or changing a scene**: the scene shows **Continue building**, which resumes that session with your notes. "Build the remaining scenes" does the same for every such scene.
 - **A scene was rendering** after Claude had handed it over: the scene is marked out of date, and "Render it again" draws it without a Claude run.
 - **A preview, the final video or an export was being made**: it shows as stopped, and you start it again. Scene clips that were already finished are reused.
@@ -799,7 +806,9 @@ Almost every choice the studio makes is a setting: the 3D engine and Blender's r
 
 **Global settings**, top right, is where they are set once. Every video in every project uses them, and a video keeps no copy: change a global setting and every video follows, including the ones that already exist.
 
-A video's own **Settings** tab starts out showing the global values. Changing one there sets it for that video only, and that video keeps its value when the global one changes later. "Use global" takes the change back.
+A video's own **Settings** tab starts out showing the global values. Changing one there sets it for that video only, and that video keeps its value when the global one changes later. "Use global" takes the change back. A value says where it comes from only when that is not the built-in default.
+
+The everyday tabs (Voice and sound, Look, Writing, Output) are shown first. **Advanced** beside them opens Scenes, Languages and Claude, which most videos never need; an advanced tab with a value set at that level is always shown.
 
 The settings are shown as tabs: **Voice and sound**, **Look**, **Writing**, **Scenes**, **Languages**, **Output** and **Claude**. A number on a tab counts what is set at the place you are looking at. On a video's or a project's tab, **Use global for these** drops everything set there, and **Make these global** moves those values into the global settings so that every video uses them.
 
@@ -828,7 +837,7 @@ Claude does the work in stages, and each stage runs on its own model and at its 
 | Script checks | Coherence, answer and retention checks | `opus` | high |
 | Short jobs | Length recommendation, Shorts ideas, upload details, translations | `sonnet` | medium |
 
-The outline, the bible and the script are short and decide everything after them, so they get the most thought. Scene building is where most of a video's usage goes, so it is the stage to lower first when you run into your plan's limit: set its effort to low, or its model to `sonnet`.
+The outline, the style guide and the script are short and decide everything after them, so they get the most thought. Scene building is where most of a video's usage goes, so it is the stage to lower first when you run into your plan's limit: set its effort to low, or its model to `sonnet`.
 
 A model is a Claude Code name such as `opus`, `sonnet` or `haiku`, or a model's full name. An effort is one of low, medium, high, extra high (`xhigh`) and max, which is what Claude Code's `--effort` takes, or "The model's own", which passes none. A change applies to runs that start after it, and each run's log says what it ran on.
 
