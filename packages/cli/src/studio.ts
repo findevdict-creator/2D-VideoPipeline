@@ -830,6 +830,19 @@ async function serveStudio(values: { workspace?: string; runner?: string; model?
   const { startServer } = await import("@studio/server/src/server");
   const config = studioConfig(values);
   const studio = new Studio(config, values.workspace);
+  // A render or a tool that fails where nothing waits for its answer must not take the studio down with
+  // every other piece of work. It is said in the terminal and on the open page, and the studio carries on.
+  const keepRunning = (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    console.error(`Something failed in the background, and the studio carries on: ${message}`);
+    try {
+      studio.emit("notice", { data: { level: "error", message: `Something failed in the background: ${message.split("\n")[0]}` } });
+    } catch {
+      // The page will hear of it on its next load.
+    }
+  };
+  process.on("unhandledRejection", keepRunning);
+  process.on("uncaughtException", keepRunning);
   const server = await startServer(studio, { port: values.port ? Number(values.port) : undefined });
   console.log(`Scene Studio is running at ${server.url}\nProjects are kept in ${studio.workspaceDir}\nPress Ctrl+C to stop.`);
   if (config.runner === "mock") console.log("Using the stand-in runner: plans and scenes are fixed samples, and Claude is not called.");
