@@ -70,7 +70,7 @@ export function StylePicker({
       <button type="button" id={id} className="btn style-chosen" disabled={disabled} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {chosen ? <StyleSwatches style={chosen} /> : null}
         <span className="style-chosen-name">{chosen?.name ?? (inherit && !value ? `Same as ${inherit}` : value)}</span>
-        <span className="muted small grow">{!chosen ? "" : chosen.id !== DEFAULT_ID ? chosen.group : "The studio's own clean explainer look"}</span>
+        <span className="muted small grow">{!chosen ? "" : chosen.id !== DEFAULT_ID ? chosen.group : "The studio's own clean look"}</span>
         <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
       {chosen && !compact && <p className="muted small style-logline">{chosen.logline}</p>}

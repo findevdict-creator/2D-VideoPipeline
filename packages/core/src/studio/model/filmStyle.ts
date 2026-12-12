@@ -69,7 +69,7 @@ export const STUDIO_DEFAULT_STYLE: FilmStyle = {
   name: "Studio default",
   nameCn: "",
   group: STUDIO_DEFAULT_GROUP,
-  logline: "The studio's own clean explainer look: flat vector shapes, soft edges, clear labels. Claude chooses the colours.",
+  logline: "The studio's own clean look: flat vector shapes, soft edges, clear labels. Claude chooses the colours.",
   suits: ["Any explainer"],
   look: "clean",
   fontFamily: "Inter",

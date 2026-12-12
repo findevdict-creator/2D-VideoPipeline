@@ -161,13 +161,17 @@ function Archived({ videos, onChanged }: { videos: ProjectSummary[]; onChanged: 
 }
 
 function GroupCard({ group }: { group: GroupSummary }) {
-  const long = group.videos;
+  const [mode] = useMode();
+  const story = mode === "story";
+  // Each mode counts its own kind: stories in story mode, explainers otherwise.
+  const long = story ? group.stories : group.videos - group.stories;
+  const noun = story ? ["story", "stories"] : ["video", "videos"];
   return (
     <Link to={`/g/${encodeURIComponent(group.slug)}`} className="card project-card">
       <h3>{group.name}</h3>
       {group.description && <p className="clamp muted small">{group.description}</p>}
       <span className="muted small">
-        {long === 1 ? "1 video" : `${long} videos`}
+        {long === 1 ? `1 ${noun[0]}` : `${long} ${noun[1]}`}
         {group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · {group.sharedAssets === 1 ? "1 project file" : `${group.sharedAssets} project files`} · {ago(group.updatedAt)}
       </span>
     </Link>
@@ -234,7 +238,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
       <Crumbs>
         <Link to="/">Home</Link> <span>›</span> <Link to={`/c/${encodeURIComponent(data.channel.slug)}`}>{data.channel.name}</Link> <span>›</span> <span>{group.name}</span>
       </Crumbs>
-      <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${group.videos === 1 ? "1 video" : `${group.videos} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 project file" : `${group.sharedAssets} project files`}`}>
+      <PageBar title={group.name} meta={`${group.description ? `${group.description} · ` : ""}${story ? (group.stories === 1 ? "1 story" : `${group.stories} stories`) : group.videos - group.stories === 1 ? "1 video" : `${group.videos - group.stories} videos`}${group.shorts ? ` · ${group.shorts === 1 ? "1 Short" : `${group.shorts} Shorts`}` : ""} · ${group.sharedAssets === 1 ? "1 project file" : `${group.sharedAssets} project files`}`}>
         <button className="btn btn-quiet" onClick={() => setMoving(true)} title={`In the channel ${data.channel.name}`}>
           Move to channel
         </button>
