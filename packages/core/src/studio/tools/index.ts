@@ -21,7 +21,7 @@ import { SOUND_GUIDE } from "../sound/builtin.js";
 import { soundInfo, soundStatus } from "../sound/described.js";
 import type { ModelInfo } from "../assets/gltf.js";
 import { listAssets, listProjectReferences, listSceneReferences, type Asset } from "../store/assets.js";
-import { getChapter, listChapters, proposeChapters } from "../store/chapters.js";
+import { getChapter, listChapters, proposeChapters, setChapterStyleRow } from "../store/chapters.js";
 import { latestDocument, listDocuments, readDocument, saveDocument } from "../store/documents.js";
 import { getProject, projectPaths, type Project } from "../store/projects.js";
 import type { Studio } from "../studio.js";
@@ -55,7 +55,7 @@ import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } fr
 import { videoMaterial } from "../material.js";
 import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
 import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
-import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, saveModel, sceneModels, usableInScenes } from "../models3d.js";
+import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, modelPlan, saveModel, sceneModels, usableInScenes } from "../models3d.js";
 import { modelPictures } from "../renderers/modelPreview.js";
 import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
 import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
@@ -777,6 +777,43 @@ const tools: ToolDef<any>[] = [
     },
   }),
   defineTool({
+    name: "chapter_styles",
+    description:
+      "Only when asked to suggest styles, in the style guide run: give each chapter a tag, what kind of part it is in a word or two, and the film style it is made in. A chapter left without a style keeps the video's own. The person confirms or changes every style before anything is drawn.",
+    writers: ["bible"],
+    input: z.object({
+      chapters: z
+        .array(
+          z.object({
+            position: z.number().int().min(1).describe("The chapter's number, as project_get gives it"),
+            tag: z.string().min(1).max(40).describe("What kind of part this chapter is, such as Maths or History"),
+            style: z.string().optional().describe("The id of the film style, from film_styles_list. Left out, the chapter keeps the video's own style"),
+          }),
+        )
+        .min(1)
+        .max(40),
+    }),
+    handler: (ctx, { chapters }) => {
+      scopeOf(ctx, ["bible"]);
+      const project = getProject(ctx.studio, ctx.projectId);
+      if (!project.settings.styles.suggestPerChapter || isShortVideo(project) || project.mode === "story") throw new ToolRefusal("This video is made in one style, so there is nothing to suggest.");
+      const own = project.settings.theme.filmStyle;
+      const unknown = chapters.find((c) => c.style !== undefined && !FILM_STYLE_IDS.includes(c.style));
+      if (unknown) throw new ToolRefusal(`There is no style "${unknown.style}". Take the ids from film_styles_list.`);
+      const all = listChapters(ctx.studio, project.id);
+      const missing = chapters.find((c) => !all.some((x) => x.position === c.position));
+      if (missing) throw new ToolRefusal(`There is no chapter ${missing.position}. project_get lists the chapters.`);
+      const styles = new Set(all.map((x) => chapters.find((c) => c.position === x.position)?.style ?? own));
+      if (styles.size > MAX_STYLES) throw new ToolRefusal(`That is ${styles.size} styles, and a video is made in at most ${MAX_STYLES}, the video's own counting when a chapter keeps it. Give chapters of the same kind the same style.`);
+      for (const c of chapters) {
+        const chapter = all.find((x) => x.position === c.position)!;
+        setChapterStyleRow(ctx.studio, chapter.id, c.style === undefined || c.style === own ? null : c.style, c.tag);
+      }
+      ctx.studio.emit("chapter.changed", { projectId: project.id });
+      return { chapters: listChapters(ctx.studio, project.id).map((c) => ({ position: c.position, title: c.title, tag: c.styleTag ?? null, style: filmStyle(chapterStyleId(ctx.studio, c, project)).name })) };
+    },
+  }),
+  defineTool({
     name: "film_styles_list",
     description: "Every film style a chapter can be made in: its id, name, family, one line on the look, what it suits and the scene types it works with, and whether it is drawn on a dark or a light ground.",
     input: z.object({}),
@@ -935,6 +972,10 @@ const tools: ToolDef<any>[] = [
       // 3D models come from the script, scene by scene, and are put on the list when it is approved.
       const models = items.filter((i) => i.kind === "model").map((i) => i.name);
       if (models.length) throw new ToolRefusal(`${models.join(", ")}: 3D models are named in the script, under the paragraphs that show them, and are built after the script is approved. Plan only components and characters here.`);
+      // Something the script names as a 3D model is built once, in Blender: a 2D version of it would be drawn twice.
+      const in3d = new Set(modelPlan(ctx.studio, ctx.projectId).models.map((m) => m.name.toLowerCase()));
+      const twice = items.filter((i) => in3d.has(i.name.toLowerCase())).map((i) => i.name);
+      if (twice.length) throw new ToolRefusal(`${twice.join(", ")}: the script names ${twice.length === 1 ? "this as a 3D model" : "these as 3D models"}, built once in Blender, and scenes load ${twice.length === 1 ? "it" : "them"}. Leave ${twice.length === 1 ? "it" : "them"} off this list.`);
       return { shared: planShared(ctx.studio, ctx.projectId, items).map((s) => ({ name: s.name, kind: s.kind, status: s.status })) };
     },
   }),

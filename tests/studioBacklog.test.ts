@@ -276,10 +276,9 @@ test("the script is exported as Markdown, in the words the narrator says now", a
     const made = await ok("POST", "/api/projects", { description: "How noise-cancelling headphones erase sound with more sound.", targetDurationSec: 120, aspect: "16:9" });
     await o.idle();
     assert.equal((await call("GET", `/api/projects/${made.slug}/script.md`)).status, 400, "there is nothing to export before the script");
-    for (const stage of ["outline", "bible", "foundation"]) {
-      await ok("POST", `/api/projects/${made.slug}/stage/approve`, {});
-      await o.idle();
-    }
+    // The script is written straight after the outline.
+    await ok("POST", `/api/projects/${made.slug}/stage/approve`, {});
+    await o.idle();
     const get = async () => {
       const res = await fetch(`${server.url}/api/projects/${made.slug}/script.md`);
       assert.equal(res.status, 200);
@@ -293,8 +292,11 @@ test("the script is exported as Markdown, in the words the narrator says now", a
     assert.match(text, /## 2\. How it works/);
     assert.doesNotMatch(text, /### 1\.1/, "no scenes yet, so the written script is given");
 
-    await ok("POST", `/api/projects/${made.slug}/stage/approve`, {});
-    await o.idle();
+    // Approved: then the style guide and the shared parts, and the scene lists cut from it.
+    for (const stage of ["script", "bible", "foundation"]) {
+      await ok("POST", `/api/projects/${made.slug}/stage/approve`, {});
+      await o.idle();
+    }
     text = await get();
     assert.match(text, /Script version 1, approved\./);
     assert.match(text, /### 1\.1 The question: opening\n\nHere is a question worth asking\./, "once a chapter has scenes it is given scene by scene");

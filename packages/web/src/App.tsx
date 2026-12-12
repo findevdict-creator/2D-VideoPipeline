@@ -25,6 +25,7 @@ function Pages() {
   const video = /^\/p\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   const group = /^\/g\/([^/]+)(?:\/([a-z]+))?/.exec(path);
   const channel = /^\/c\/([^/]+)(?:\/([a-z]+))?/.exec(path);
+  const newVideo = /^\/new(?:\/([^/]+))?$/.exec(path);
   return (
     <Shell>
       {video ? (
@@ -35,6 +36,8 @@ function Pages() {
         <GroupPage key={group[1]} slug={decodeURIComponent(group[1]!)} tab={group[2]} />
       ) : path === "/settings" ? (
         <StudioSettingsPage />
+      ) : newVideo ? (
+        <NewVideoPage key={newVideo[1] ?? ""} group={newVideo[1] ? decodeURIComponent(newVideo[1]) : undefined} />
       ) : path === "/setup" ? (
         <SetupPage />
       ) : (
@@ -113,6 +116,37 @@ function SetupPage() {
   );
 }
 
+// ---------- A new video, on a page of its own ----------
+
+/** The new-video form alone on its page, for a project when one is named, so nothing else competes with it. */
+function NewVideoPage({ group }: { group?: string }) {
+  const load = useCallback(() => api.projects(), []);
+  const [data, , refresh] = useLive(load);
+  const [mode] = useMode();
+  const story = mode === "story";
+  const inGroup = group ? data?.groups.find((g) => g.slug === group) : undefined;
+  const back = inGroup ? `/g/${encodeURIComponent(inGroup.slug)}` : "/";
+  return (
+    <main className="page">
+      <Crumbs>
+        <Link to="/">Home</Link> <span>›</span>
+        {inGroup && (
+          <>
+            <Link to={back}>{inGroup.name}</Link> <span>›</span>
+          </>
+        )}
+        <span>{story ? "New story" : "New video"}</span>
+      </Crumbs>
+      <PageBar title={story ? "New story" : "New video"} meta={inGroup ? `In ${inGroup.name}` : undefined}>
+        <Link to={back} className="btn btn-quiet">
+          Cancel
+        </Link>
+      </PageBar>
+      {data && <NewVideoForm key={mode} mode={mode} groups={inGroup ? [inGroup] : data.groups} group={inGroup?.slug} runner={data.runner} onGroupsChanged={refresh} />}
+    </main>
+  );
+}
+
 // ---------- Everything: the projects, and the videos in none ----------
 
 function HomePage() {
@@ -130,8 +164,8 @@ function HomePage() {
       <PageBar title={story ? "Your stories" : "Home"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
       <p className="muted lead">
         {story
-          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “New project” in the sidebar."
-          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the files they share. A channel's logo, intro and outro go into every video of it. Start a project with “New project” in the sidebar."}
+          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “+ Project” in the sidebar."
+          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the files they share. A channel's logo, intro and outro go into every video of it. Start a project with “+ Project” in the sidebar."}
       </p>
       {data?.channels.map((c) => {
         const projects = data.groups.filter((g) => g.channelId === c.id);
@@ -155,13 +189,11 @@ function HomePage() {
                 ))}
               </div>
             ) : (
-              <p className="muted small">No project in this channel yet. Make one with “New project” in the sidebar while the channel is open.</p>
+              <p className="muted small">No project in this channel yet. Make one with “+ Project” in the sidebar while the channel is open.</p>
             )}
           </section>
         );
       })}
-
-      {data && <NewVideoForm key={mode} mode={mode} groups={data.groups} runner={data.runner} onGroupsChanged={refresh} />}
 
       {loose.some((v) => v.started) && (
         <>
@@ -254,7 +286,6 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
-  const [adding, setAdding] = useState(false);
   const [moving, setMoving] = useState(false);
   const [mode] = useMode();
   if (missing) {
@@ -281,7 +312,6 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
   const waiting = videos.filter((v) => !v.started);
   const current = GROUP_TABS.find((t) => t.id === tab)?.id ?? (inWork.length || !waiting.length ? "videos" : "backlog");
   const base = `/g/${encodeURIComponent(slug)}`;
-  const asGroups = [{ ...group }];
   // The same sections in the sidebar and, while it is hidden, as tabs.
   const tabs = GROUP_TABS.map((t) => ({
     id: t.id,
@@ -352,16 +382,24 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
       </nav>
       {current === "videos" && (
         <>
-          {(adding || !videos.length) && <NewVideoForm key={mode} mode={mode} groups={asGroups} group={group.slug} runner={data.runner} />}
+          {!videos.length && (
+            <section className="card empty-start">
+              <h3>{story ? "No stories in this project yet" : "No videos in this project yet"}</h3>
+              <p className="muted">{story ? "A new story starts with the project's shared cast already in it." : "A new video starts with the project's files already in it."}</p>
+              <Link to={`/new/${encodeURIComponent(group.slug)}`} className="btn btn-primary">
+                {story ? "New story in this project" : "New video in this project"}
+              </Link>
+            </section>
+          )}
           <VideoGrid
             videos={inWork as ProjectSummary[]}
             all={videos as ProjectSummary[]}
             tools={
-              !adding && videos.length > 0 ? (
+              videos.length > 0 ? (
                 <>
-                  <button className="btn btn-primary" onClick={() => setAdding(true)}>
+                  <Link to={`/new/${encodeURIComponent(group.slug)}`} className="btn btn-primary">
                     {story ? "New story in this project" : "New video in this project"}
-                  </button>
+                  </Link>
                   <span className="muted small">{story ? "A new story starts with the project's shared cast already in it." : "A new video starts with the project's files already in it."}</span>
                 </>
               ) : undefined
@@ -597,7 +635,7 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
             ))}
           </div>
         ) : (
-          <p className="muted">No project in this channel yet. Make one with “New project” in the sidebar, or move one here from its page.</p>
+          <p className="muted">No project in this channel yet. Make one with “+ Project” in the sidebar, or move one here from its page.</p>
         ))}
       {current === "branding" && <Branding data={data} slug={slug} onChanged={refresh} />}
       {current === "assets" && (

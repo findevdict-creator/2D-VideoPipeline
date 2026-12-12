@@ -50,6 +50,44 @@ export interface SideItem {
   quiet?: boolean;
 }
 
+const FOLD_KEY = "studio.side.folds";
+/**
+ * Which sidebar sections the person opened or closed by hand, kept on this computer. A section
+ * they never touched is open when it holds the page that is open, and closed otherwise, so the
+ * sidebar fits on the screen without scrolling.
+ */
+function useFolds(): [(id: string, holdsOpenPage: boolean) => boolean, (id: string, open: boolean) => void] {
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(FOLD_KEY) ?? "{}") as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  });
+  const isOpen = useCallback((id: string, holdsOpenPage: boolean) => holdsOpenPage || (folds[id] ?? false), [folds]);
+  const set = useCallback((id: string, open: boolean) => {
+    setFolds((f) => {
+      const next = { ...f, [id]: open };
+      try {
+        localStorage.setItem(FOLD_KEY, JSON.stringify(next));
+      } catch {
+        // Kept for this visit only.
+      }
+      return next;
+    });
+  }, []);
+  return [isOpen, set];
+}
+
+/** A caret that opens and closes a part of the sidebar. */
+function Fold({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button type="button" className="side-fold" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${label}`} title={`${open ? "Close" : "Open"} ${label}`} onClick={onToggle}>
+      <span className={`side-caret ${open ? "side-caret-open" : ""}`}>▸</span>
+    </button>
+  );
+}
+
 /** The sections of what is open, a video or a project, listed in the sidebar. */
 export function SideSection({ kicker, title, groups }: { kicker: string; title: string; groups: { name?: string; items: SideItem[] }[] }) {
   return (
@@ -60,15 +98,43 @@ export function SideSection({ kicker, title, groups }: { kicker: string; title: 
           {title}
         </div>
         {groups.map((g, i) => (
-          <div key={g.name ?? i} className="side-group">
-            {g.name && <div className="side-group-name">{g.name}</div>}
-            {g.items.map((item) => (
-              <SideLink key={item.to} {...item} />
-            ))}
-          </div>
+          <SideGroup key={g.name ?? i} name={g.name} items={g.items} />
         ))}
       </div>
     </Into>
+  );
+}
+
+/**
+ * One named group of the open video's pages, such as Set up or Finish. It folds away when the
+ * open page is elsewhere, and says how many pages it holds and how many wait for the person.
+ */
+function SideGroup({ name, items }: { name?: string; items: SideItem[] }) {
+  const [isOpen, setOpen] = useFolds();
+  if (!name) {
+    return (
+      <div className="side-group">
+        {items.map((item) => (
+          <SideLink key={item.to} {...item} />
+        ))}
+      </div>
+    );
+  }
+  const holds = items.some((i) => i.on);
+  const open = isOpen(`group:${name}`, holds);
+  const waiting = items.reduce((n, i) => n + (i.quiet ? 0 : (i.count ?? 0)), 0);
+  return (
+    <div className="side-group">
+      <button type="button" className="side-group-name side-group-toggle" aria-expanded={open} onClick={() => !holds && setOpen(`group:${name}`, !open)} disabled={holds} title={holds ? "The open page is in this group" : open ? `Close ${name}` : `Open ${name}`}>
+        <span className={`side-caret ${open ? "side-caret-open" : ""}`}>▸</span>
+        <span className="grow">{name}</span>
+        {!open && (waiting > 0 ? <span className="count">{waiting}</span> : <span className="side-group-count">{items.length}</span>)}
+      </button>
+      {open &&
+        items.map((item) => (
+          <SideLink key={item.to} {...item} />
+        ))}
+    </div>
   );
 }
 
@@ -90,6 +156,8 @@ const ICONS = {
   film: "M3.5 4h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.5 7.5v5l4-2.5Z",
   plus: "M10 4.5v11M4.5 10h11",
   check: "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM6.5 10l2.5 2.5 4.5-5",
+  expand: "M8 5l5 5-5 5M3 4v12",
+  collapse: "M12 5l-5 5 5 5M17 4v12",
   gear: "M10 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
 } as const;
 type IconName = keyof typeof ICONS;
@@ -168,7 +236,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </header>
       <div className={`shell ${open ? "shell-open" : "shell-closed"}`}>
         {open && narrow && <div className="side-shade" onClick={() => setOver(false)} />}
-        <Sidebar hidden={!open} slot={setSide} />
+        {/* On a wide window a closed sidebar stays as a strip of icons; on a narrow one it goes away. */}
+        {!open && !narrow && <Sidebar hidden={false} rail slot={() => undefined} onExpand={toggle} onCollapse={toggle} />}
+        <Sidebar hidden={!open} slot={setSide} onExpand={toggle} onCollapse={toggle} />
         <div className="shell-main">
           <div className="pagebar" ref={setBar} />
           {children}
@@ -179,7 +249,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 }
 
 /** Every project, the videos waiting for a review, and the sections of what is open. */
-function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement | null) => void }) {
+function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean; slot: (node: HTMLElement | null) => void; rail?: boolean; onExpand: () => void; onCollapse: () => void }) {
   const { path } = useRoute();
   const [mode] = useMode();
   const load = useCallback(() => api.projects(), []);
@@ -202,6 +272,40 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
     data?.channels.find((c) => data.groups.some((g) => g.channelId === c.id && groupOn(g))) ??
     data?.channels[0];
 
+  const [isOpen, setOpen] = useFolds();
+  if (rail) {
+    return (
+      <aside className="side side-rail" aria-label="The studio">
+        <div className="side-scroll">
+          <button type="button" className="side-link side-rail-btn" title="Show the sidebar" aria-label="Show the sidebar" onClick={onExpand}>
+            <Icon name="expand" />
+          </button>
+          <Link to="/" className={`side-link side-rail-btn ${path === "/" ? "side-on" : ""}`}>
+            <span title="Home">
+              <Icon name="home" />
+            </span>
+          </Link>
+          <Link to="/setup" className={`side-link side-rail-btn ${path === "/setup" ? "side-on" : ""}`}>
+            <span title="Set-up check">
+              <Icon name="check" />
+            </span>
+          </Link>
+          {data?.channels.map((c) => (
+            <Link key={c.id} to={`/c/${encodeURIComponent(c.slug)}`} className={`side-link side-rail-btn ${openChannel && decodeURIComponent(openChannel[1]!) === c.slug ? "side-on" : ""}`}>
+              <span title={c.name}>
+                <Icon name="channel" />
+              </span>
+            </Link>
+          ))}
+          {waiting.length > 0 && (
+            <span className="side-rail-count count" title={`${waiting.length} waiting for your review`}>
+              {waiting.length}
+            </span>
+          )}
+        </div>
+      </aside>
+    );
+  }
   return (
     <aside className="side" hidden={hidden} aria-label="The studio">
       <div className="side-scroll">
@@ -211,31 +315,49 @@ function Sidebar({ hidden, slot }: { hidden: boolean; slot: (node: HTMLElement |
         <div className="side-heading">Channels and projects</div>
         {data?.channels.map((c) => {
           const projects = data.groups.filter((g) => g.channelId === c.id);
+          const holds = (openChannel ? decodeURIComponent(openChannel[1]!) === c.slug : false) || projects.some(groupOn);
+          const open = isOpen(`channel:${c.id}`, holds) || data.channels.length === 1;
           return (
             <div key={c.id} className="side-channel">
-              <SideLink to={`/c/${encodeURIComponent(c.slug)}`} name={c.name} icon="channel" count={projects.length} quiet on={openChannel ? decodeURIComponent(openChannel[1]!) === c.slug : false} />
-              {projects.map((g) => (
-                <SideLink key={g.id} nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
-              ))}
+              <div className="side-row">
+                <Fold open={open} label={c.name} onToggle={() => setOpen(`channel:${c.id}`, !open)} />
+                <SideLink to={`/c/${encodeURIComponent(c.slug)}`} name={c.name} icon="channel" count={projects.length} quiet on={openChannel ? decodeURIComponent(openChannel[1]!) === c.slug : false} />
+              </div>
+              {open &&
+                projects.map((g) => (
+                  <SideLink key={g.id} nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
+                ))}
             </div>
           );
         })}
-        {data && <NewProject channels={data.channels} here={here?.slug} />}
-        <NewChannel />
+        <div className="side-new-row">
+          {data && <NewProject channels={data.channels} here={here?.slug} />}
+          <NewChannel />
+        </div>
         {waiting.length > 0 && (
           <>
-            <div className="side-heading">Needs your review</div>
-            {waiting.map((v) => (
-              <SideLink key={v.id} to={`/p/${encodeURIComponent(v.slug)}/scenes`} name={v.title} icon="film" count={v.toReview} on={v.slug === openSlug} />
-            ))}
+            <button type="button" className="side-heading side-heading-toggle" aria-expanded={isOpen("review", false)} onClick={() => setOpen("review", !isOpen("review", false))}>
+              <span className={`side-caret ${isOpen("review", false) ? "side-caret-open" : ""}`}>▸</span>
+              <span className="grow">Needs your review</span>
+              <span className="count">{waiting.length}</span>
+            </button>
+            {isOpen("review", false) &&
+              waiting.map((v) => (
+                <SideLink key={v.id} to={`/p/${encodeURIComponent(v.slug)}/scenes`} name={v.title} icon="film" count={v.toReview} on={v.slug === openSlug} />
+              ))}
           </>
         )}
       </div>
-      {data && (
-        <div className="side-foot muted small" title={data.workspace}>
-          Kept in {data.workspace}
-        </div>
-      )}
+      <div className="side-foot muted small">
+        <button type="button" className="side-collapse" onClick={onCollapse} title="Make the sidebar a narrow strip of icons">
+          <Icon name="collapse" /> Collapse
+        </button>
+        {data && (
+          <span className="side-where" title={data.workspace}>
+            Kept in {data.workspace}
+          </span>
+        )}
+      </div>
     </aside>
   );
 }
@@ -251,9 +373,9 @@ function NewProject({ channels, here }: { channels: { slug: string; name: string
   const close = () => (setNaming(false), setName(""), setAbout(""), setChannel(""));
   if (!naming) {
     return (
-      <button type="button" className="side-link side-new" onClick={() => setNaming(true)}>
+      <button type="button" className="side-link side-new" onClick={() => setNaming(true)} title="Make a new project">
         <Icon name="plus" />
-        <span className="side-name">New project</span>
+        <span className="side-name">Project</span>
       </button>
     );
   }
@@ -316,9 +438,9 @@ function NewChannel() {
   const close = () => (setNaming(false), setName(""));
   if (!naming) {
     return (
-      <button type="button" className="side-link side-new" onClick={() => setNaming(true)}>
+      <button type="button" className="side-link side-new" onClick={() => setNaming(true)} title="Make a new channel">
         <Icon name="plus" />
-        <span className="side-name">New channel</span>
+        <span className="side-name">Channel</span>
       </button>
     );
   }

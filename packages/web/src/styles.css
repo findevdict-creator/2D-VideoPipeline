@@ -767,3 +767,56 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .setup-item h3 { margin: 0; }
 .setup-item p { margin: 6px 0; }
+
+/* The sidebar: parts that fold, and a strip of icons when it is collapsed. */
+.side-row { display: flex; align-items: center; }
+.side-row > .side-link { flex: 1; min-width: 0; }
+.side-fold { flex: none; width: 20px; height: 28px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; border-radius: 6px; }
+.side-fold:hover { background: var(--panel-2); color: var(--text); }
+.side-caret { display: inline-block; font-size: 10px; transition: transform 0.12s; }
+.side-caret-open { transform: rotate(90deg); }
+.side-channel .side-nested { padding-left: 46px; }
+.side-group-toggle, .side-heading-toggle { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.side-group-toggle:hover:not(:disabled), .side-heading-toggle:hover { color: var(--text); background: var(--panel-2); }
+.side-group-toggle:disabled { cursor: default; opacity: 1; color: var(--muted); }
+.side-group-count { font-size: 10px; color: var(--muted); font-weight: 600; }
+.side-new-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.side-new-row > .side-new { flex: 1; width: auto; margin: 0; justify-content: center; padding: 5px 8px; font-size: 13px; }
+.side-new-row > form { flex: 1 1 100%; }
+.side-foot { display: flex; flex-direction: column; gap: 4px; }
+.side-collapse { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 4px 0; font: inherit; color: var(--muted); cursor: pointer; align-self: flex-start; }
+.side-collapse:hover { color: var(--accent); }
+.side-collapse .icon { width: 15px; height: 15px; }
+.side-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-rail { width: 56px; }
+.side-rail .side-scroll { padding: 10px 6px; align-items: center; gap: 4px; }
+.side-rail-btn { justify-content: center; width: 40px; height: 38px; padding: 0; border: 0; background: none; cursor: pointer; }
+.side-rail-count { margin-top: 6px; }
+
+/* The new-video page: what the video is on the left, how it is made and the button on the right. */
+.new-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; margin-top: 8px; }
+.new-layout.new-project { margin-top: 8px; }
+.new-main .start-tabs { margin-top: -4px; }
+.new-main textarea { width: 100%; }
+.new-main > textarea { min-height: 180px; }
+.new-side { position: sticky; top: calc(var(--top) + var(--bar) + 12px); display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - var(--top) - var(--bar) - 24px); overflow-y: auto; }
+.new-side h3 { margin: 0; }
+.new-side .new-fields { display: flex; flex-direction: column; gap: 10px; }
+.new-side .new-fields > label, .new-side .new-length > label { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%; }
+.new-side input, .new-side select { width: 100%; }
+.new-side .new-style { max-width: none; min-width: 0; }
+.new-side .length-typed { display: flex; gap: 8px; margin-top: 6px; }
+.new-side .length-advice, .new-side > p { margin: 0; }
+.new-side .suggest-styles { align-items: flex-start; }
+.new-side .shorts-option { border-top: 1px solid var(--line); padding-top: 10px; }
+.new-side .shorts-plan { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.new-side .shorts-option .row.wrap { flex-direction: column; align-items: stretch; margin: 8px 0 0; }
+.new-side .new-actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.new-side .new-actions .btn { width: 100%; justify-content: center; }
+.new-side .notice { margin: 0; }
+.ask-chatgpt > summary { cursor: pointer; }
+.ask-chatgpt[open] > summary { margin-bottom: 10px; }
+.empty-start { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
+@media (max-width: 1100px) { .new-layout { grid-template-columns: 1fr; } .new-side { position: static; max-height: none; } }
+.setting-inline { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.guide-tabs { margin-bottom: 14px; }
