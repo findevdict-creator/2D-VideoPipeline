@@ -12,7 +12,11 @@ import { sceneBriefing } from "./runs/briefing.js";
 import { agentFor, systemPrompt, taskPrompt, type MixedStyleOpts } from "./runs/prompts.js";
 import { chapterStyleId, isShortVideo, MAX_STYLES, sceneStyleId, usedStyles } from "./store/styles.js";
 import { answerGate } from "./answer.js";
-import { approveCard, cardProblems, listCast } from "./cartoon.js";
+import { approveCard, cardOf, cardProblems, findCast, listCast } from "./cartoon.js";
+import { castDrawing, castOfTarget, castTarget, drawnFrom, redrawRequest } from "./castDraw.js";
+import { getAsset } from "./store/assets.js";
+import { castBrief } from "./castLines.js";
+import { castOpen, castToDraw, castWaiting } from "./scriptCast.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
 import { hasOwnScript, ownScript, ownScriptCut } from "./ownScript.js";
@@ -30,7 +34,7 @@ import { prepareDocument } from "./documents.js";
 import { describeMaterial, videoMaterial } from "./material.js";
 import { researchHome, researchPending, skipPendingResearch } from "./research.js";
 import { keepOutline, redoAfterOutline, reopenOutline } from "./reopen.js";
-import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type RunKind } from "./store/runs.js";
+import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type CastDrawRequest, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
 import type { SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
@@ -202,7 +206,7 @@ export class Orchestrator {
 
   // ---------- Runs ----------
 
-  private startRun(input: { projectId: string; kind: RunKind; targetId?: string; notes?: string; task?: "build" | "revise" }, after?: (run: AgentRun) => Promise<void> | void): AgentRun {
+  private startRun(input: { projectId: string; kind: RunKind; targetId?: string; notes?: string; task?: "build" | "revise"; cast?: CastDrawRequest }, after?: (run: AgentRun) => Promise<void> | void): AgentRun {
     const { studio } = this;
     const busy = listRuns(studio, input.projectId, { active: true }).find((r) => r.targetKind === input.kind && (r.targetId ?? "") === (input.targetId ?? ""));
     if (busy) throw new Error("That is already being worked on. Wait for it to finish, or cancel it first.");
@@ -219,6 +223,7 @@ export class Orchestrator {
       // A revision continues the conversation that made the thing, so Claude remembers why it is the way it is.
       resumeFrom: cut ? cut.claudeSessionId! : task === "revise" ? lastSessionFor(studio, input.kind, input.targetId ?? null, input.projectId) : undefined,
       continued: Boolean(cut),
+      cast: cut ? cut.payload.cast : input.cast,
     });
     const abort = new AbortController();
     this.aborts.set(run.id, abort);
@@ -282,7 +287,10 @@ export class Orchestrator {
     // A Short built from scenes of its long video: the runs that plan it are told the scenes, and a scene run which one it redraws.
     const sources = run.targetKind === "outline" || run.targetKind === "chapter" || run.targetKind === "scene" ? keptSources(studio, project.id) : [];
     const from = run.targetKind === "scene" ? sources.find((s) => s.n === getScene(studio, run.targetId!).plan.from)?.n : undefined;
-    const task = taskPrompt(project, run, { ...target, ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part, partKind: own3d!.kind, partBuilt: own3d!.currentVersion > 0 } : {}), ...(own ? { ownScript: true } : {}), ...(models3d.length ? { models: models3d } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
+    // A run that draws one Grease Pencil cast member: what it is to be, and the shared part it is drawn after.
+    const castName = run.targetKind === "foundation" ? castOfTarget(run.targetId) : undefined;
+    const castRequest = castName ? (run.payload.cast ?? redrawRequest(studio, project.id, castName)) : undefined;
+    const task = taskPrompt(project, run, { ...target, ...(castRequest ? { cast: castRequest } : {}), ...(material ? { material } : {}), ...(look ? { look } : {}), ...(part ? { part, partKind: own3d!.kind, partBuilt: own3d!.currentVersion > 0 } : {}), ...(own ? { ownScript: true } : {}), ...(models3d.length ? { models: models3d } : {}), ...(sources.length && run.targetKind !== "scene" ? { fromScenes: describeSources(sources) } : {}), ...(from ? { from } : {}) });
     // A scene run is handed what it would otherwise fetch piece by piece. If that cannot be put together, the run fetches it itself.
     const briefing = run.targetKind === "scene" ? await sceneBriefing(studio, run, (message) => log("info", message)).catch(() => "") : "";
     // A scene may set its own model and effort; every other run follows its video.
@@ -290,7 +298,7 @@ export class Orchestrator {
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind, { story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story", ...runStyle(studio, project, run) }),
+      systemPrompt: systemPrompt(run.targetKind, { ...(castRequest ? { castDraw: true } : {}), story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story", ...runStyle(studio, project, run) }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task + briefing,
       cwd,
@@ -462,7 +470,7 @@ export class Orchestrator {
       case "foundation":
         if (project.mode === "story") {
           const cast = listCast(studio, projectId);
-          if (!cast.length) waitingOn.push("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast, or under the project's Shared assets.");
+          if (!cast.length) waitingOn.push("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast, or have Claude draw them there.");
           for (const member of cast) for (const problem of cardProblems(member.card, member.info)) waitingOn.push(`${member.card.name}: ${problem}`);
         }
         for (const s of listShared(studio, projectId)) {
@@ -487,6 +495,7 @@ export class Orchestrator {
         }
         break;
       case "scenes": {
+        if (scenes.some((s) => s.type === "cartoon")) waitingOn.push(...castWaiting(studio, projectId));
         for (const c of listChapters(studio, projectId)) {
           if (c.status === "scripting") waitingOn.push(`The scene list of chapter ${c.position}, "${c.title}", is being rewritten.`);
           if (c.status === "script_review") waitingOn.push(`The scene list of chapter ${c.position}, "${c.title}", is waiting for your approval.`);
@@ -581,7 +590,7 @@ export class Orchestrator {
       }
       case "models": {
         // One run for each model that is not built yet; with notes, the built ones waiting for review are changed too.
-        if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is already building the 3D models.");
+        if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation" && !castOfTarget(r.targetId))) throw new Error("Claude is already building the 3D models.");
         planScriptModels(studio, projectId);
         const models = listShared(studio, projectId).filter((s) => s.kind === "model");
         const build = this.startModelBuilds(projectId, notes);
@@ -890,7 +899,7 @@ export class Orchestrator {
       case "foundation":
         if (getProject(studio, projectId).mode === "story") {
           const cast = listCast(studio, projectId);
-          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast and files first.");
+          if (!cast.length) throw new Error("This story has no cast yet. Add your Grease Pencil files (.blend) under Cast, or have Claude draw them there, first.");
           for (const member of cast) if (!member.card.approved) approveCard(studio, member.assetId);
         }
         for (const s of listShared(studio, projectId)) if (s.status !== "approved") approveShared(studio, projectId, s.name, notes);
@@ -930,6 +939,8 @@ export class Orchestrator {
       case "done":
         throw new Error("The video is already finished.");
     }
+    // Once the script is approved, the cast it names for the cartoon scenes is drawn, each waiting for the person's approval.
+    this.drawScriptCast(projectId);
     // The 3D models the script names are put on the build list, and wait for the person to look at the list and start them.
     if (getProject(studio, projectId).stage === "models") {
       planScriptModels(studio, projectId);
@@ -954,9 +965,83 @@ export class Orchestrator {
     if (!notes.trim()) throw new Error(`Say what should change about ${asset.name}.`);
     if (!asset.currentVersion) throw new Error(`${asset.name} has not been built yet. It is built with the other shared parts.`);
     this.holdWhileReopened(projectId);
-    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation" && !castOfTarget(r.targetId))) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
     return this.startRun({ projectId, kind: "foundation", targetId: asset.id, notes: notes.trim(), task: "revise" }, () => {
       this.afterSharedChange(projectId);
+    });
+  }
+
+  // ---------- Grease Pencil cast members Claude draws ----------
+
+  /**
+   * Have Claude draw one cast member with Grease Pencil: a character, a prop or a set, from a
+   * description, or after one of the video's shared 2D parts. It joins the cast as a card that
+   * waits for the person's approval, like a drawing they added themselves.
+   */
+  drawCast(projectId: string, input: { name: string; role?: string; brief: string; from?: string }): AgentRun {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (project.kind !== "video") throw new Error("A cast member is drawn inside a video. Open a video and draw it there.");
+    const can = castDrawing(studio);
+    if (!can.ready) throw new Error(can.why ?? "Blender is not set up.");
+    const name = input.name.trim();
+    if (!/^[A-Za-z][A-Za-z0-9 _-]{0,29}$/.test(name)) throw new Error(`"${name}" is not a usable name. Use up to 30 letters, digits and spaces, starting with a letter, such as Pip or Old Tree.`);
+    const role = (["character", "set", "prop"] as const).find((r) => r === input.role) ?? "character";
+    const from = input.from?.trim() ? getShared(studio, projectId, input.from.trim()) : undefined;
+    if (from && from.kind === "model") throw new Error(`${from.name} is a 3D model. A cast member is drawn after a 2D shared part: a character or a component.`);
+    if (from && !from.currentVersion) throw new Error(`${from.name} has not been built yet, so there is nothing to draw it after.`);
+    const brief = input.brief.trim() || (from ? `${from.name} as it looks in the 2D scenes: ${from.brief}` : "");
+    if (brief.length < 10) throw new Error("Say who or what it is in a sentence or two: how it looks, what it wears, what it is like.");
+    if (findCast(studio, projectId, name)) throw new Error(`This video already has a cast member called ${name}. Choose another name, or ask for a change to that one.`);
+    return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "build", cast: { name, role, brief, ...(from ? { from: from.name } : {}) } }, () => {
+      studio.emit("cast.changed", { projectId });
+    });
+  }
+
+  /**
+   * Draw the cast the approved script names for its cartoon scenes and the video does not have:
+   * one run each, side by side. Those the person left out are not drawn. Nothing happens before
+   * the script and the style guide are approved, or where Blender cannot draw.
+   */
+  drawScriptCast(projectId: string): AgentRun[] {
+    const { studio } = this;
+    if (latestDocument(studio, projectId, "script")?.status !== "approved") return [];
+    // Drawn in the video's look, so only once the style guide is settled too.
+    if (!getProject(studio, projectId).sharesLook && latestDocument(studio, projectId, "bible")?.status !== "approved") return [];
+    const runs: AgentRun[] = [];
+    for (const m of castToDraw(studio, projectId)) {
+      try {
+        runs.push(this.drawCast(projectId, { name: m.name, role: m.role, brief: castBrief(m), ...(m.after ? { from: m.after } : {}) }));
+      } catch (err) {
+        studio.emit("notice", { projectId, data: { level: "error", message: `${m.name} could not be drawn: ${(err as Error).message}` } });
+      }
+    }
+    return runs;
+  }
+
+  /**
+   * After a cast card is approved, or the script's cast changes: the cartoon scenes that waited
+   * for the cast are built once every member the script names is drawn and approved.
+   */
+  afterCastChange(projectId: string): void {
+    const { studio } = this;
+    if (castOpen(studio, projectId)) return;
+    const waiting = listScenes(studio, projectId).some((s) => s.type === "cartoon" && s.status === "planned" && ["in_production", "done"].includes(getChapter(studio, s.chapterId).status));
+    if (waiting) this.detach(projectId, this.produce(projectId));
+  }
+
+  /** Have Claude draw a cast member it drew before again, with a change. The new version waits for approval again. */
+  redrawCast(projectId: string, assetId: string, notes: string): AgentRun {
+    const { studio } = this;
+    const asset = getAsset(studio, assetId);
+    const drawn = drawnFrom(asset);
+    if (!drawn) throw new Error(`"${asset.label}" is one of your own drawings. Change it in Blender and add it again.`);
+    if (!notes.trim()) throw new Error(`Say what should change about ${drawn.name}.`);
+    const can = castDrawing(studio);
+    if (!can.ready) throw new Error(can.why ?? "Blender is not set up.");
+    const name = cardOf(asset)?.name ?? drawn.name;
+    return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "revise", notes: notes.trim(), cast: { name, role: drawn.role, brief: drawn.brief, ...(drawn.from ? { from: drawn.from } : {}) } }, () => {
+      studio.emit("cast.changed", { projectId });
     });
   }
 
@@ -980,7 +1065,7 @@ export class Orchestrator {
     const existing = findShared(studio, projectId, clean);
     if (existing && existing.kind !== "model") throw new Error(`This video already has a shared ${existing.kind} called ${clean}. Choose another name.`);
     if (existing?.currentVersion) throw new Error(`${clean} is already built. Ask for a change to it instead.`);
-    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation" && !castOfTarget(r.targetId))) throw new Error("Claude is working on the shared parts right now. Wait for that to finish, or stop it under Activity, first.");
     const [part] = planShared(studio, projectId, [{ name: clean, brief: brief.trim(), kind: "model" }]).filter((s) => s.name === clean);
     if (opts.requestId) closeSharedRequest(studio, opts.requestId, "done");
     return this.startRun({ projectId, kind: "foundation", targetId: part!.id, task: "build" });
@@ -997,7 +1082,7 @@ export class Orchestrator {
   /** Approve one shared component as it is now, outside the shared-parts stage. Only people call this. */
   approveSharedPart(projectId: string, name: string, notes = ""): void {
     const { studio } = this;
-    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation")) throw new Error("Claude is still working on the shared parts.");
+    if (listRuns(studio, projectId, { active: true }).some((r) => r.targetKind === "foundation" && !castOfTarget(r.targetId))) throw new Error("Claude is still working on the shared parts.");
     approveShared(studio, projectId, name, notes);
     this.shareLook(projectId);
   }
@@ -1132,7 +1217,10 @@ export class Orchestrator {
     const active = new Set(listRuns(studio, projectId, { active: true }).map((r) => r.targetId));
     const toBuild = ready().filter((s) => !active.has(s.id) && (s.status === "planned" || s.status === "spec_ready" || s.status === "failed"));
     const coming = new Set([...active, ...toBuild.map((s) => s.id)]);
+    // Cartoon scenes wait for the cast the script names: drawn, and approved by the person. afterCastChange starts them.
+    const castReady = !toBuild.some((s) => s.type === "cartoon") || !castOpen(studio, projectId);
     for (const scene of toBuild) {
+      if (scene.type === "cartoon" && !castReady) continue;
       // A scene that starts from the last frame of the one before is built once that one is: afterSceneRun starts it.
       const before = continuesFrom(studio, scene);
       if (before && coming.has(before.id)) {

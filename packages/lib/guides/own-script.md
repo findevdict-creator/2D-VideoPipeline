@@ -25,6 +25,7 @@ A tiny microphone on the outside of each cup listens to the engine.
 - **Visual notes** (optional): a line in square brackets that starts with `Visual:`, directly under the paragraph it belongs to. Say what is on screen and what moves, in one or two sentences. Notes are never spoken.
 - **Chapters** (optional): a line that starts with `## ` and a title, where a new part begins. Leave them out and Claude chooses where the chapters fall.
 - **3D models** (optional): a line `[3D: Name | what it is and looks like | parts: … | animations: …]` under the paragraph that shows the object in 3D. Describe it the first time; after that `[3D: Name]` is enough. See "3D models in a script" below.
+- **Cartoon cast** (optional): a line `[Cast: Name | character, set or prop | how it looks and what it is like]` under the paragraph whose cartoon scene shows a Grease Pencil character, set or prop. Describe it the first time; after that `[Cast: Name]` is enough. `after: SharedPart` in place of the description draws it after one of the video's shared 2D parts. Claude draws the members the video does not have, and each waits for your approval before the cartoon scenes are built.
 - **Left out**: any other line in square brackets, such as `[music]`, `[pause]` or `[0:00-0:15]`, is treated as a direction and is not spoken. A label such as `Narrator:` at the start of a paragraph is dropped too.
 
 ## With pictures and transitions: the JSON script

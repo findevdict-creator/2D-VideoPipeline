@@ -24,7 +24,7 @@ import { approvedScript, changedChapters, pendingScript, scriptFirst } from "@st
 import { ownScriptView } from "@studio/core/studio/ownScript";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { is3d } from "@studio/core/studio/model/scene";
-import { ENGINE_LABELS, engineSwitch, threeTypeFor } from "@studio/core/studio/settings";
+import { ENGINE_LABELS, engineSwitch, sceneTypesFor, threeTypeFor } from "@studio/core/studio/settings";
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, longVideoOf, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
@@ -33,6 +33,8 @@ import { compareVersions } from "@studio/core/studio/scenes/compare";
 import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@studio/core/studio/export";
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions, type SharedAsset } from "@studio/core/studio/store/shared";
 import { modelBuilding, modelPlan, partsToBuild } from "@studio/core/studio/models3d";
+import { castDrawing, castOfTarget, drawnFrom } from "@studio/core/studio/castDraw";
+import { castPlan } from "@studio/core/studio/scriptCast";
 import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
 import { LANGUAGES } from "@studio/core/studio/model/language";
@@ -141,6 +143,8 @@ export function drawingView(asset: Asset) {
     warnings: info.warnings,
     card,
     problems: card ? cardProblems(card, info) : ["This file has no Grease Pencil object to put on a stage."],
+    /** For one Claude drew: which version it is, what it was asked to be, and the shared part it was drawn after. */
+    drawn: drawnFrom(asset) ? { version: drawnFrom(asset)!.version, brief: drawnFrom(asset)!.brief, from: drawnFrom(asset)!.from ?? null } : null,
   };
 }
 
@@ -531,6 +535,14 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     })),
     /** Whether Claude can build 3D models in Blender here, and if not, why. */
     modelBuilding: modelBuilding(studio),
+    /** Whether Claude can draw Grease Pencil cast members here, the cast members it is drawing now, and whether this video's scenes may be cartoon shots. */
+    castDrawing: {
+      ...castDrawing(studio),
+      drawing: listRuns(studio, project.id, { active: true }).flatMap((r) => (r.targetKind === "foundation" && castOfTarget(r.targetId) ? [{ name: castOfTarget(r.targetId)!, runId: r.id, status: r.status, change: r.task === "revise" }] : [])),
+      cartoonShots: project.mode === "story" || sceneTypesFor(studio, project).includes("cartoon"),
+      /** The cast the script names for its cartoon scenes, set against the cast the video has; those left out; and what the script leaves unclear. */
+      script: project.mode === "story" ? { members: [], leftOut: [], problems: [] } : castPlan(studio, project.id),
+    },
     /** The 3D models the script names: which the video already has, which are built, and what the script leaves unsaid. */
     modelPlan: modelPlanView(studio, project),
     sharedRequests: listSharedRequests(studio, project.id, "open"),
