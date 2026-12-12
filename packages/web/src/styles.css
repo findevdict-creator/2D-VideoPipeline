@@ -738,3 +738,10 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .btn-danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn-danger-solid:hover { filter: brightness(0.95); }
 .chapter-breaks { margin: 4px 0 6px; padding-left: 20px; }
+
+/* The new-video form: length, shape and style side by side, each as wide as the others. */
+.new-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; margin: 8px 0; }
+.new-grid > label, .new-grid > .new-length > label { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.new-grid select, .new-grid input { width: 100%; }
+.new-length .link { margin-top: 6px; padding: 0; text-align: left; }
+@media (max-width: 760px) { .new-grid { grid-template-columns: 1fr; } }

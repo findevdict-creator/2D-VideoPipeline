@@ -82,6 +82,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   const [newGroup, setNewGroup] = useState("");
   /** "": the full video only. "with": Shorts are planned next to it. "first": only the Shorts are made until the full video is asked for. */
   const [shortsPlan, setShortsPlan] = useState<"" | "with" | "first">("");
+  const [startNow, setStartNow] = useState(true);
   const withShorts = shortsPlan !== "" && aspect !== "9:16";
   const shortFirst = shortsPlan === "first" && aspect !== "9:16";
   const [shorts, setShorts] = useState({ count: 3, lengthSec: 45 });
@@ -228,8 +229,9 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           </label>
         )}
       </div>
-      <div className="row wrap">
-        <label style={ownScript ? { display: "none" } : undefined}>
+      <div className="new-grid">
+        <div className="new-length" style={ownScript ? { display: "none" } : undefined}>
+        <label>
           Length
           <select
             value={ownScript && scriptLength ? "script" : custom ? "custom" : length}
@@ -261,6 +263,12 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             </label>
           </div>
         )}
+        {!ownScript && (
+          <button className="link small" disabled={busy || description.trim().length < 10} onClick={recommend} title="Claude reads your description and suggests a length. You can change it before you start.">
+            {asking ? "Asking Claude…" : "Not sure? Let Claude recommend a length"}
+          </button>
+        )}
+        </div>
         <label>
           Shape
           <select value={aspect} onChange={(e) => setAspect(e.target.value)}>
@@ -273,11 +281,6 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           Style
           <StylePicker value={filmStyle} onChange={setFilmStyle} disabled={busy} />
         </label>
-        {!ownScript && (
-          <button className="btn" disabled={busy || description.trim().length < 10} onClick={recommend} title="Claude reads your description and suggests a length. You can change it before you start.">
-            {asking ? "Asking Claude…" : "Let Claude recommend a length"}
-          </button>
-        )}
       </div>
       {ownScript && !scriptLength && <p className="muted small">The video still runs as long as your script, because the narration is kept. Picking a length here only has the studio tell you how far the script is from it.</p>}
       {(!lengthOk || advice) && !(ownScript && scriptLength) && (
@@ -355,13 +358,13 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           </>
         ) : (
           <>
-            <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(true)}>
-              {working ?? "Start with the outline"}
+            <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(startNow)}>
+              {working ?? (startNow ? "Create and start the outline" : "Create the video")}
             </button>
-            <button className="btn" disabled={busy || !ready} onClick={() => create(false)} title="Creates the video and opens its setup steps. The outline is written when you press Start there.">
-              Set up first
-            </button>
-            <span className="muted small grow">“Set up first” creates the video and waits: choose its settings, let Claude research it, add documents, images, clips and links, then start the outline so Claude plans from them.</span>
+            <label className="check">
+              <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} /> Start the outline straight away
+            </label>
+            <span className="muted small grow">{startNow ? "Claude writes the outline now. Nothing is built until you approve it." : "The video waits on its setup steps: add research, files and settings, then start the outline so Claude plans from them."}</span>
           </>
         )}
       </div>

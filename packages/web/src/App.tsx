@@ -74,7 +74,7 @@ function HomePage() {
       <p className="muted lead">
         {story
           ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “New project” in the sidebar."
-          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the assets they share. A channel's logo, intro and outro go into every video of it. Start a project with “New project” in the sidebar."}
+          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the files they share. A channel's logo, intro and outro go into every video of it. Start a project with “New project” in the sidebar."}
       </p>
       {data?.channels.map((c) => {
         const projects = data.groups.filter((g) => g.channelId === c.id);
