@@ -537,6 +537,11 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .cast-top { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
 .cast-picture { flex: 0 0 200px; }
 .cast-picture img, .cast-picture .thumb { width: 200px; height: 200px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.script-cast { margin: 8px 0 12px; }
+.script-cast h4 { margin: 0 0 4px; }
+.draw-cast { margin-top: 12px; }
+.draw-cast .form { margin-top: 8px; }
+.draw-cast-from { width: 96px; height: 96px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
 .cast-facts { flex: 1 1 320px; display: grid; gap: 8px; min-width: 0; }
 .cast-facts h3 { margin: 0; }
 .cast-facts p { margin: 0; }

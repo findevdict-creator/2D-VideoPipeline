@@ -19,6 +19,8 @@
  * project or channel) is used as it is; the rest are built in Blender, one run each, and each
  * waits for the person's approval before any scene list is written.
  */
+import { isCastLine } from "./castLines.js";
+
 /** The same rule as a shared part's name (store/shared.ts), kept here so the script can be read without the database. */
 const SHARED_NAME = /^[A-Z][A-Za-z0-9]{1,39}$/;
 
@@ -86,7 +88,7 @@ export function modelLine(model: ScriptModel, describe: boolean): string {
 export function withoutModelLines(text: string): string {
   return text
     .split("\n")
-    .filter((line) => !isModelLine(line))
+    .filter((line) => !isModelLine(line) && !isCastLine(line))
     .join("\n");
 }
 

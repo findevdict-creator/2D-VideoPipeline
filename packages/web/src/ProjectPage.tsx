@@ -2,6 +2,7 @@ import { LanguagesCard } from "./Languages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, settingsApi, type RenderPlan, listen, type Snapshot } from "./api";
 import { AssetsTab } from "./Assets";
+import { ScriptCast } from "./Cast";
 import { EditEntry } from "./Backlog";
 import { ChecksTab } from "./Checks";
 import { ResearchTab } from "./Research";
@@ -553,6 +554,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             <p className="muted small">{w.story ? "“Ask for changes” here rewrites the shot lists. To change the lines themselves, use the Screenplay page." : "“Ask for changes” here rewrites the scene lists. To change the wording of the script itself, use the Script page."}</p>
           )}
           {(stage.stage === "models" || (stage.stage === "script" && !working)) && snap.modelBuilding.ready && (snap.modelPlan.models.length > 0 || snap.modelPlan.leftOut.length > 0) && <ScriptModels snap={snap} building={stage.stage === "models"} />}
+          {["script", "bible", "models", "foundation", "chapters", "scenes"].includes(stage.stage) && !working && snap.castDrawing.ready && (snap.castDrawing.script.members.length > 0 || snap.castDrawing.script.leftOut.length > 0) && <ScriptCast snap={snap} />}
           {stage.stage === "foundation" && !w.story && snap.shared.some((s) => s.kind === "model" && s.status !== "approved") && (
             <p>
               The 3D models are built at the same time, and approving here approves them too. Look at them on the <Link to={`/p/${encodeURIComponent(slug)}/models`}>3D models</Link> page first.
