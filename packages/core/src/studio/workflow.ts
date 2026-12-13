@@ -33,6 +33,7 @@ import { syncFromLongVideo } from "./store/groups.js";
 import { prepareDocument } from "./documents.js";
 import { describeMaterial, videoMaterial } from "./material.js";
 import { researchHome, researchPending, skipPendingResearch } from "./research.js";
+import { redoLook } from "./redoLook.js";
 import { keepOutline, redoAfterOutline, reopenOutline } from "./reopen.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type CastDrawRequest, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
@@ -651,6 +652,16 @@ export class Orchestrator {
   /** Take the reopening back while the outline is untouched: the video is where it stood. */
   keepOutline(projectId: string): Project {
     return keepOutline(this.studio, projectId);
+  }
+
+  /**
+   * After the video's style changed: write the style guide again in it and build the shared
+   * parts again, keeping the script. Only while no scene is built. Only people call this.
+   */
+  redoLook(projectId: string): { stage: Project["stage"]; redo: string[] } {
+    const redo = redoLook(this.studio, projectId);
+    this.startStage(projectId);
+    return { stage: getProject(this.studio, projectId).stage, redo };
   }
 
   /** While the outline is reopened, nothing is written or built from the old one. */

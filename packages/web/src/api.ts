@@ -187,6 +187,8 @@ export const api = {
   reviseScript: (slug: string, notes: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/script/revise`, { notes }),
   approveScript: (slug: string) => request<{ version: number; recut: number[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/script/approve`, {}),
   /** Send a video whose scenes are not built yet back to its outline. Nothing is removed until a new outline is approved. */
+  /** Write the style guide again in the video's style and build the shared parts again, keeping the script. */
+  redoLook: (slug: string) => request<{ stage: Stage; redo: string[] }>("POST", `/api/projects/${encodeURIComponent(slug)}/look/redo`, {}),
   reopenOutline: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/outline/reopen`, {}),
   /** Take the reopening back: the outline is approved as it was, and the video is where it stood. */
   keepOutline: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/outline/keep`, {}),
