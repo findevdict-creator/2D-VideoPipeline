@@ -69,7 +69,8 @@ const STORY_SETUP: { id: Tab; name: string; about: string }[] = [
 /** The stage each page belongs to, and back: the steps above the page link to these. */
 const STAGE_TAB: Record<string, Tab> = { outline: "outline", bible: "bible", foundation: "shared", script: "script", models: "models", chapters: "chapters", scenes: "scenes", assembly: "video", done: "publish" };
 /** Whether a video has a script page: one written first, one the person brought, or one being written. */
-const hasScriptPage = (snap: Snapshot) => Boolean(snap.scriptFirst || snap.documents.script || snap.project.stage === "script" || snap.ownScript);
+// Every video has a Script page: one without a script stage shows its narration put together from its scene lists.
+const hasScriptPage = (_snap: Snapshot) => true;
 /** In a Short, the place of "Shorts" is where it says which long video it belongs to and whose look it uses. */
 const tabsOf = (snap: Snapshot) =>
   (snap.project.mode === "story"
@@ -870,6 +871,39 @@ function SkipScript({ slug }: { slug: string }) {
 type PlanPart = "outline" | "bible" | "script";
 
 /**
+ * The whole narration of a video without a script stage, put together from its scene lists in
+ * order: each chapter's words are written with its scene list, so this is where they read as one.
+ */
+function NarrationFromScenes({ snap }: { snap: Snapshot }) {
+  const chapters = snap.chapters.map((c) => ({ chapter: c, scenes: snap.scenes.filter((s) => s.chapterId === c.id && s.narration.trim()) })).filter((c) => c.scenes.length);
+  const words = chapters.reduce((n, c) => n + c.scenes.reduce((m, s) => m + s.narration.split(/\s+/).filter(Boolean).length, 0), 0);
+  return (
+    <section className="card doc">
+      <div className="row">
+        <h3 className="grow">Script</h3>
+        {words > 0 && <span className="muted small">{words.toLocaleString()} words, from the scene lists</span>}
+      </div>
+      <p className="muted small">
+        “Write the full script first” is off for this video, so each chapter's narration is written with its scene list. This is that narration, chapter by chapter, as it will be said. To have the whole script written and approved first
+        next time, switch it on under Settings before the outline is approved.
+      </p>
+      {chapters.length ? (
+        chapters.map(({ chapter, scenes }) => (
+          <div key={chapter.id} className="script-from-scenes">
+            <h4>{chapter.title}</h4>
+            {scenes.map((s) => (
+              <p key={s.id}>{s.narration}</p>
+            ))}
+          </div>
+        ))
+      ) : (
+        <p className="muted">No narration yet. It shows here, chapter by chapter, as each scene list is written.</p>
+      )}
+    </section>
+  );
+}
+
+/**
  * One written part of the plan, each on its own page: the outline with its chapters, the style
  * guide with the look, voice and sound every scene shares, or the script.
  */
@@ -913,20 +947,26 @@ function PlanTab({ snap, part }: { snap: Snapshot; part: PlanPart }) {
           </div>
         </div>
       )}
+      {/* At the script stage the bar above already shows it. */}
+      {part === "script" && !w.story && snap.project.stage !== "script" && <CharactersSummary snap={snap} page />}
       {part === "script" && (
         <div className="columns columns-wide">
           <div>
+            {!snap.documents.script && !snap.ownScript && !w.story && !snap.scriptFirst ? (
+              <NarrationFromScenes snap={snap} />
+            ) : (
             <Doc
               title={snap.ownScript ? "Your script, cut into chapters" : w.Script}
               doc={snap.documents.script}
               empty={snap.ownScript ? "Your script is cut into chapters when the outline is written. Until then it is on the Brief tab." : w.story ? "Written after you approve the cast: every line and who says it, with what is seen in brackets, before any shot is planned." : "Written straight after you approve the outline: every word of the narration, as one piece, with the 3D models it suggests. The style guide, the 3D models and the shared parts are then designed from it."}
             />
+            )}
           </div>
           <div>
             <OwnScriptFlags snap={snap} />
             <ExportScript snap={snap} />
             {snap.scriptRevision.canRevise && <ReviseScript snap={snap} />}
-            <section className="card" hidden={Boolean(snap.ownScript)}>
+            <section className="card" hidden={Boolean(snap.ownScript) || (!snap.documents.script && !w.story && !snap.scriptFirst)}>
               <h3>What this is for</h3>
               {w.story ? (
                 <p className="muted">

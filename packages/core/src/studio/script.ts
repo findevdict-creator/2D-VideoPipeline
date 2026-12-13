@@ -3,6 +3,7 @@
  * before any scene is planned. Scene lists are then cut from it, so the chapters read as one
  * video. A video can skip it (settings.script.fullFirst), and one with a single chapter does.
  */
+import { isShortVideo } from "./store/styles.js";
 import type { Studio } from "./studio.js";
 import { listChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument } from "./store/documents.js";
@@ -22,10 +23,17 @@ export interface ScriptSection {
 const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 const sameTitle = (a: string, b: string) => words(a).join(" ") === words(b).join(" ");
 
-/** Whether this video gets a script stage: it is switched on, and there is more than one chapter to hold together. */
+/**
+ * Whether this video gets a script stage: unless it is switched off, every video does, however
+ * many chapters it has, because the Characters list, the style guide and the 3D models are made
+ * from the script. A Short of one chapter still writes its words with its scene list: it is drawn
+ * with a look and characters that are settled before it.
+ */
 export function scriptFirst(studio: Studio, project: Project): boolean {
   // A story's script is its screenplay, which the shots are cut from however short the story is.
-  return project.mode === "story" || (project.settings.script.fullFirst && listChapters(studio, project.id).length > 1);
+  if (project.mode === "story") return true;
+  if (!project.settings.script.fullFirst) return false;
+  return !isShortVideo(project) || listChapters(studio, project.id).length > 1;
 }
 
 /** One line of a screenplay: something said, or something that happens. */
