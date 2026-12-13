@@ -134,6 +134,8 @@ export const api = {
   /** Have Claude build a 3D model in Blender for this video. */
   buildModel: (slug: string, name: string, brief: string) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/models`, { name, brief }),
   /** Share an approved 3D model with every video of the project, or of the channel. */
+  saveCharacter: (slug: string, entry: Record<string, unknown>) => request("POST", `/api/projects/${encodeURIComponent(slug)}/characters`, entry),
+  removeCharacter: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/characters/${encodeURIComponent(name)}/remove`, {}),
   leaveOutModel: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/models/${encodeURIComponent(name)}/leave-out`, {}),
   putBackModel: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/models/${encodeURIComponent(name)}/put-back`, {}),
   shareModel: (slug: string, name: string, to: "project" | "channel") => request<{ library: string; videos: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/share`, { to }),
@@ -162,6 +164,13 @@ export const api = {
   /** The pictures a cast member is approved from. Drawn the first time they are asked for. */
   castSheet: (assetId: string) => request<CastSheet>("GET", `/api/assets/${assetId}/sheet`),
   saveCard: (assetId: string, card: unknown, approve = false) => request<{ card: CastCard }>("PUT", `/api/assets/${assetId}/card`, { card, approve }),
+  /** Have Claude draw a cast member with Grease Pencil, from a description or after a shared 2D part. */
+  drawCast: (slug: string, input: { name: string; role: string; brief: string; from?: string }) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/cast/draw`, input),
+  /** Leave a cast member the script names off the list to draw, or put it back. */
+  leaveOutCast: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/cast/${encodeURIComponent(name)}/leave-out`, {}),
+  putBackCast: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/cast/${encodeURIComponent(name)}/put-back`, {}),
+  /** Have Claude draw a cast member it drew again, with a change. */
+  redrawCast: (assetId: string, notes: string) => request<{ run: string }>("POST", `/api/assets/${assetId}/redraw`, { notes }),
   approveCard: (assetId: string, approved = true) => request<{ card: CastCard }>("POST", `/api/assets/${assetId}/card/approve`, { approved }),
   project: (slug: string) => request<Snapshot>("GET", `/api/projects/${encodeURIComponent(slug)}`),
   chooseColours: (slug: string, choice: { scheme?: string; palette?: Record<string, string>; fontFamily?: string; locked?: boolean }) =>

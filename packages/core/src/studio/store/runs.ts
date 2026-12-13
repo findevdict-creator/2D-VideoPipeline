@@ -10,6 +10,16 @@ export const RUN_KINDS = ["outline", "bible", "foundation", "script", "chapter",
 export type RunKind = (typeof RUN_KINDS)[number];
 export type RunStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
+/** For a foundation run that draws one Grease Pencil cast member: what it is to be. */
+export interface CastDrawRequest {
+  name: string;
+  role: "character" | "set" | "prop";
+  /** What the person asked for: who or what it is and how it looks. */
+  brief: string;
+  /** A shared 2D part of the video to draw it after. */
+  from?: string;
+}
+
 export interface AgentRun {
   id: string;
   projectId: string;
@@ -23,7 +33,7 @@ export interface AgentRun {
   claudeSessionId: string | null;
   status: RunStatus;
   /** `continued`: this run picks up a run that the studio closing stopped part-way. */
-  payload: { notes?: string; resumeFrom?: string; continued?: boolean };
+  payload: { notes?: string; resumeFrom?: string; continued?: boolean; cast?: CastDrawRequest };
   /** Relative to the project folder. One JSON object per line. */
   logPath: string | null;
   resultText: string | null;
@@ -53,7 +63,7 @@ export function listRuns(studio: Studio, projectId: string, opts: { targetId?: s
 
 export function createRun(
   studio: Studio,
-  input: { projectId: string; kind: RunKind; targetId?: string | null; agent: string; task?: string; notes?: string; resumeFrom?: string; continued?: boolean },
+  input: { projectId: string; kind: RunKind; targetId?: string | null; agent: string; task?: string; notes?: string; resumeFrom?: string; continued?: boolean; cast?: CastDrawRequest },
 ): AgentRun {
   const project = getProject(studio, input.projectId);
   const id = newId("run");
@@ -61,7 +71,7 @@ export function createRun(
   studio.db.run(
     `INSERT INTO agent_runs (id, project_id, target_kind, target_id, agent, task, payload_json, log_path, queued_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, project.id, input.kind, input.targetId ?? null, input.agent, input.task ?? "build", JSON.stringify({ notes: input.notes, resumeFrom: input.resumeFrom, ...(input.continued ? { continued: true } : {}) }), logPath, nowIso()],
+    [id, project.id, input.kind, input.targetId ?? null, input.agent, input.task ?? "build", JSON.stringify({ notes: input.notes, resumeFrom: input.resumeFrom, ...(input.continued ? { continued: true } : {}), ...(input.cast ? { cast: input.cast } : {}) }), logPath, nowIso()],
   );
   studio.emit("run.changed", { projectId: project.id, targetId: id, data: { status: "queued", target: input.targetId ?? null } });
   return getRun(studio, id);

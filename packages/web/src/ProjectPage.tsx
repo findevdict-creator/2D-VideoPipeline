@@ -1,7 +1,9 @@
 import { LanguagesCard } from "./Languages";
+import { CharactersSummary, CharactersTab } from "./Characters";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, settingsApi, type RenderPlan, listen, type Snapshot } from "./api";
 import { AssetsTab } from "./Assets";
+import { ScriptCast } from "./Cast";
 import { EditEntry } from "./Backlog";
 import { ChecksTab } from "./Checks";
 import { ResearchTab } from "./Research";
@@ -29,6 +31,7 @@ const TABS = [
   { id: "settings", name: "Settings" },
   { id: "outline", name: "Outline" },
   { id: "script", name: "Script" },
+  { id: "characters", name: "Characters" },
   { id: "bible", name: "Style guide" },
   { id: "models", name: "3D models" },
   { id: "shared", name: "Shared parts" },
@@ -52,12 +55,12 @@ const OLD_TABS: Record<string, Tab> = { checks: "chapters" };
 /** The same pages as the sidebar lists them: what is decided first, what is made, and what comes out. */
 const SIDE_GROUPS: { name: string; tabs: Tab[] }[] = [
   { name: "Set up", tabs: ["brief", "research", "assets", "settings"] },
-  { name: "Make", tabs: ["outline", "script", "bible", "models", "shared", "chapters", "scenes"] },
+  { name: "Make", tabs: ["outline", "script", "characters", "bible", "models", "shared", "chapters", "scenes"] },
   { name: "Finish", tabs: ["video", "publish", "shorts"] },
 ];
 /** A story's page: the same places under a story's names, without the pages an explainer alone has. */
 const STORY_TAB_NAMES: Partial<Record<Tab, string>> = { assets: "Cast and files", outline: "Story outline", bible: "Story bible", shared: "Cast", script: "Screenplay", chapters: "Shot list", scenes: "Shots" };
-const STORY_HIDDEN: Tab[] = ["research", "models"];
+const STORY_HIDDEN: Tab[] = ["research", "models", "characters"];
 const STORY_SETUP: { id: Tab; name: string; about: string }[] = [
   { id: "brief", name: "Brief", about: "Say what the story is: who it is about, what happens, how long, and when you want it out." },
   { id: "assets", name: "Cast", about: "Add your Grease Pencil files (.blend): the characters, sets and props. The story is written for the cast you have, so add them before you start the outline." },
@@ -236,6 +239,7 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
       {(current === "outline" || current === "bible" || current === "script") && <PlanTab snap={snap} part={current} />}
       {current === "shared" && <SharedTab snap={snap} />}
       {current === "models" && <ModelsTab snap={snap} />}
+      {current === "characters" && <CharactersTab snap={snap} />}
       {current === "chapters" && (
         <>
           <ScenesTab snap={snap} layout="list" checksUrl={`${base}/chapters#checks`} onOpen={setOpenScene} open={openScene} />
@@ -552,7 +556,9 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           {stage.stage === "chapters" && snap.scriptRevision.canRevise && !working && (
             <p className="muted small">{w.story ? "“Ask for changes” here rewrites the shot lists. To change the lines themselves, use the Screenplay page." : "“Ask for changes” here rewrites the scene lists. To change the wording of the script itself, use the Script page."}</p>
           )}
-          {(stage.stage === "models" || (stage.stage === "script" && !working)) && snap.modelBuilding.ready && (snap.modelPlan.models.length > 0 || snap.modelPlan.leftOut.length > 0) && <ScriptModels snap={snap} building={stage.stage === "models"} />}
+          {stage.stage === "script" && !working && <CharactersSummary snap={snap} />}
+          {(stage.stage === "models" || (stage.stage === "script" && !working && !snap.characters.list.length)) && snap.modelBuilding.ready && (snap.modelPlan.models.length > 0 || snap.modelPlan.leftOut.length > 0) && <ScriptModels snap={snap} building={stage.stage === "models"} />}
+          {["script", "bible", "models", "foundation", "chapters", "scenes"].includes(stage.stage) && !working && snap.castDrawing.ready && (snap.castDrawing.script.members.length > 0 || snap.castDrawing.script.leftOut.length > 0) && <ScriptCast snap={snap} />}
           {stage.stage === "foundation" && !w.story && snap.shared.some((s) => s.kind === "model" && s.status !== "approved") && (
             <p>
               The 3D models are built at the same time, and approving here approves them too. Look at them on the <Link to={`/p/${encodeURIComponent(slug)}/models`}>3D models</Link> page first.
@@ -595,7 +601,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
           <div className="stage-actions">
             {ready && !working && (
               <button className="btn btn-primary" disabled={busy} onClick={() => act(approve)}>
-                {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? `Approve every ${w.sceneList} and build` : w.story && stage.stage === "foundation" ? "Approve the cast and continue" : stage.stage === "models" && snap.modelPlan.beforeParts ? "Approve the list and build" : shortFirstWaiting ? "Approve and make the Shorts" : reopen.reopened && reopen.redo.length ? "Approve and write the rest again" : "Approve and continue"}
+                {stage.stage === "assembly" ? "Mark the video finished" : stage.stage === "chapters" ? `Approve every ${w.sceneList} and build` : w.story && stage.stage === "foundation" ? "Approve the cast and continue" : stage.stage === "script" && snap.characters.list.length ? "Approve the script and characters" : stage.stage === "models" && snap.modelPlan.beforeParts ? "Approve the list and build" : shortFirstWaiting ? "Approve and make the Shorts" : reopen.reopened && reopen.redo.length ? "Approve and write the rest again" : "Approve and continue"}
               </button>
             )}
             {reopen.reopened && ready && !working && !cutShort && (
@@ -643,11 +649,13 @@ function ScriptModels({ snap, building }: { snap: Snapshot; building: boolean })
   const { models, problems, leftOut, canChoose, beforeParts } = snap.modelPlan;
   const slug = snap.project.slug;
   const built = (name: string) => snap.shared.find((s) => s.kind === "model" && s.name === name);
+  // With a Characters list, what is a 3D model is changed there.
+  const listed = snap.characters.list.length > 0;
   return (
     <div className="script-models">
       <p>
         {!building
-          ? "The script suggests these recurring characters and objects as 3D models. Leave out any you do not want. After the style guide you look over the list once more, and the models are built before the shared parts, so the shared parts reuse them instead of drawing them again in 2D."
+          ? "The script suggests these recurring characters and objects as 3D models. After the style guide you look over the list once more, and the models are built before the shared parts, so the shared parts reuse them instead of drawing them again in 2D."
           : snap.project.stage === "foundation"
             ? "These are built in Blender beside the shared parts, which leave them out, and you approve them with the shared parts. Those the video already has are used as they are."
             : snap.project.stage === "models" && beforeParts
@@ -663,7 +671,7 @@ function ScriptModels({ snap, building }: { snap: Snapshot; building: boolean })
               <strong>{m.name}</strong> ({state}){m.describe ? `: ${m.describe}` : ""}
               {m.parts.length ? <span className="muted small"> Parts: {m.parts.join(", ")}.</span> : null}
               {m.animations.length ? <span className="muted small"> Animations: {m.animations.join(", ")}.</span> : null}
-              {canChoose && !m.reused && !part?.currentVersion && (
+              {canChoose && !listed && !m.reused && !part?.currentVersion && (
                 <>
                   {" "}
                   <button className="btn small" disabled={busy} onClick={() => act(() => api.leaveOutModel(slug, m.name), `${m.name} is left out. Its scenes are drawn without a 3D model.`)}>
@@ -700,6 +708,11 @@ function ScriptModels({ snap, building }: { snap: Snapshot; building: boolean })
             <p key={p} className="small">{p}</p>
           ))}
         </div>
+      )}
+      {listed && canChoose && (
+        <p className="small">
+          These come from the <Link to={`/p/${encodeURIComponent(slug)}/characters`}>Characters</Link> list. Change how one is made, or take it off, there.
+        </p>
       )}
       {!canChoose && <p className="muted small">The list is settled: these models are built, or being built, with the shared parts. To add one, build it below.</p>}
     </div>
@@ -1908,7 +1921,7 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
       ) : (
         <>
           <p className="muted lead">
-            Things that appear in more than one scene are built once, here, before the script. Every scene then draws them the same way. A character is built with fixed proportions and colours and a set of poses and expressions; scenes can only
+            Things that appear in more than one scene are built once, here, before any scene: those made as 2D parts on the <Link to={`${base}/characters`}>Characters</Link> list, and the components the style guide plans. Every scene then draws them the same way. A character is built with fixed proportions and colours and a set of poses and expressions; scenes can only
             place and pose it.
           </p>
           {!w.story && (

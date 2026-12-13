@@ -40,6 +40,8 @@ import { usageReport } from "@studio/core/studio/usage";
 import { chooseColours, deleteScene, getScene, moveScene, rollbackScene, setTheme, updatePlan } from "@studio/core/studio/store/scenes";
 import { closeSharedRequest } from "@studio/core/studio/store/shared";
 import { leaveOutScriptModel, putBackScriptModel, shareModel } from "@studio/core/studio/models3d";
+import { changeCharacter, dropCharacter, type CharacterInput } from "@studio/core/studio/characters";
+import { leaveOutScriptCast, putBackScriptCast } from "@studio/core/studio/scriptCast";
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { FITS, type Fit, exportFormat, MAX_ZOOM } from "@studio/core/studio/export";
 import { recommendLength } from "@studio/core/studio/length";
@@ -390,6 +392,26 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     refuse(() => ({ run: o.buildModel(getProject(studio, params.project!).id, String(body?.name ?? ""), String(body?.brief ?? "")).id })),
   );
   // Share an approved 3D model with every video of the project, or of the channel.
+  // The Characters list: the person changes an entry or adds one, or takes one off, until the shared parts are built.
+  route("POST", "/api/projects/:project/characters", ({ params, body }) =>
+    refuse(() => {
+      const b = (body ?? {}) as Record<string, unknown>;
+      const words = (k: string) => (typeof b[k] === "string" ? (b[k] as string) : undefined);
+      const names = (k: string) => (Array.isArray(b[k]) ? (b[k] as unknown[]).map(String).map((x) => x.trim()).filter(Boolean) : undefined);
+      return changeCharacter(studio, getProject(studio, params.project!).id, {
+        name: String(b.name ?? "").trim(),
+        ...(words("kind") ? { kind: words("kind") as CharacterInput["kind"] } : {}),
+        ...(words("madeAs") ? { madeAs: words("madeAs") as CharacterInput["madeAs"] } : {}),
+        ...(words("describe") !== undefined ? { describe: words("describe") } : {}),
+        ...(words("look") !== undefined ? { look: words("look") } : {}),
+        ...(words("personality") !== undefined ? { personality: words("personality") } : {}),
+        ...(names("parts") ? { parts: names("parts") } : {}),
+        ...(names("animations") ? { animations: names("animations") } : {}),
+        ...(words("after") !== undefined ? { after: words("after") || null } : {}),
+      });
+    }),
+  );
+  route("POST", "/api/projects/:project/characters/:name/remove", ({ params }) => refuse(() => (dropCharacter(studio, getProject(studio, params.project!).id, params.name!), { ok: true })));
   // The 3D models the script names: one can be left off the build list, and put back, until the shared parts are built.
   route("POST", "/api/projects/:project/models/:name/leave-out", ({ params }) => refuse(() => (leaveOutScriptModel(studio, getProject(studio, params.project!).id, params.name!), { ok: true })));
   route("POST", "/api/projects/:project/models/:name/put-back", ({ params }) => refuse(() => (putBackScriptModel(studio, getProject(studio, params.project!).id, params.name!), { ok: true })));
@@ -825,13 +847,42 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
       const saved = saveCard(studio, params.asset!, body?.card ?? {}, body?.approve === true ? { approve: true } : {});
       if (!saved.ok) throw new Error(saved.problems.join(" "));
       pushSharedDetails(studio, params.asset!);
+      o.afterCastChange(getAsset(studio, params.asset!).projectId);
       return { card: saved.card };
+    }),
+  );
+  // Claude draws a cast member with Grease Pencil: from a description, or after one of the video's shared 2D parts.
+  route("POST", "/api/projects/:project/cast/draw", ({ params, body }) =>
+    refuse(() => ({ run: o.drawCast(getProject(studio, params.project!).id, { name: String(body?.name ?? ""), role: String(body?.role ?? "character"), brief: String(body?.brief ?? ""), ...(body?.from ? { from: String(body.from) } : {}) }).id })),
+  );
+  // Draw a cast member Claude drew again, with a change. Its card waits for approval again.
+  route("POST", "/api/assets/:asset/redraw", ({ params, body }) =>
+    refuse(() => {
+      const asset = getAsset(studio, params.asset!);
+      return { run: o.redrawCast(asset.projectId, asset.id, notes(body)).id };
+    }),
+  );
+  // The cast the script names for its cartoon scenes: one can be left off the list to draw, and put back.
+  route("POST", "/api/projects/:project/cast/:name/leave-out", ({ params }) =>
+    refuse(() => {
+      const id = getProject(studio, params.project!).id;
+      leaveOutScriptCast(studio, id, params.name!);
+      o.afterCastChange(id);
+      return { ok: true };
+    }),
+  );
+  route("POST", "/api/projects/:project/cast/:name/put-back", ({ params }) =>
+    refuse(() => {
+      const id = getProject(studio, params.project!).id;
+      putBackScriptCast(studio, id, params.name!);
+      return { runs: o.drawScriptCast(id).map((r) => r.id) };
     }),
   );
   route("POST", "/api/assets/:asset/card/approve", ({ params, body }) =>
     refuse(() => {
       const card = approveCard(studio, params.asset!, body?.approved !== false);
       pushSharedDetails(studio, params.asset!);
+      o.afterCastChange(getAsset(studio, params.asset!).projectId);
       return { card };
     }),
   );

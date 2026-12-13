@@ -38,5 +38,8 @@ export const ASSET_EXAMPLE = path.join(BLENDER_DIR, "example_asset.py");
 /** What a cartoon shot builds on: the flat stage for Grease Pencil drawings. */
 export const CARTOON_README = path.join(BLENDER_DIR, "CARTOON.md");
 export const CARTOON_EXAMPLE = path.join(BLENDER_DIR, "example_cartoon.py");
+/** How Claude draws a Grease Pencil cast member, and an example of one. */
+export const DRAWING_README = path.join(BLENDER_DIR, "DRAWING.md");
+export const DRAWING_EXAMPLE = path.join(BLENDER_DIR, "example_drawing.py");
 /** How the studio writes a story: a cartoon with a cast, a screenplay and shots. */
 export const STORY_GUIDE = path.join(LIB_DIR, "guides", "story.md");

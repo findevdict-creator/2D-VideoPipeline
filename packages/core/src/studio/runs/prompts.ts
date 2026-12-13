@@ -1,7 +1,7 @@
-import { ASSET_EXAMPLE, ASSETS_README, BLENDER_EXAMPLE, BLENDER_README, CARTOON_EXAMPLE, CARTOON_README, STORY_GUIDE, DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
+import { ASSET_EXAMPLE, ASSETS_README, BLENDER_EXAMPLE, BLENDER_README, CARTOON_EXAMPLE, CARTOON_README, DRAWING_EXAMPLE, DRAWING_README, STORY_GUIDE, DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
 import { filmStyle, filmStyleBrief, isFilmStyle, type FilmStyle } from "../model/filmStyle.js";
 import type { Project } from "../store/projects.js";
-import type { AgentRun, RunKind } from "../store/runs.js";
+import type { AgentRun, CastDrawRequest, RunKind } from "../store/runs.js";
 
 const COMMON = `You are one of the makers of an explainer video in a video studio. The studio keeps the project in a database; you read and change it only through the "studio" tools (their names start with mcp__studio__). You cannot approve anything: a person reviews what you hand over.
 
@@ -47,6 +47,9 @@ ${SCENES_SAVE.replace("if that is far from the chapter's target, adjust and save
 ${PICTURE_RULES}`;
 
 /** The outline run of a video the person wrote the script for: it plans around their words and changes none of them. */
+/** How the Characters list is decided, for the script run and for the outline of the person's own script. */
+const CHARACTERS_RULE = `Call asset_list and cast_list first, and keep the name of anything the video already has. For each: a PascalCase name; its kind, "character" (a person, animal, mascot or anything that acts), "prop" (an object) or "set" (a place); what it is and does in the video; how it looks (shape or build, colours, clothes, size); for a character, its personality; and how it is made. "2d", a shared part drawn in code, is the usual way, and right for people, animals, mascots and recurring diagrams. "3d", a model built in Blender, only when project_get has "buildingModels" with canBuild true and the scene types include r3f or blender, for a real object made of simple shapes (a machine, a device, a vehicle, a building, a planet, a molecule) that is better understood in 3D, never realistic people, faces or animals; give its parts, the pieces scenes move by name, and its animations, the movements scenes play. "cast", a Grease Pencil cast member, only when project_get has "drawingCast" with canDraw true, for a character, set or prop that cartoon scenes stage; one the video already draws as a 2D part can be drawn after it with "after". Each thing is on the list once and made one way. Put on it only what truly comes back: a one-off is drawn in its own scene. The person approves the list and may change how each is made; the style guide, the 3D models, the cast and the shared parts are all made from it.`;
+
 const OUTLINE_FROM_OWN_SCRIPT = `Your job: the person wrote this video's script themselves. Plan the video around it. You do not rewrite it: every word of its narration is said as they wrote it, and the studio copies the text itself, so you never type the script out.
 
 1. Read the script with own_script_read: numbered paragraphs of narration, a "visualNote" where the person said what the viewer should see, and headings where they want a chapter to begin. Read the retention guide at ${RETENTION_GUIDE}: here it is what you judge the script by, not a plan to bend it to. When project_get gives "notes", they are the person's own words on the video.
@@ -59,7 +62,8 @@ const OUTLINE_FROM_OWN_SCRIPT = `Your job: the person wrote this video's script 
    - "pacing": a stretch of more than about 110 words with no new question or reveal.
    - "ending": an ending that recaps, thanks or asks for a subscription instead of stopping on the answer.
    - "other": a term used before it is explained, a fact the person's documents contradict, or a paragraph that reads as a note to the editor and not as narration.
-   The studio counts the length and the stalling phrases itself, so leave those out. Write each flag to the person in plain words, name the paragraph, and suggest the change in a sentence.`;
+   The studio counts the length and the stalling phrases itself, so leave those out. Write each flag to the person in plain words, name the paragraph, and suggest the change in a sentence.
+6. Decide the video's characters: every character, object and set that comes back in more than one paragraph, saved as one list with characters_save. Start from what the script names on its "[3D: ...]" and "[Cast: ...]" lines and keep how it describes them and how it makes them, unless that way is not available here. ${CHARACTERS_RULE}`;
 
 /** What a bible run is told when the script is the person's own. */
 const OWN_SCRIPT_BIBLE = `This video is built from a script the person wrote themselves, which is already settled. Before you write the bible, read it with own_script_read. The bible's Voice section describes how the script already sounds, so that titles and labels on screen match it; it does not ask for a different voice. Take the look from what the script is about and from the person's visual notes. The recurring things, and the shared components and characters you plan, are the objects, people and diagrams that the script and its visual notes come back to in more than one place, named the way the script names them.`;
@@ -112,7 +116,7 @@ Narration is spoken at about 150 words a minute; use that to judge how much fits
 2. Choose the look and set it with theme_set: six colours with strong contrast between text and background, a font family, and one sentence each on visual style and icon style. project_get shows the theme as it is now: when its "locked" is true, the person chose the colours and font themselves, so pass those same colours and font and build the rest of the look around them.
 3. Save the bible with document_save (kind "bible") as Markdown, with these sections: Voice (how the narrator talks, words to prefer and avoid), Look (what the theme means in practice: backgrounds, line weight, how labels look), Motion (how things enter, how fast, what never moves), Recurring things (every object, character or diagram that appears in more than one chapter, described once so it is drawn the same each time), Glossary (terms and how they are said).
 4. Put each recurring thing that scenes should draw the same way on the build list with shared_plan. Give each a PascalCase name and a brief that says what it shows and which props it takes. List only things that truly recur; three good ones beat ten.
-5. A person, animal or mascot that appears in more than one scene goes on the list with kind "character". Its brief says who it is, what it looks like (build, clothes, colours), and the poses and expressions the video needs, each as one word, such as stand, point, wave and calm, happy, surprised. A character is drawn once with fixed proportions and colours, and scenes only place and pose it. Do not plan 3D models here: the script names those, scene by scene, on its "[3D: ...]" lines. Do not plan a 2D component or character for anything named on such a line either: it is built once as a 3D model, and scenes load that.
+5. The characters come from the video's Characters list, which project_get gives under "characters" when there is one: the person approved it with the script. Those made "2d" are already on the shared build list, each as a character or a component; do not plan them again, and keep their names. Those made "3d" or "cast" are made that way and never as a 2D part. Describe each of them in the bible as the list does, so every scene draws it the same way. Plan with shared_plan only the other recurring things: diagrams, icons and objects that recur. When there is no list, a person, animal or mascot that appears in more than one scene goes on the list with kind "character". Its brief says who it is, what it looks like (build, clothes, colours), and the poses and expressions the video needs, each as one word, such as stand, point, wave and calm, happy, surprised. A character is drawn once with fixed proportions and colours, and scenes only place and pose it. Do not plan 3D models here, and no 2D part for anything the script names on a "[3D: ...]" or "[Cast: ...]" line.
 
 
 The theme also has a "look". Leave it "clean" unless the person's description or a style reference asks for a sketched, hand-drawn or whiteboard feel; then set it to "hand-drawn", which gives every line a slight wobble.`,
@@ -143,8 +147,9 @@ Components and characters import only from "@pipeline/lib", "remotion", "react" 
    - One name for one thing. A term is explained once, where it is first needed, and said in the same words from then on, as the bible's glossary gives it when there is a bible. Never explain a thing twice: point back to it in half a sentence and build on it.
    - Set up and pay off. Whatever a later chapter's answer rests on, the viewer has met earlier. Every question the script raises is answered, and the ending answers the question the video opened with.
 4. Before you save, read the whole script from the first word to the last as the viewer will hear it. Check every join by reading the last sentence of one chapter and the first of the next together. Check it against the guide: each beat follows from the one before by "but" or "therefore", not "and then"; every chapter has a turn; every question is raised before it is answered. Then count words from the start: the stakes are inside the first 25, and no stretch of 110 words anywhere in the script passes without a new question or a reveal. Where one does, move a reveal there or cut the stretch.
-5. 3D models. When project_get has "buildingModels" with canBuild true and the video's scene types include r3f or blender, a real object the viewer should see in 3D (a machine, a device, a vehicle, a building, a planet, a molecule) is named in the script on its own line under the paragraph that shows it, never inside the narration. The first time, describe it: [3D: HardDisk | A 3.5-inch hard drive with its lid off, about 15 cm long | parts: Case, Platter, Arm, Head | animations: Spin, Seek]. After that, its name alone: [3D: HardDisk]. The name is PascalCase. The parts are the pieces a scene moves by name, and the animations the movements a scene plays. Call asset_list first and use the name of a model the video already has as it is. Name only objects made of simple shapes (no realistic people, faces or animals), and only where seeing the thing in 3D explains it better than a drawing. These lines are not spoken. After the script is approved, the person approves the list of models, each is built in Blender, and the scenes of those paragraphs load them.
-6. Save it with document_save (kind "script"). It tells you about how long each chapter runs; where one is far from its target, adjust and save the whole script again. A script that runs long is cut, starting with what is off the promise; it is never left long. When you are asked for a change, change what is asked and reread the joins on either side of it.
+5. The characters. Decide every character, object and set that comes back in more than one scene, and save them as one list with characters_save. ${CHARACTERS_RULE}
+6. In the script, mark where they are seen, each on its own line under the paragraph, never inside the narration: under a paragraph that shows a 3D model, its name, [3D: HardDisk]; under a paragraph that should be a cartoon scene, acted on a flat stage, the cast it shows, [Cast: Pip, Meadow]. Descriptions belong in the list, not in these lines. A 2D part needs no line. These lines are not spoken.
+7. Save the list with characters_save, then the script with document_save (kind "script"). It tells you about how long each chapter runs; where one is far from its target, adjust and save the whole script again. A script that runs long is cut, starting with what is off the promise; it is never left long. When you are asked for a change, change what is asked and reread the joins on either side of it.
 
 ${NARRATION_RULES}`,
   },
@@ -294,6 +299,19 @@ const STORY_NOTE: Partial<Record<RunKind, string>> = {
   research: `This video is a cartoon story. Research what the story should get right: the place, the time, the trade or the animal it is about, and how such things look and sound.`,
 };
 
+/** A foundation run that draws one Grease Pencil cast member, in a story or in an explainer with cartoon shots. */
+const CAST_DRAW = `Your job: draw one cast member with Grease Pencil, so cartoon shots can put it on a stage. The task below says who or what it is.
+
+A cast member is a flat drawing in layers: a character, a prop or a set. Cartoon shots place it, switch its looks, move it and make its mouth follow its lines; they never draw anything. So what you draw now is how it looks in every shot.
+
+1. Read the guide at ${DRAWING_README} from start to end, and the example at ${DRAWING_EXAMPLE}.
+2. Call project_get for the video's look and palette. Read the bible with document_read when there is one, for who this is and how they behave, and cast_list for the rest of the cast, so the new member is drawn in the same hand and at a sensible size next to them. When the task names a shared part to draw it after, read it with shared_get and look at its picture: draw that same thing.
+3. Write the drawing as a Python file with build(d), and save it with cast_draw. It runs the code in Blender and answers with problems to fix, or with pictures: the whole figure, then every drawing of every layer that swaps (its looks, its eyes and its nine mouth shapes).
+4. Look at every picture. Check: the figure reads at a glance as what it is; it stands on the ground, centred, and faces right; the parts sit where they belong and nothing floats or overlaps wrongly; the eyes and the mouth are on the face, at a size that fits it; each look shows what its name says. Fix and save again until it is right. Each save replaces the last.
+5. For a character, give it the looks the brief and the script call for, and at least one gesture, such as point or wave. Its card is filled in from the drawing; you do not need cast_save unless a name or a description should change.
+
+You cannot approve the drawing: the person looks at it and approves its card before any shot may use it.`;
+
 export function agentFor(kind: RunKind) {
   return AGENTS[kind].agent;
 }
@@ -423,11 +441,17 @@ export function systemPrompt(
     filmStyle?: string;
     /** The video mixes film styles, or is to have them suggested. */
     mixed?: MixedStyleOpts;
+    /** The run draws one Grease Pencil cast member. */
+    castDraw?: boolean;
   } = {},
 ): string {
   const notes = [isFilmStyle(opts.filmStyle) ? styleNote(kind, filmStyle(opts.filmStyle)) : undefined, opts.mixed ? mixedNote(kind, opts.filmStyle, opts.mixed) : undefined].filter(Boolean);
   const style = notes.length ? notes.join("\n\n") : undefined;
   const withStyle = (role: string) => (style ? `${role}\n\n${style}` : role);
+  if (opts.castDraw) {
+    const opening = opts.story ? STORY_COMMON_OPENING : COMMON.slice(0, COMMON.indexOf("\n"));
+    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), opening)}\n\n${withStyle(CAST_DRAW)}\n`;
+  }
   if (opts.story) {
     let role = STORY_AGENTS[kind] ?? (kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role);
     if (STORY_NOTE[kind]) role += `\n\n${STORY_NOTE[kind]}`;
@@ -469,6 +493,8 @@ export function taskPrompt(
     fromScenes?: string;
     /** For a scene of such a Short: the number of the source scene it is redrawn from. */
     from?: number;
+    /** For a run that draws one Grease Pencil cast member: what it is to be. */
+    cast?: CastDrawRequest;
   } = {},
 ): string {
   const notes = run.payload.notes?.trim();
@@ -501,6 +527,13 @@ export function taskPrompt(
     case "bible":
       return `${video} Write its bible, set the theme and plan the shared components.${revise}`;
     case "foundation":
+      if (target.cast) {
+        const c = target.cast;
+        const after = c.from ? ` Draw it after the video's shared 2D part "${c.from}": read it with shared_get and look at its picture, and draw the same thing, so the cartoon shots show what the 2D scenes show.` : "";
+        const what = `${c.role === "set" ? "a set" : c.role === "prop" ? "a prop" : "a character"} called "${c.name}"`;
+        if (run.task === "revise" && notes) return `${video} Change ${what}, which you drew before. Read the code it was drawn from with cast_list, change what is asked, and save it with cast_draw under the same name. Shots already ask for its looks by name: keep every look it has; you may add new ones.\n\nWhat it is: ${c.brief}${after}\n\nThe person asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.`;
+        return `${video} Draw ${what} with Grease Pencil and save it with cast_draw under that name.${after}\n\nWhat it is to be, as the person put it:\n\n${c.brief}`;
+      }
       if (target.part && target.partKind === "model" && !target.partBuilt) {
         return `${video} Build one 3D model that was added to the build list after the others: "${target.part}". Read its brief with shared_get, and build it with model_save as the guide at ${ASSETS_README} says. Look at the pictures model_save returns. Do not build or change anything else.${notes ? `\n\nThe person says:\n\n${notes}` : ""}`;
       }

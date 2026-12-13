@@ -19,6 +19,8 @@
  * project or channel) is used as it is; the rest are built in Blender, one run each, and each
  * waits for the person's approval before any scene list is written.
  */
+import { isCastLine, readCastLine } from "./castLines.js";
+
 /** The same rule as a shared part's name (store/shared.ts), kept here so the script can be read without the database. */
 const SHARED_NAME = /^[A-Z][A-Za-z0-9]{1,39}$/;
 
@@ -86,20 +88,21 @@ export function modelLine(model: ScriptModel, describe: boolean): string {
 export function withoutModelLines(text: string): string {
   return text
     .split("\n")
-    .filter((line) => !isModelLine(line))
+    .filter((line) => !isModelLine(line) && !isCastLine(line))
     .join("\n");
 }
 
 /** The model names each paragraph of a text carries, in order. A paragraph is split from the next by an empty line. */
-export function paragraphModels(text: string): { text: string; models: string[] }[] {
+export function paragraphModels(text: string): { text: string; models: string[]; cast: string[] }[] {
   return text
     .replace(/\r/g, "")
     .split(/\n\s*\n/)
     .map((block) => {
       const models = block.split("\n").flatMap((l) => readModelLine(l) ?? []).map((m) => m.name);
-      return { text: withoutModelLines(block).trim(), models: [...new Set(models)] };
+      const cast = block.split("\n").flatMap((l) => readCastLine(l) ?? []).map((m) => m.name);
+      return { text: withoutModelLines(block).trim(), models: [...new Set(models)], cast: [...new Set(cast)] };
     })
-    .filter((p) => p.text || p.models.length);
+    .filter((p) => p.text || p.models.length || p.cast.length);
 }
 
 /**
