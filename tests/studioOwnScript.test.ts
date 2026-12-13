@@ -237,3 +237,24 @@ test("the outline of a script with points to look at waits for the person", asyn
   assert.equal(latestDocument(studio, project.id, "outline")!.status, "needs_review");
   o.stop();
 });
+
+test("a script of the person's own has a style suggested for each chapter with the style guide, from the script", async () => {
+  const studio = await tempStudio();
+  const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  const project = createProject(studio, { description: "Why planes are quiet inside.", settings: { styles: { suggestPerChapter: true } } });
+  setOwnScript(studio, project.id, SCRIPT);
+  o.startStage(project.id);
+  await o.idle();
+  // The outline of an own script comes from the script, and suggests no styles; the style guide does.
+  if (getProject(studio, project.id).stage === "outline") {
+    o.approveStage(project.id);
+    await o.idle();
+  }
+  assert.equal(getProject(studio, project.id).stage, "bible");
+  const chapters = listChapters(studio, project.id);
+  assert.ok(chapters.length > 1);
+  assert.equal(chapters[0]!.styleTag, "Question");
+  assert.ok(chapters.slice(1).every((c) => c.styleTag && c.filmStyle), "every later chapter has a suggested style");
+  assert.match(systemPrompt("bible", { mixed: { suggest: { max: 3 } } }), /read the script[\s\S]*chapter_styles/);
+  o.stop();
+});

@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "../packages/core/src/config.js";
 import { ASSET_EXAMPLE, BLENDER_DIR } from "../packages/core/src/paths.js";
-import { builtFrom, modelPlan, planScriptModels, saveModel, shareModel, usableInScenes } from "../packages/core/src/studio/models3d.js";
+import { builtFrom, leaveOutScriptModel, modelPlan, planScriptModels, putBackScriptModel, saveModel, shareModel, usableInScenes } from "../packages/core/src/studio/models3d.js";
 import { parseOwnScript, previewOwnScript, setOwnScript } from "../packages/core/src/studio/ownScript.js";
 import { scriptSections } from "../packages/core/src/studio/script.js";
 import { paragraphModels, scriptModels } from "../packages/core/src/studio/scriptModels.js";
@@ -17,7 +17,7 @@ import { findAsset, getAsset, importAsset, listAssets } from "../packages/core/s
 import { addChapter } from "../packages/core/src/studio/store/chapters.js";
 import { channelLibrary } from "../packages/core/src/studio/store/channels.js";
 import { createGroup, groupLibrary, moveVideo } from "../packages/core/src/studio/store/groups.js";
-import { createProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
+import { createProject, getProject, projectPaths } from "../packages/core/src/studio/store/projects.js";
 import { createRun, listRuns } from "../packages/core/src/studio/store/runs.js";
 import { addScene, getScene, listScenes, saveSpec, setSceneStatus } from "../packages/core/src/studio/store/scenes.js";
 import { approveShared, findShared, listShared, listSharedRequests, planShared, readShared, sharedVersions } from "../packages/core/src/studio/store/shared.js";
@@ -192,26 +192,31 @@ test("the script names a model, the 3D models stage builds it, the scenes load i
 
   o.startStage(project.id);
   await o.idle();
+  // Outline, then the script, which suggests the 3D models.
+  assert.equal(o.approveStage(project.id).stage, "script");
+  await o.idle();
+  assert.deepEqual(modelPlan(studio, project.id).models.map((m) => [m.name, m.parts, m.animations]), [["ToolBox", ["Box", "Lid"], ["Open"]]]);
   assert.equal(o.approveStage(project.id).stage, "bible");
   await o.idle();
   // The bible plans no model: the script names them.
   assert.deepEqual(listShared(studio, project.id).map((s) => [s.name, s.kind]), [["TopicBadge", "component"]]);
-  assert.equal(o.approveStage(project.id).stage, "foundation");
-  await o.idle();
-  assert.equal(o.approveStage(project.id).stage, "script");
-  await o.idle();
-  assert.deepEqual(modelPlan(studio, project.id).models.map((m) => [m.name, m.parts, m.animations]), [["ToolBox", ["Box", "Lid"], ["Open"]]]);
-  // Approving the script lists the models, and nothing is built until the person starts it.
+  // The 3D models come before the shared parts: the list is shown, and nothing is built until the person approves it.
   assert.equal(o.approveStage(project.id).stage, "models");
   await o.idle();
   assert.equal(findShared(studio, project.id, "ToolBox")!.currentVersion, 0);
   assert.match(findShared(studio, project.id, "ToolBox")!.brief, /A red toolbox about 0\.5 m wide\. Parts scenes move, each named exactly: Box, Lid\./);
-  assert.deepEqual(o.stageStatus(project.id).waitingOn, ["The 3D model ToolBox has not been built yet."]);
-  o.startStage(project.id);
+  assert.deepEqual(o.stageStatus(project.id).waitingOn, [], "the list is ready to approve: the builds start when it is");
+  // Approving the list builds the models beside the shared parts; the shared parts run leaves the models to their own runs.
+  assert.equal(o.approveStage(project.id).stage, "foundation");
+  const runs = listRuns(studio, project.id, { active: true });
+  assert.equal(runs.length, 2, "one run for the components, one for the model");
   await o.idle();
   const box = findShared(studio, project.id, "ToolBox")!;
   assert.equal(box.currentVersion, 1);
+  assert.equal(sharedVersions(studio, box.id).length, 1, "the model is built once, by its own run");
+  assert.equal(findShared(studio, project.id, "TopicBadge")!.currentVersion, 1);
   await assert.rejects(shareModel(studio, project.id, "ToolBox", "project"), /Approve ToolBox first/);
+  // The shared parts and the models are approved together, and the scene lists come next: the models are settled.
   assert.equal(o.approveStage(project.id).stage, "chapters");
   assert.equal(findShared(studio, project.id, "ToolBox")!.status, "approved");
   await o.idle();
@@ -314,22 +319,34 @@ test("the build list leaves out a model the video already has, and the bible is 
   const run = createRun(studio, { projectId: project.id, kind: "bible", agent: "test" });
   const refused = await callTool({ studio, projectId: project.id, run, log: () => {} }, "shared_plan", { items: [{ name: "HardDisk", kind: "model", brief: "A hard drive with its lid off." }] });
   assert.match(String(refused.output.refused), /HardDisk: 3D models are named in the script/);
+  // Nor is a 2D version planned of a model the script names: it would be drawn twice.
+  const twice = await callTool({ studio, projectId: project.id, run, log: () => {} }, "shared_plan", { items: [{ name: "HardDisk", kind: "component", brief: "A hard drive, drawn flat." }] });
+  assert.match(String(twice.output.refused), /HardDisk: the script names this as a 3D model, built once in Blender/);
   studio.close();
 });
 
-test("an imported script goes from the shared parts to the 3D models it names", needsBlender, async () => {
+test("an imported script goes from the style guide to the 3D models it names, and then to the shared parts", needsBlender, async () => {
   const studio = await tempStudio();
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
   const project = createProject(studio, { description: "Inside a hard drive", targetDurationSec: 60 });
   setOwnScript(studio, project.id, HARD_DISK_JSON);
   o.startStage(project.id);
   await o.idle();
-  assert.equal(o.approveStage(project.id).stage, "bible");
-  await o.idle();
+  // The outline of a script with nothing to look at is approved by itself, and the style guide is written.
+  assert.equal(getProject(studio, project.id).stage, "bible");
+  assert.equal(o.approveStage(project.id).stage, "models", "an imported script has no script stage: its models come after the style guide");
+  assert.deepEqual(listShared(studio, project.id).filter((s) => s.kind === "model").map((s) => s.name).sort(), ["Camera", "HardDisk", "Laptop"]);
+  assert.equal(listRuns(studio, project.id, { active: true }).length, 0, "nothing is built until the person approves the list");
+  // One left out is taken off the list, and the script stays as it is; put back, it is listed again.
+  leaveOutScriptModel(studio, project.id, "Laptop");
+  assert.deepEqual(listShared(studio, project.id).filter((s) => s.kind === "model").map((s) => s.name).sort(), ["Camera", "HardDisk"]);
+  assert.deepEqual(modelPlan(studio, project.id).leftOut.map((m) => m.name), ["Laptop"]);
+  putBackScriptModel(studio, project.id, "Laptop");
+  assert.deepEqual(listShared(studio, project.id).filter((s) => s.kind === "model").map((s) => s.name).sort(), ["Camera", "HardDisk", "Laptop"]);
+  leaveOutScriptModel(studio, project.id, "Laptop");
   assert.equal(o.approveStage(project.id).stage, "foundation");
   await o.idle();
-  assert.equal(o.approveStage(project.id).stage, "models", "an imported script has no script stage: its models come next");
-  assert.deepEqual(listShared(studio, project.id).filter((s) => s.kind === "model").map((s) => s.name).sort(), ["Camera", "HardDisk", "Laptop"]);
-  assert.equal(listRuns(studio, project.id, { active: true }).length, 0, "nothing is built until the person starts it");
+  assert.deepEqual(listShared(studio, project.id).filter((s) => s.kind === "model").map((s) => [s.name, s.currentVersion]).sort(), [["Camera", 1], ["HardDisk", 1]]);
+  assert.throws(() => putBackScriptModel(studio, project.id, "Laptop"), /settled once the shared parts are built/);
   studio.close();
 });

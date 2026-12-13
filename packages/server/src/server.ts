@@ -39,7 +39,7 @@ import { getRun, readRunLog } from "@studio/core/studio/store/runs";
 import { usageReport } from "@studio/core/studio/usage";
 import { chooseColours, deleteScene, getScene, moveScene, rollbackScene, setTheme, updatePlan } from "@studio/core/studio/store/scenes";
 import { closeSharedRequest } from "@studio/core/studio/store/shared";
-import { shareModel } from "@studio/core/studio/models3d";
+import { leaveOutScriptModel, putBackScriptModel, shareModel } from "@studio/core/studio/models3d";
 import { Orchestrator } from "@studio/core/studio/workflow";
 import { FITS, type Fit, exportFormat, MAX_ZOOM } from "@studio/core/studio/export";
 import { recommendLength } from "@studio/core/studio/length";
@@ -390,6 +390,9 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     refuse(() => ({ run: o.buildModel(getProject(studio, params.project!).id, String(body?.name ?? ""), String(body?.brief ?? "")).id })),
   );
   // Share an approved 3D model with every video of the project, or of the channel.
+  // The 3D models the script names: one can be left off the build list, and put back, until the shared parts are built.
+  route("POST", "/api/projects/:project/models/:name/leave-out", ({ params }) => refuse(() => (leaveOutScriptModel(studio, getProject(studio, params.project!).id, params.name!), { ok: true })));
+  route("POST", "/api/projects/:project/models/:name/put-back", ({ params }) => refuse(() => (putBackScriptModel(studio, getProject(studio, params.project!).id, params.name!), { ok: true })));
   route("POST", "/api/projects/:project/shared/:name/share", async ({ params, body }) => {
     if (body?.to !== "project" && body?.to !== "channel") throw new Refused('Say where to: to is "project" or "channel".');
     const to = body.to as "project" | "channel";

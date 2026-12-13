@@ -151,8 +151,8 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
     });
 
   return (
-    <section className="card new-project">
-      <h2>{story ? "New story" : "New video"}</h2>
+    <div className="new-layout new-project">
+    <section className="card new-main">
       {!story && (
         <div className="start-tabs" role="tablist" aria-label="How the video starts">
           {(
@@ -194,14 +194,17 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             <p className="muted small">Paste it here, whether you wrote it or ChatGPT did. Your narration is kept word for word, and the video is as long as the script. Claude cuts it into chapters and scenes and draws every scene from it, following your visual notes and transitions where the script has them.</p>
             <ScriptBox value={script} onChange={setScript} rows={12} />
           </div>
-          <ScriptFormat />
           <details className="script-more">
             <summary>Anything else Claude should know (optional)</summary>
             <textarea rows={3} value={description} placeholder="Who the video is for, the tone, what to stress. Left empty, Claude goes by the script alone." onChange={(e) => setDescription(e.target.value)} />
           </details>
+          <ScriptFormat compact={script.trim().length > 0} />
         </div>
       )}
-      <div className="row wrap">
+    </section>
+    <aside className="card new-side" aria-label="How it is made">
+      <h3>{story ? "The story" : "The video"}</h3>
+      <div className="new-fields">
         <label>
           <span>
             Title <span className="muted">(optional)</span>
@@ -229,7 +232,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           </label>
         )}
       </div>
-      <div className="new-grid">
+      <div className="new-fields">
         <div className="new-length" style={ownScript ? { display: "none" } : undefined}>
         <label>
           Length
@@ -307,7 +310,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
       )}
       {aspect !== "9:16" && (
         <div className="shorts-option">
-          <div className="row wrap centred shorts-plan" role="radiogroup" aria-label="What to make">
+          <div className="shorts-plan" role="radiogroup" aria-label="What to make">
             <strong>Make</strong>
             {(
               [
@@ -341,7 +344,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           )}
         </div>
       )}
-      <div className="row wrap centred new-actions">
+      <div className="new-actions">
         {story ? (
           <>
             <button className="btn btn-primary" disabled={busy || !ready} onClick={() => create(false)}>
@@ -352,7 +355,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
                 Start with the outline
               </button>
             )}
-            <span className="muted small grow">
+            <span className="muted small">
               The story is created and opens on its Cast step: add your .blend files there, then start the outline. {group ? "“Start with the outline” is for a project whose shared cast is already in place." : ""}
             </span>
           </>
@@ -364,12 +367,13 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             <label className="check">
               <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} /> Start the outline straight away
             </label>
-            <span className="muted small grow">{startNow ? "Claude writes the outline now. Nothing is built until you approve it." : "The video waits on its setup steps: add research, files and settings, then start the outline so Claude plans from them."}</span>
+            <span className="muted small">{startNow ? "Claude writes the outline now. Nothing is built until you approve it." : "The video waits on its setup steps: add research, files and settings, then start the outline so Claude plans from them."}</span>
           </>
         )}
       </div>
-      {runner === "mock" && <p className="notice">The studio is running with the stand-in runner, which writes a fixed sample plan instead of calling Claude.</p>}
-    </section>
+      {runner === "mock" && <p className="notice small">The studio is running with the stand-in runner, which writes a fixed sample plan instead of calling Claude.</p>}
+    </aside>
+    </div>
   );
 }
 

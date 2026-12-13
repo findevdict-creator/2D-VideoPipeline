@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { getProject } from "../store/projects.js";
 import { listShared } from "../store/shared.js";
+import { listChapters } from "../store/chapters.js";
 import type { Studio } from "../studio.js";
 import { screenplayLines } from "../script.js";
 import { callTool, type ToolContext } from "../tools/index.js";
@@ -254,6 +255,11 @@ export class MockStudioRunner implements StudioRunner {
       }
       case "bible": {
         await call("document_read", { kind: "outline" });
+        // Asked to suggest styles with the style guide: the same pattern as with the outline.
+        const chapterList = listChapters(studio, project.id);
+        if (project.settings.styles.suggestPerChapter && project.aspect !== "9:16" && !project.shortOf && project.mode !== "story" && !chapterList.some((c) => c.styleTag || c.filmStyle)) {
+          await call("chapter_styles", { chapters: chapterList.map((c, i) => ({ position: c.position, tag: i === 0 ? "Question" : i % 2 ? "Maths" : "History", ...(i === 0 ? {} : { style: i % 2 ? "chalkboard" : "newsreel" }) })) });
+        }
         for (const ref of info.references as { assetId: string; kind?: string }[]) await call(ref.kind === "video" ? "reference_keyframes" : "asset_view", { assetId: ref.assetId });
         await call("theme_set", {
           theme: {
@@ -283,7 +289,8 @@ export class MockStudioRunner implements StudioRunner {
         const listed = (await call("shared_list")).shared as { name: string; kind?: string }[];
         // Asked to change one component that is already built: only that one is saved again.
         const only = req.run.targetId ? listShared(studio, project.id).find((s) => s.id === req.run.targetId)?.name : undefined;
-        const shared = only ? listed.filter((s) => s.name === only) : listed;
+        // Without a target, the 3D models are left to the runs that build them, one each.
+        const shared = only ? listed.filter((s) => s.name === only) : listed.filter((s) => s.kind !== "model");
         for (const item of shared) {
           if (item.kind === "model") {
             await call("model_save", { name: item.name, code: modelCode(notes), notes: notes ?? "First version" });

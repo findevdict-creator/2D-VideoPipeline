@@ -202,13 +202,19 @@ export interface ModelPlan {
   build: string[];
   /** What the script leaves unclear about them. Advice: nothing waits on it. */
   problems: string[];
+  /** Those the script names that the person chose not to have built. They are in none of the lists above. */
+  leftOut: ScriptModel[];
 }
 
 /** What the script asks for, set against what the video has. Changes nothing. */
 export function modelPlan(studio: Studio, projectId: string): ModelPlan {
   const text = scriptForModels(studio, projectId);
-  if (!text) return { models: [], reused: [], build: [], problems: [] };
-  const { models, problems } = scriptModels(text);
+  if (!text) return { models: [], reused: [], build: [], problems: [], leftOut: [] };
+  const named = scriptModels(text);
+  const out = new Set(listLeftOut(studio, projectId).map((n) => n.toLowerCase()));
+  const models = named.models.filter((m) => !out.has(m.name.toLowerCase()));
+  const leftOut = named.models.filter((m) => out.has(m.name.toLowerCase()));
+  const problems = named.problems;
   const reused: ModelPlan["reused"] = [];
   const build: string[] = [];
   for (const m of models) {
@@ -217,13 +223,53 @@ export function modelPlan(studio: Studio, projectId: string): ModelPlan {
     if (asset) reused.push({ name: m.name, assetId: asset.id, label: asset.label });
     else build.push(m.name);
   }
-  return { models, reused, build, problems };
+  return { models, reused, build, problems, leftOut };
+}
+
+const listLeftOut = (studio: Studio, projectId: string) => studio.db.all<{ name: string }>("SELECT name FROM model_left_out WHERE project_id = ?", [projectId]).map((r) => r.name);
+
+/** Until the shared parts are built, the person can still choose which of the script's 3D models are made. */
+const CHOOSING: string[] = ["outline", "script", "bible", "models"];
+
+/**
+ * Leave a model the script names off the build list, without changing the script. Scenes that
+ * show it are then drawn without it. One already built stays: scenes may load it.
+ */
+export function leaveOutScriptModel(studio: Studio, projectId: string, name: string): void {
+  const project = getProject(studio, projectId);
+  if (!CHOOSING.includes(project.stage)) throw new Error("The 3D models are settled once the shared parts are built. To drop one now, change the script.");
+  const part = findShared(studio, projectId, name);
+  if (part?.kind === "model" && part.currentVersion > 0) throw new Error(`${name} is already built. It stays, so the scenes that load it keep working.`);
+  if (!scriptModels(scriptForModels(studio, projectId) ?? "").models.some((m) => m.name.toLowerCase() === name.toLowerCase())) throw new Error(`The script names no 3D model called ${name}.`);
+  studio.db.run("INSERT OR IGNORE INTO model_left_out (project_id, name, left_at) VALUES (?, ?, ?)", [projectId, name, nowIso()]);
+  if (part?.kind === "model") leaveOutModel(studio, projectId, part.name);
+  studio.emit("shared.changed", { projectId, data: { name } });
+}
+
+/** Put a model that was left out back on the list. At the 3D models stage it is listed at once. */
+export function putBackScriptModel(studio: Studio, projectId: string, name: string): void {
+  const project = getProject(studio, projectId);
+  if (!CHOOSING.includes(project.stage)) throw new Error("The 3D models are settled once the shared parts are built. To add one now, build it under 3D models.");
+  studio.db.run("DELETE FROM model_left_out WHERE project_id = ? AND lower(name) = lower(?)", [projectId, name]);
+  if (project.stage === "models") planScriptModels(studio, projectId);
+  studio.emit("shared.changed", { projectId, data: { name } });
 }
 
 /** True when the video's script names 3D models and they can be built here: the video then stops at its "models" stage. */
 export function needsModelStage(studio: Studio, projectId: string): boolean {
   if (getProject(studio, projectId).mode === "story") return false;
   return modelBuilding(studio).ready && modelPlan(studio, projectId).models.length > 0;
+}
+
+/** True when the script names 3D models that are not built and approved yet: the video still has its "models" stage ahead of it. */
+export function modelsOpen(studio: Studio, projectId: string): boolean {
+  if (!needsModelStage(studio, projectId)) return false;
+  return modelPlan(studio, projectId).build.some((name) => findShared(studio, projectId, name)?.status !== "approved");
+}
+
+/** True while shared components or characters wait to be built or approved: the 3D models then come before them. */
+export function partsToBuild(studio: Studio, projectId: string): boolean {
+  return listShared(studio, projectId).some((s) => s.kind !== "model" && s.status !== "approved");
 }
 
 /**

@@ -9,9 +9,11 @@ export const SCRIPT_PROMPT = `Write the complete narration script for this video
 - One paragraph per thought, one to three sentences each, with an empty line between paragraphs.
 - Directly under each paragraph, one line in square brackets starting with "Visual:" that says what is on screen while it is spoken. The video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. When something returns later, call it by the same name each time.
 - Start each chapter with a line "## " and a short title, with no number.
-- "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
+- A sound line is optional, and most paragraphs have none. Add one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd, as a line under the paragraph: [Sound: what is heard in a few plain words | start, end or a number of seconds | low, medium or high]. No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
-- Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.`;
+- Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.
+- 3D models are optional. A real object that comes back in several scenes and is worth seeing in 3D, such as a machine, a device, a vehicle, a building or a planet, gets a line under the paragraph that shows it: [3D: Name | what it is, what it looks like and its size | parts: the pieces scenes move | animations: the movements scenes play]. Name it in PascalCase, describe it the first time, and after that write [3D: Name]. Suggest only what truly recurs, at most about five, and no realistic people, faces or animals.
+- Cartoon cast is optional. Where a scene is a cartoon with a character, a set or a prop that comes back, add a line under its paragraph: [Cast: Name | character, set or prop | how it looks and what it is like]. Describe it the first time, and after that write [Cast: Name]. Something with a [3D: ...] line is not cast as well.`;
 
 const EXAMPLE = `## The quiet cabin
 
@@ -36,11 +38,15 @@ export const JSON_PROMPT = `Write the complete script for this video and output 
           "visual": "What is on screen and what moves while it is said.",
           "endsOn": "The last frame: each thing on screen and where it sits.",
           "transition": "cut",
-          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" }
+          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" },
+          "models": ["ObjectName"]
         }
       ]
     }
-  ]
+  ],
+  "models": {
+    "ObjectName": { "describe": "What the object is, what it looks like and its size", "parts": ["PartScenesMove"], "animations": ["MovementScenesPlay"] }
+  }
 }
 
 Rules:
@@ -51,6 +57,7 @@ Rules:
 - "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
+- "models" is optional: leave it out, and leave out "models" on every scene, unless a real object that comes back in several scenes should be seen in 3D, such as a machine, a device, a vehicle, a building or a planet. Name each object in PascalCase, describe it once in the top-level "models", and list it on each scene that shows it. Suggest only what truly recurs, at most about five, and no realistic people, faces or animals.
 - Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.`;
 
 const JSON_EXAMPLE = `{
@@ -139,11 +146,13 @@ function AskWay({ number, name, tag, children, prompt, copy }: { number: number;
  * The help under the script box, in two parts that are kept apart: how to have ChatGPT write
  * the script, with the two requests to copy, and the format itself for a script written by hand.
  */
-export function ScriptFormat() {
+export function ScriptFormat(_: { compact?: boolean } = {}) {
   return (
     <>
-      <section className="ask-chatgpt">
-        <h3>No script yet? Have ChatGPT write it</h3>
+      <details className="ask-chatgpt">
+        <summary>
+          <strong>No script yet? Have ChatGPT write it</strong> <span className="muted small">· copy a request, paste it into ChatGPT, paste the answer above</span>
+        </summary>
         <p className="small">
           There are <strong>two ways</strong> to ask, and you need only one. Plan the video with ChatGPT first, then copy one of these requests, paste it into the same chat, and paste its answer into <strong>Your script</strong> above. In the
           request, replace <code>[N]</code> with the number of words you want: 150 words is one minute.
@@ -156,7 +165,7 @@ export function ScriptFormat() {
             ChatGPT writes paragraphs of narration with a <code>[Visual: …]</code> line under each. Easier to read and to change by hand. Claude chooses how the scenes join.
           </AskWay>
         </div>
-      </section>
+      </details>
       <details className="script-more">
         <summary>Writing it by hand? The two formats the studio reads</summary>
         <p className="small muted">This is only about how a script is laid out. Whichever you use, it goes in the same box above.</p>
