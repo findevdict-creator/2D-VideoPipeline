@@ -1,12 +1,13 @@
 /**
  * The script: the whole narration written as one piece, a section per chapter, and approved
  * before any scene is planned. Scene lists are then cut from it, so the chapters read as one
- * video. A video can skip it (settings.script.fullFirst), and one with a single chapter does.
+ * video. Every video has one, except a Short of a single chapter.
  */
 import { isShortVideo } from "./store/styles.js";
 import type { Studio } from "./studio.js";
 import { listChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument } from "./store/documents.js";
+import { listScenes, sceneNarration } from "./store/scenes.js";
 import type { Project } from "./store/projects.js";
 import { paragraphModels, withoutModelLines } from "./scriptModels.js";
 import { namesMadeAs } from "./characters.js";
@@ -24,7 +25,7 @@ const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, 
 const sameTitle = (a: string, b: string) => words(a).join(" ") === words(b).join(" ");
 
 /**
- * Whether this video gets a script stage: unless it is switched off, every video does, however
+ * Whether this video gets a script stage: every video does, however
  * many chapters it has, because the Characters list, the style guide and the 3D models are made
  * from the script. A Short of one chapter still writes its words with its scene list: it is drawn
  * with a look and characters that are settled before it.
@@ -32,8 +33,22 @@ const sameTitle = (a: string, b: string) => words(a).join(" ") === words(b).join
 export function scriptFirst(studio: Studio, project: Project): boolean {
   // A story's script is its screenplay, which the shots are cut from however short the story is.
   if (project.mode === "story") return true;
-  if (!project.settings.script.fullFirst) return false;
+  if (studio.config.skipScriptStage) return false;
   return !isShortVideo(project) || listChapters(studio, project.id).length > 1;
+}
+
+/**
+ * The narration a video's scene lists say now, as a script: a section per chapter, a paragraph
+ * per scene. For a video that went without a script stage, so that its words can be changed
+ * the way a script is. Undefined when no scene has narration.
+ */
+export function scriptFromScenes(studio: Studio, project: Project): string | undefined {
+  const scenes = listScenes(studio, project.id);
+  const sections = listChapters(studio, project.id)
+    .map((c) => ({ title: c.title, paragraphs: scenes.filter((s) => s.chapterId === c.id).map((s) => sceneNarration(studio, s).trim()).filter(Boolean) }))
+    .filter((c) => c.paragraphs.length);
+  if (!sections.length) return undefined;
+  return `# ${project.title}\n\n${sections.map((c) => `## ${c.title}\n\n${c.paragraphs.join("\n\n")}`).join("\n\n")}\n`;
 }
 
 /** One line of a screenplay: something said, or something that happens. */

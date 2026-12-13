@@ -60,7 +60,6 @@ Usage:
   npm run studio -- start <project> --skip-research  start the outline without the research proposals and brief not yet decided on
   npm run studio -- reopen-outline <project>         go back to the outline while no scene is built; approving it has what follows written again
   npm run studio -- keep-outline <project>           take a reopening back while the outline is untouched
-  npm run studio -- skip-script <project>            leave the script stage without a script: each chapter's narration is written with its scene list
   npm run studio -- approve-chapter <project> <number>   approve one chapter's scene list and build its scenes
   npm run studio -- approve-scene <project> <scene|all>
   npm run studio -- revise <project> <scene> --notes "<what to change>"
@@ -324,15 +323,6 @@ async function run(
       if (shorts) console.log(`Its ${shorts === 1 ? "Short stays as it is" : `${shorts} Shorts stay as they are`}.`);
       console.log(`Change it with "start ${project.slug} --notes ...", approve it with "approve ${project.slug}", or take this back with "keep-outline ${project.slug}" while it is untouched.`);
     }
-    printStatus(studio, o, project.id);
-    o.stop();
-    return;
-  }
-  if (command === "skip-script") {
-    const project = getProject(studio, required(rest[0], "project"));
-    const o = new Orchestrator(studio);
-    console.log(`Skipped the script. The project is now at: ${o.skipScript(project.id).stage}`);
-    await follow(studio, o, project.id);
     printStatus(studio, o, project.id);
     o.stop();
     return;

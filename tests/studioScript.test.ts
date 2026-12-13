@@ -5,6 +5,7 @@ import { projectSnapshot } from "../packages/server/src/snapshot.js";
 import { coherenceBrief, coherenceReport, coherenceStatus, getCoherenceCheck, parseCoherenceCheck } from "../packages/core/src/studio/coherence.js";
 import { MockStudioRunner } from "../packages/core/src/studio/runs/mock.js";
 import { systemPrompt } from "../packages/core/src/studio/runs/prompts.js";
+import { changeSettings } from "../packages/core/src/studio/settings.js";
 import { approvedScript, chapterScript, scriptKept, scriptProblems, scriptSections, SCRIPT_KEPT_MIN } from "../packages/core/src/studio/script.js";
 import { listChapters } from "../packages/core/src/studio/store/chapters.js";
 import { latestDocument } from "../packages/core/src/studio/store/documents.js";
@@ -153,43 +154,44 @@ test("a scene list that strays from the approved script is refused, unless the p
   o.stop();
 });
 
-test("a video skips the script when that is switched off or when the person skips it, and one chapter still has one", async () => {
-  // Switched off: straight to the scene lists, each chapter writing its own words.
-  const quick = await tempStudio();
-  const qo = new NoRenderOrchestrator(quick, new MockStudioRunner());
-  const off = await pastSharedParts(quick, qo, 240);
-  assert.equal(off.stage, "chapters");
-  assert.equal(latestDocument(quick, off.project.id, "script"), undefined);
-  assert.equal(projectSnapshot(quick, qo, off.project.slug).scriptFirst, false);
-  assert.ok(listScenes(quick, off.project.id).length > 0);
-  // The same switch, set for one video.
-  const own = await pastSharedParts(quick, qo, 240, { script: { fullFirst: true } });
-  assert.equal(own.stage, "script");
-  assert.throws(() => qo.skipScript(off.project.id), /only be skipped while it is the stage/);
-  qo.stop();
-
+test("every video writes its script, and one made without it turns its narration into its script when changed", async () => {
   const studio = await tempStudio(SCRIPT_FIRST);
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
+  // The old switch is gone: a video that still carries it off has its script written first all the same.
+  const old = await pastSharedParts(studio, o, 240, { script: { fullFirst: false } });
+  assert.equal(old.stage, "script");
+  assert.throws(() => changeSettings(studio, { level: "video", id: old.project.id }, { set: { "script.fullFirst": false } }), /no setting called/);
   // One chapter still has its script written first: the characters, the style guide and the 3D models are made from it.
   const short = await pastSharedParts(studio, o, 60);
   assert.equal(listChapters(studio, short.project.id).length, 1);
   assert.equal(short.stage, "script");
   assert.equal(projectSnapshot(studio, o, short.project.slug).scriptFirst, true);
-
-  // Skipped once the stage is reached: the draft stays unapproved and nothing is cut from it.
-  const skipped = await pastSharedParts(studio, o, 240);
-  assert.equal(skipped.stage, "script");
-  // Skipped before the look: the style guide and the shared parts are made, then the scene lists, which write their own words.
-  assert.equal(o.skipScript(skipped.project.id).stage, "bible");
-  await o.idle();
-  assert.equal(o.approveStage(skipped.project.id).stage, "foundation");
-  await o.idle();
-  assert.equal(o.approveStage(skipped.project.id).stage, "chapters");
-  await o.idle();
-  assert.equal(approvedScript(studio, skipped.project.id), undefined);
-  assert.equal(listChapters(studio, skipped.project.id).every((c) => c.status === "script_review"), true);
-  assert.match(sceneNarration(studio, listScenes(studio, skipped.project.id)[0]!), /Here is a question worth asking/);
   o.stop();
+
+  // A video made before every video had a script: its words are only in its scene lists.
+  const before = await tempStudio();
+  const bo = new NoRenderOrchestrator(before, new MockStudioRunner());
+  const made = await pastSharedParts(before, bo, 240);
+  assert.equal(made.stage, "chapters");
+  assert.equal(latestDocument(before, made.project.id, "script"), undefined);
+  const id = made.project.id;
+  for (const c of listChapters(before, id)) bo.approveChapter(c.id);
+  await bo.idle();
+  const revision = projectSnapshot(before, bo, made.project.slug).scriptRevision;
+  assert.deepEqual([revision.canRevise, revision.fromScenes], [true, true]);
+
+  // Asking for a change first puts the narration together, word for word, as the approved script; the change waits on top of it.
+  const said = listChapters(before, id).map((c) => listScenes(before, id, c.id).map((s) => sceneNarration(before, s)).join(" "));
+  bo.reviseScript(id, "Open on the glass furnace.");
+  await bo.idle();
+  const first = latestDocument(before, id, "script", { approvedOnly: true })!;
+  assert.deepEqual([first.version, first.createdBy], [1, "scene-lists"]);
+  const sections = approvedScript(before, id)!.sections;
+  assert.deepEqual(sections.map((s) => s.title), listChapters(before, id).map((c) => c.title));
+  assert.deepEqual(sections.map((s) => s.text.replace(/\s+/g, " ")), said);
+  const after = projectSnapshot(before, bo, made.project.slug).scriptRevision;
+  assert.deepEqual([after.fromScenes, after.approvedVersion, after.pending?.version], [false, 1, 2]);
+  bo.stop();
 });
 
 test("the narration is read for coherence by itself once every scene list is written, and goes out of date when it changes", async () => {
@@ -294,7 +296,7 @@ test("an approved script can still be changed: the new version waits, and only t
   await o.idle();
   assert.equal(getProject(studio, project.id).stage, "scenes");
   assert.equal(approvedScript(studio, project.id)!.version, 2, "the scenes still follow the approved version");
-  assert.deepEqual(projectSnapshot(studio, o, project.slug).scriptRevision, { canRevise: true, approvedVersion: 2, pending: { version: 3, recut: [3] } });
+  assert.deepEqual(projectSnapshot(studio, o, project.slug).scriptRevision, { canRevise: true, fromScenes: false, approvedVersion: 2, pending: { version: 3, recut: [3] } });
   assert.deepEqual(listChapters(studio, project.id).map((c) => c.status), Array(3).fill("in_production"));
 
   // Approved: only the chapter whose words changed is cut again, and it comes back for approval.
@@ -324,12 +326,5 @@ test("an approved script can still be changed: the new version waits, and only t
   assert.equal((await callTool({ studio, projectId: project.id, run, log: () => {} }, "scenes_propose", { scenes: list })).output.saved, true);
   assert.equal(sceneNarration(studio, listScenes(studio, project.id, chapters[0]!.id)[0]!), sceneNarration(studio, first), "a list changed on notes keeps a built scene as it was, as before");
 
-  // A video without a script has nothing of the kind to change.
-  const plain = await tempStudio();
-  const po = new NoRenderOrchestrator(plain, new MockStudioRunner());
-  const quick = await pastSharedParts(plain, po, 240);
-  assert.throws(() => po.reviseScript(quick.project.id, "Change it."), /no approved script to change/);
-  assert.equal(projectSnapshot(plain, po, quick.project.slug).scriptRevision.canRevise, false);
-  po.stop();
   o.stop();
 });

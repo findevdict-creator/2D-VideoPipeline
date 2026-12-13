@@ -307,6 +307,12 @@ export interface PipelineConfig {
   studio: StudioConfig;
   /** Defaults for the studio's layered settings, as given under "settings" in the config file. */
   settings: Record<string, unknown>;
+  /**
+   * Only for the test suite: videos go without a script stage, so tests about something else
+   * stay short. Never read from the config file or the environment; every real video writes
+   * and approves its full script.
+   */
+  skipScriptStage?: boolean;
 }
 
 export type ConfigOverrides = Partial<Omit<PipelineConfig, "voice" | "render" | "animator" | "studio">> & {
@@ -387,6 +393,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): PipelineConfig {
 
   return {
     runner,
+    skipScriptStage: overrides.skipScriptStage === true,
     // Pinned so a Claude Code default that needs extra usage credits does not stop the run.
     model: overrides.model ?? process.env.PIPELINE_MODEL ?? file.model ?? "opus",
     modelOverride: (overrides.modelOverride ?? overrides.model ?? process.env.PIPELINE_MODEL) || undefined,

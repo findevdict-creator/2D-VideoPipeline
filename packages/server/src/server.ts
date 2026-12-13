@@ -618,13 +618,6 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
   );
   route("DELETE", "/api/projects/:project/own-script", ({ params }) => refuse(() => ({ stage: removeOwnScript(studio, getProject(studio, params.project!).id).stage })));
   route("POST", "/api/projects/:project/own-script/flags/:flag", ({ params, body }) => refuse(() => ({ accepted: acceptFlag(studio, getProject(studio, params.project!).id, params.flag!, body?.accepted !== false).accepted })));
-  route("POST", "/api/projects/:project/script/skip", ({ params }) => {
-    try {
-      return { stage: o.skipScript(getProject(studio, params.project!).id).stage };
-    } catch (err) {
-      throw new Refused((err as Error).message);
-    }
-  });
   route("POST", "/api/projects/:project/script/revise", ({ params, body }) => {
     try {
       return { run: o.reviseScript(getProject(studio, params.project!).id, notes(body)).id };
