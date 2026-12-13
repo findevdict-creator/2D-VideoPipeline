@@ -153,7 +153,7 @@ test("a scene list that strays from the approved script is refused, unless the p
   o.stop();
 });
 
-test("a video skips the script when that is switched off, when it has one chapter, or when the person skips it", async () => {
+test("a video skips the script when that is switched off or when the person skips it, and one chapter still has one", async () => {
   // Switched off: straight to the scene lists, each chapter writing its own words.
   const quick = await tempStudio();
   const qo = new NoRenderOrchestrator(quick, new MockStudioRunner());
@@ -165,19 +165,20 @@ test("a video skips the script when that is switched off, when it has one chapte
   // The same switch, set for one video.
   const own = await pastSharedParts(quick, qo, 240, { script: { fullFirst: true } });
   assert.equal(own.stage, "script");
+  assert.throws(() => qo.skipScript(off.project.id), /only be skipped while it is the stage/);
   qo.stop();
 
   const studio = await tempStudio(SCRIPT_FIRST);
   const o = new NoRenderOrchestrator(studio, new MockStudioRunner());
-  // One chapter has no joins to hold together.
+  // One chapter still has its script written first: the characters, the style guide and the 3D models are made from it.
   const short = await pastSharedParts(studio, o, 60);
   assert.equal(listChapters(studio, short.project.id).length, 1);
-  assert.equal(short.stage, "chapters");
+  assert.equal(short.stage, "script");
+  assert.equal(projectSnapshot(studio, o, short.project.slug).scriptFirst, true);
 
   // Skipped once the stage is reached: the draft stays unapproved and nothing is cut from it.
   const skipped = await pastSharedParts(studio, o, 240);
   assert.equal(skipped.stage, "script");
-  assert.throws(() => o.skipScript(short.project.id), /only be skipped while it is the stage/);
   // Skipped before the look: the style guide and the shared parts are made, then the scene lists, which write their own words.
   assert.equal(o.skipScript(skipped.project.id).stage, "bible");
   await o.idle();

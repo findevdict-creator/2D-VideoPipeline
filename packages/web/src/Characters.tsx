@@ -192,9 +192,25 @@ function NewCharacter({ snap }: { snap: Snapshot }) {
 }
 
 /** At the script stage: a line on the list Claude wrote with the script, which is approved with it. */
-export function CharactersSummary({ snap }: { snap: Snapshot }) {
+export function CharactersSummary({ snap, page = false }: { snap: Snapshot; page?: boolean }) {
   const { list } = snap.characters;
   if (!list.length) return null;
+  const link = `/p/${encodeURIComponent(snap.project.slug)}/characters`;
+  const by2 = (m: MadeAs) => list.filter((c) => c.madeAs === m).map((c) => c.name);
+  // On the Script page, at every stage: what the script leads to, and where it is changed.
+  if (page)
+    return (
+      <section className="card characters-summary">
+        <p>
+          <strong>Characters from this script.</strong>{" "}
+          {MADE_AS.filter((m) => by2(m.id).length)
+            .map((m) => `${madeLabel(m.id, by2(m.id).length)}: ${by2(m.id).join(", ")}`)
+            .join("; ")}
+          . <Link to={link}>{snap.characters.open ? "See or change the list" : "See the list"}</Link>
+          {snap.project.stage === "script" ? ". It is approved with the script." : "."}
+        </p>
+      </section>
+    );
   const by = (m: MadeAs) => list.filter((c) => c.madeAs === m).map((c) => c.name);
   return (
     <div className="characters-summary">

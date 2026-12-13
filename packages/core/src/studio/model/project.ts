@@ -343,7 +343,7 @@ export const ProjectSettingsSchema = z.object({
       /**
        * Write the whole narration as one piece and have it approved before any scene is planned,
        * so the chapters read as one video. Off: each chapter's narration is written with its scene
-       * list, which is quicker. A video of a single chapter skips the step either way.
+       * list, which is quicker. A Short of a single chapter skips the step either way.
        */
       fullFirst: z.boolean().default(true),
     })
