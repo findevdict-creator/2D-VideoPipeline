@@ -1921,7 +1921,7 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
       ) : (
         <>
           <p className="muted lead">
-            Things that appear in more than one scene are built once, here, before the script. Every scene then draws them the same way. A character is built with fixed proportions and colours and a set of poses and expressions; scenes can only
+            Things that appear in more than one scene are built once, here, before any scene: those made as 2D parts on the <Link to={`${base}/characters`}>Characters</Link> list, and the components the style guide plans. Every scene then draws them the same way. A character is built with fixed proportions and colours and a set of poses and expressions; scenes can only
             place and pose it.
           </p>
           {!w.story && (
