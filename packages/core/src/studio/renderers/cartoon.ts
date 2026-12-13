@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { BLENDER_DIR } from "../../paths.js";
 import { findCast, lineTimes, sceneMouths, type CastMember, type LineWord } from "../cartoon.js";
+import { findShared } from "../store/shared.js";
 import { isNarrator, NARRATOR, type Line, type SceneType } from "../model/scene.js";
 import type { Studio } from "../studio.js";
 import { blenderStatus, BlenderRenderer, eeveeWorks, type BlenderEngine } from "./blender.js";
@@ -54,7 +55,15 @@ export class CartoonRenderer extends BlenderRenderer {
     const problems: string[] = [];
     for (const name of names) {
       const member = findCast(ctx.studio, ctx.project.id, name);
-      if (!member) problems.push(`cast: there is nobody and nothing called "${name}" in this video's cast. cast_list shows who there is.`);
+      if (!member) {
+        // A shared 2D part is drawn in React for 2D scenes; a cartoon shot needs a Grease Pencil drawing of it.
+        const shared = findShared(ctx.studio, ctx.project.id, name);
+        problems.push(
+          shared && shared.kind !== "model"
+            ? `cast: "${shared.name}" is a shared 2D part, not a Grease Pencil drawing, so a cartoon shot cannot put it on a stage. The person can have Claude draw it as a cast member under Cast ("Draw it after a shared part"), approve it, and build this shot again.`
+            : `cast: there is nobody and nothing called "${name}" in this video's cast. cast_list shows who there is. The person can add a Grease Pencil file, or have Claude draw one, under Cast.`,
+        );
+      }
       else if (!member.card.approved) problems.push(`cast: the person has not approved ${member.card.name}'s card yet, so it cannot go on a stage.`);
       else members.push(member);
     }

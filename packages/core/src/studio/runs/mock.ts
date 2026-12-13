@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { DRAWING_EXAMPLE } from "../../paths.js";
+import { castOfTarget } from "../castDraw.js";
 import { getProject } from "../store/projects.js";
 import { listShared } from "../store/shared.js";
 import { listChapters } from "../store/chapters.js";
@@ -209,6 +211,19 @@ export class MockStudioRunner implements StudioRunner {
     const notes = req.run.payload.notes;
     const info = await call("project_get");
     let text = "";
+
+    // A run that draws one Grease Pencil cast member: the example character, or a simple prop or set.
+    const drawing = req.run.targetKind === "foundation" ? castOfTarget(req.run.targetId) : undefined;
+    if (drawing) {
+      const request = req.run.payload.cast;
+      if (request?.from) await call("shared_get", { name: request.from });
+      const role = request?.role ?? "character";
+      const code = role === "character" ? fs.readFileSync(DRAWING_EXAMPLE, "utf8") : role === "set" ? SAMPLE_SET : SAMPLE_PROP;
+      const drawn = await call("cast_draw", { name: drawing, code, description: `${request?.brief ?? drawing}`.slice(0, 600) });
+      text = `Drew ${drawing} with Grease Pencil (version ${drawn.version})${request?.from ? `, after the shared part ${request.from}` : ""}.`;
+      req.onLog("text", text);
+      return { text, sessionId, costUsd: 0, durationMs: this.delayMs };
+    }
 
     if (project.mode === "story" && ["outline", "bible", "foundation", "script", "chapter", "scene"].includes(req.run.targetKind)) {
       text = await this.story(studio, req, call, info);
@@ -686,3 +701,27 @@ export default function Thumbnail() {
 }
 `;
 }
+
+/** The stand-in's prop: a small kite. */
+const SAMPLE_PROP = `def build(d):
+    red = d.paint("kite", fill="#DC2626")
+    kite = d.layer("Kite")
+    kite.shape([(0.0, 0.0), (0.25, 0.35), (0.0, 0.8), (-0.25, 0.35)], red)
+    kite.line([(0.0, 0.0), (0.0, 0.8)])
+    kite.line([(-0.25, 0.35), (0.25, 0.35)])
+`;
+
+/** The stand-in's set: sky, a hill and the ground, with three places to stand. */
+const SAMPLE_SET = `def build(d):
+    sky = d.paint("sky", fill="#BAE6FD", line=None)
+    hill = d.paint("hill", fill="#86EFAC", line=None)
+    ground = d.paint("ground", fill="#22C55E", line=None)
+    back = d.layer("Sky")
+    back.box(0, 4.0, 24, 12, sky)
+    hills = d.layer("Hills")
+    hills.ellipse(-4, 0.4, 7, 2.4, hill)
+    hills.ellipse(5, 0.2, 8, 2.0, hill)
+    floor = d.layer("Ground")
+    floor.box(0, -1.6, 24, 3.2, ground)
+    d.spot("tree", -4.5)
+`;
