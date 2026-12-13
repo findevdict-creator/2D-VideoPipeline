@@ -604,6 +604,7 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     }),
   );
   // Go back to the outline of a video whose scenes are not built yet, or take that back while the outline is untouched.
+  route("POST", "/api/projects/:project/look/redo", ({ params }) => refuse(() => o.redoLook(getProject(studio, params.project!).id)));
   route("POST", "/api/projects/:project/outline/reopen", ({ params }) => refuse(() => ({ stage: o.reopenOutline(getProject(studio, params.project!).id).stage })));
   route("POST", "/api/projects/:project/outline/keep", ({ params }) => refuse(() => ({ stage: o.keepOutline(getProject(studio, params.project!).id).stage })));
   // ---------- The person's own script: given before the outline, kept word for word after it ----------

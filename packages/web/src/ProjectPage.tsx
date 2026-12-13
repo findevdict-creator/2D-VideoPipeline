@@ -1031,7 +1031,10 @@ function StyleGuidePage({ snap }: { snap: Snapshot }) {
               <LookSwitch snap={snap} />
             </section>
           </div>
-          <div>{!w.story && <FilmStyles snap={snap} />}</div>
+          <div>
+            {!w.story && <FilmStyles snap={snap} />}
+            <RedoLook snap={snap} />
+          </div>
         </div>
       )}
       {tab === "voice" && <Voice snap={snap} />}
@@ -1051,6 +1054,35 @@ function StyleGuidePage({ snap }: { snap: Snapshot }) {
 }
 
 /**
+ * After the video's style changed: the style guide is written again in it and the shared parts
+ * are built again, while the script stays. Only while no scene is built.
+ */
+function RedoLook({ snap }: { snap: Snapshot }) {
+  const confirm = useConfirm();
+  const [busy, act] = useAction();
+  const { redoLook, project } = snap;
+  if (!redoLook.allowed) return null;
+  const style = redoLook.style;
+  const ask = async () => {
+    const what = listOf(redoLook.redo);
+    const kept = redoLook.redo.some((r) => r.startsWith("the scene list")) ? " Scene lists are cut again from the script." : "";
+    if (!(await confirm(`Make the look of “${project.title}” again in ${style}?\n\n${what.charAt(0).toUpperCase()}${what.slice(1)} ${redoLook.redo.length === 1 ? "is" : "are"} made again, one after the other, and each waits for your approval as before.${kept}\n\nYour script, outline, research, assets, 3D models and cast are kept, and so are the earlier versions of the style guide and the shared parts.`))) return;
+    void act(() => api.redoLook(project.slug), "Claude is writing the style guide again in the new style");
+  };
+  return (
+    <section className="card">
+      <h3>Make the look again</h3>
+      <p className="muted">
+        Changed the style? No scene is built yet, so {listOf(redoLook.redo)} can be made again in {style}. Your script stays as it is.
+      </p>
+      <button className="btn" disabled={busy || snap.stage.running > 0} onClick={ask}>
+        Make the look again
+      </button>
+    </section>
+  );
+}
+
+/**
  * The film style of the video and of each chapter, before any scene is drawn. Claude can
  * suggest a style for each chapter from the script; the person confirms or changes each one.
  */
@@ -1066,7 +1098,7 @@ function FilmStyles({ snap }: { snap: Snapshot }) {
       <h3>Film styles</h3>
       <label className="setting-inline">
         <span className="muted small">The video's own style</span>
-        <StylePicker id="video-style" value={filmStyles.video} disabled={busy || drawn} onChange={(id) => void act(() => settingsApi.change("video", project.id, { set: { "theme.filmStyle": id } }), "Style changed")} />
+        <StylePicker id="video-style" value={filmStyles.video} disabled={busy || drawn} onChange={(id) => void act(() => settingsApi.change("video", project.id, { set: { "theme.filmStyle": id } }), snap.redoLook.allowed ? "Style changed. To have the style guide and shared parts made again in it, use “Make the look again” below." : "Style changed")} />
       </label>
       {drawn && <p className="muted small">Scenes are already drawn, so the video's style is fixed. A chapter's style can still be changed below; its scenes are then drawn again.</p>}
       {filmStyles.mixable && (

@@ -6,6 +6,8 @@ import { type Asset, assetUsage, findAsset, listAssets, listProjectReferences, l
 import { listChapters } from "@studio/core/studio/store/chapters";
 import { chapterStyleId, isShortVideo, MAX_STYLES, sceneStyleId, usedStyles } from "@studio/core/studio/store/styles";
 import { listDocuments, readDocument } from "@studio/core/studio/store/documents";
+import { filmStyle } from "@studio/core/studio/model/filmStyle";
+import { redoLookInfo } from "@studio/core/studio/redoLook";
 import { reopenInfo } from "@studio/core/studio/reopen";
 import { getResearch, researchHome, researchInfo, researchPending } from "@studio/core/studio/research";
 import { getThumbnail } from "@studio/core/studio/thumbnail";
@@ -457,6 +459,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     stage: orchestrator.stageStatus(project.id),
     /** Whether the outline can be reopened, or is, and what approving a new one would have written again. */
     reopen: reopenInfo(studio, project.id),
+    /** Whether the style guide and shared parts can be made again in the video's style, keeping the script, and what that redoes. */
+    redoLook: { ...redoLookInfo(studio, project.id), style: filmStyle(project.settings.theme.filmStyle).name },
     /** Set while work is on hold for Claude's usage limit. */
     usage: orchestrator.usagePause(),
     /** "mock" when the studio runs with the stand-in runner. */
