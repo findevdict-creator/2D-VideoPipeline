@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { chapterParagraphs, cutOwnScript, FLAG_KINDS, hasOwnScript, ownScript } from "../ownScript.js";
+import { listCharacters, notDrawnIn2d, writeCharacters } from "../characters.js";
+import { CHARACTER_KINDS, MADE_AS } from "../store/characters.js";
 import { LIB_EXAMPLE, LIB_README } from "../../paths.js";
 import { checkSceneSource } from "../../render/sceneCheck.js";
 import { loadPronunciations } from "../../voice/text.js";
@@ -106,6 +108,8 @@ export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
 };
 
 /** How a scene list carries the 3D models a script names. */
+const CHARACTERS_NOTE =
+  'The video\'s Characters list, which the person approved with the script: every character, object and set that comes back, and how each is made. A "2d" one is a shared part (use it from @shared/<name> once it is built); a "3d" one is a 3D model scenes load; a "cast" one is a Grease Pencil cast member cartoon scenes stage. Call each by this name, draw it as described, and never make a second version of it another way.';
 const MODELS_IN_PLAN = 'give each scene that says those words the same names in its "models", and make it an r3f or blender scene (whichever this project has). A paragraph cut into several scenes passes its models to the scenes where the model is seen.';
 
 /** What a scene builder needs to know to use a 3D model: its parts by name, its animations, and its size. */
@@ -342,6 +346,12 @@ const tools: ToolDef<any>[] = [
         sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
         ...(types.includes("r3f") || types.includes("blender") ? { buildingModels: modelGuide(studio) } : {}),
         ...(types.includes("cartoon") && project.mode !== "story" ? { drawingCast: castGuide(studio, project.id) } : {}),
+        ...(listCharacters(studio, project.id).length
+          ? {
+              characters: listCharacters(studio, project.id).map((c) => ({ name: c.name, kind: c.kind, madeAs: c.madeAs, describe: c.describe, ...(c.look ? { look: c.look } : {}), ...(c.personality ? { personality: c.personality } : {}), ...(c.parts.length ? { parts: c.parts } : {}), ...(c.animations.length ? { animations: c.animations } : {}), ...(c.after ? { after: c.after } : {}) })),
+              charactersNote: CHARACTERS_NOTE,
+            }
+          : {}),
         generatedImages: imageGuide(studio, project.id),
         /** Whether the thumbnail is also drawn in code. Its image prompt is written either way. */
         thumbnail: { draw: project.settings.thumbnail.draw },
@@ -814,6 +824,38 @@ const tools: ToolDef<any>[] = [
     },
   }),
   defineTool({
+    name: "characters_save",
+    description:
+      'Save the video\'s Characters list: every character, object and set that comes back in more than one scene, once, with how it is made. "2d": a shared part drawn in code, the usual way. "3d": a model built in Blender, for a real object made of simple shapes that is better understood in 3D. "cast": a Grease Pencil cast member, for cartoon scenes acted on a flat stage. The list replaces the one saved before; the person approves it with the script and may change how each is made.',
+    writers: ["script", "outline"],
+    input: z.object({
+      characters: z
+        .array(
+          z.object({
+            name: z.string().describe("PascalCase, such as RobotArm or OldTree. Keep the name of one the video already has"),
+            kind: z.enum(CHARACTER_KINDS).describe('"character" for a person, animal, mascot or anything that acts; "prop" for an object; "set" for a place'),
+            madeAs: z.enum(MADE_AS),
+            describe: z.string().describe("Who or what it is, and what it does in the video, in a sentence or two"),
+            look: z.string().optional().describe("How it looks: build or shape, colours, clothes, size"),
+            personality: z.string().optional().describe("For a character: how it behaves and comes across"),
+            parts: z.array(z.string()).optional().describe('For "3d": the pieces scenes move by name, PascalCase'),
+            animations: z.array(z.string()).optional().describe('For "3d": the movements scenes play, such as Open or Spin'),
+            after: z.string().optional().describe('For "cast": a shared 2D part of the video to draw it after'),
+          }),
+        )
+        .max(30),
+    }),
+    handler: (ctx, { characters }) => {
+      const run = scopeOf(ctx, ["script", "outline"]);
+      const project = getProject(ctx.studio, ctx.projectId);
+      if (project.mode === "story") throw new ToolRefusal("A story's cast is chosen on its Cast page, not on a Characters list.");
+      if (run.targetKind === "outline" && !hasOwnScript(ctx.studio, project.id)) throw new ToolRefusal("The Characters list is written with the script, from its words.");
+      const { saved, refused } = writeCharacters(ctx.studio, project.id, characters);
+      if (refused.length) throw new ToolRefusal(`Nothing was saved:\n- ${refused.join("\n- ")}`);
+      return { saved: saved.map((c) => ({ name: c.name, kind: c.kind, madeAs: c.madeAs })), note: "Saved. Under each paragraph that shows a 3D model, its name stands on a line of its own: [3D: Name]. Under each paragraph that is a cartoon scene, the cast it shows: [Cast: Name, Name]." };
+    },
+  }),
+  defineTool({
     name: "chapter_styles",
     description:
       "Only when asked to suggest styles, in the style guide run: give each chapter a tag, what kind of part it is in a word or two, and the film style it is made in. A chapter left without a style keeps the video's own. The person confirms or changes every style before anything is drawn.",
@@ -1009,10 +1051,10 @@ const tools: ToolDef<any>[] = [
       // 3D models come from the script, scene by scene, and are put on the list when it is approved.
       const models = items.filter((i) => i.kind === "model").map((i) => i.name);
       if (models.length) throw new ToolRefusal(`${models.join(", ")}: 3D models are named in the script, under the paragraphs that show them, and are built after the script is approved. Plan only components and characters here.`);
-      // Something the script names as a 3D model is built once, in Blender: a 2D version of it would be drawn twice.
-      const in3d = new Set(modelPlan(ctx.studio, ctx.projectId).models.map((m) => m.name.toLowerCase()));
+      // Something the script or the Characters list makes as a 3D model or a cast member is made once, that way: a 2D version of it would be drawn twice.
+      const in3d = new Set([...modelPlan(ctx.studio, ctx.projectId).models.map((m) => m.name.toLowerCase()), ...notDrawnIn2d(ctx.studio, ctx.projectId).map((c) => c.name.toLowerCase())]);
       const twice = items.filter((i) => in3d.has(i.name.toLowerCase())).map((i) => i.name);
-      if (twice.length) throw new ToolRefusal(`${twice.join(", ")}: the script names ${twice.length === 1 ? "this as a 3D model" : "these as 3D models"}, built once in Blender, and scenes load ${twice.length === 1 ? "it" : "them"}. Leave ${twice.length === 1 ? "it" : "them"} off this list.`);
+      if (twice.length) throw new ToolRefusal(`${twice.join(", ")}: the script names ${twice.length === 1 ? "this as a 3D model or a cast member" : "these as 3D models or cast members"}, made once that way, and scenes use ${twice.length === 1 ? "it" : "them"}. Leave ${twice.length === 1 ? "it" : "them"} off this list.`);
       return { shared: planShared(ctx.studio, ctx.projectId, items).map((s) => ({ name: s.name, kind: s.kind, status: s.status })) };
     },
   }),

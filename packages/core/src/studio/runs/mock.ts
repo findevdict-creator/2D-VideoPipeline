@@ -325,9 +325,11 @@ export class MockStudioRunner implements StudioRunner {
         const withModel = (this.model3d ?? /\b3d model\b/i.test(project.description)) && Boolean((info.buildingModels as { canBuild?: boolean } | undefined)?.canBuild) && (types.includes("r3f") || types.includes("blender"));
         const paragraphs = (position: number) => {
           const lines = sampleLines(project.description, position, this.scenesPerChapter);
-          if (withModel && position === 1) lines[0] = `${lines[0]}\n[3D: ToolBox | A red toolbox about 0.5 m wide | parts: Box, Lid | animations: Open]`;
+          if (withModel && position === 1) lines[0] = `${lines[0]}\n[3D: ToolBox]`;
           return lines;
         };
+        // The Characters list: what recurs, and how each is made. The toolbox is a 3D model when one can be built.
+        if (withModel) await call("characters_save", { characters: [{ name: "ToolBox", kind: "prop", madeAs: "3d", describe: "A red toolbox about 0.5 m wide", parts: ["Box", "Lid"], animations: ["Open"] }] });
         // A paragraph for each scene to come, so the scene lists can be cut from it.
         const saved = await call("document_save", {
           kind: "script",

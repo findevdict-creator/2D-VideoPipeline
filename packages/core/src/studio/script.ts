@@ -8,6 +8,7 @@ import { listChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument } from "./store/documents.js";
 import type { Project } from "./store/projects.js";
 import { paragraphModels, withoutModelLines } from "./scriptModels.js";
+import { namesMadeAs } from "./characters.js";
 import { readCastLine } from "./castLines.js";
 
 export interface ScriptSection {
@@ -131,9 +132,10 @@ export function chapterModels(studio: Studio, chapter: Chapter): { narration: st
   const chapters = listChapters(studio, chapter.projectId);
   const section = script.sections.find((s) => sameTitle(s.title, chapter.title)) ?? (script.sections.length === chapters.length ? script.sections[chapter.position - 1] : undefined);
   if (!section?.withModels) return [];
+  // With a Characters list, a name the paragraph tags is a model only when the list makes it one.
   return paragraphModels(section.withModels)
-    .filter((p) => p.models.length && p.text)
-    .map((p) => ({ narration: p.text, models: p.models }));
+    .map((p) => ({ narration: p.text, models: namesMadeAs(studio, chapter.projectId, p, "3d") }))
+    .filter((p) => p.models.length && p.narration);
 }
 
 /** The newest script when it is a revision still waiting for the person: written after another version was approved. */
@@ -188,9 +190,7 @@ export function chapterCast(studio: Studio, chapter: Chapter): { narration: stri
   const chapters = listChapters(studio, chapter.projectId);
   const section = script.sections.find((s) => sameTitle(s.title, chapter.title)) ?? (script.sections.length === chapters.length ? script.sections[chapter.position - 1] : undefined);
   if (!section?.withModels) return [];
-  return section.withModels
-    .replace(/\r/g, "")
-    .split(/\n\s*\n/)
-    .map((block) => ({ narration: withoutModelLines(block).trim(), cast: [...new Set(block.split("\n").flatMap((l) => readCastLine(l) ?? []).map((m) => m.name))] }))
+  return paragraphModels(section.withModels)
+    .map((p) => ({ narration: p.text, cast: namesMadeAs(studio, chapter.projectId, p, "cast") }))
     .filter((p) => p.narration && p.cast.length);
 }

@@ -74,6 +74,8 @@ The studio keeps the script as plain text in the format above, with more lines u
 
 ### 3D models in a script
 
+The studio keeps one **Characters** list for each video: every character, object and place that comes back, and how each is made, as a 2D part, a 3D model or cartoon cast. With your own script, Claude writes it with the outline, starting from your `[3D: ...]` and `[Cast: ...]` lines, and you can change it on the Characters page before anything is built.
+
 When Blender is set up, a script can name the real objects its scenes show in 3D: a machine, a device, a vehicle, a building, a planet. Each is built once in Blender, after the script and the style guide and before the shared parts, so nothing is drawn a second time in 2D, and every scene that names it loads the same model.
 
 In JSON, describe each model once at the top, and list on each scene the models it shows:
@@ -179,7 +181,7 @@ Write the complete narration script for this video as plain text, in this exact 
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.
 - 3D models are optional. A real object that comes back in several scenes and is worth seeing in 3D, such as a machine, a device, a vehicle, a building or a planet, gets a line under the paragraph that shows it: [3D: Name | what it is, what it looks like and its size | parts: the pieces scenes move | animations: the movements scenes play]. Name it in PascalCase, describe it the first time, and after that write [3D: Name]. Suggest only what truly recurs, at most about five, and no realistic people, faces or animals.
-- Cartoon cast is optional. Where a scene is a cartoon with a character, a set or a prop that comes back, add a line under its paragraph: [Cast: Name | character, set or prop | how it looks and what it is like]. Describe it the first time, and after that write [Cast: Name]. Something with a [3D: ...] line is not cast as well.
+- Cartoon cast is optional. Where a scene is a cartoon with a character, a set or a prop that comes back, add a line under its paragraph: [Cast: Name | character, set or prop | how it looks and what it is like]. Describe it the first time, and after that write [Cast: Name]. Something with a [3D: ...] line is not cast as well. These lines become the video's Characters list, where how each is made can still be changed.
 ```
 
 Narration is spoken at about 150 words a minute, so a six-minute video is about 900 words.

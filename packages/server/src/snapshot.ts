@@ -34,6 +34,7 @@ import { EXPORT_FORMATS, exportSize, listExports, type ExportFormat } from "@stu
 import { characterInfo, listShared, listSharedRequests, readShared, sharedVersions, type SharedAsset } from "@studio/core/studio/store/shared";
 import { modelBuilding, modelPlan, partsToBuild } from "@studio/core/studio/models3d";
 import { castDrawing, castOfTarget, drawnFrom } from "@studio/core/studio/castDraw";
+import { characterMade, charactersOpen, listCharacters } from "@studio/core/studio/characters";
 import { castPlan } from "@studio/core/studio/scriptCast";
 import { getVoiceTrack } from "@studio/core/studio/voice";
 import { getLanguageTrack } from "@studio/core/studio/dub";
@@ -542,6 +543,19 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       cartoonShots: project.mode === "story" || sceneTypesFor(studio, project).includes("cartoon"),
       /** The cast the script names for its cartoon scenes, set against the cast the video has; those left out; and what the script leaves unclear. */
       script: project.mode === "story" ? { members: [], leftOut: [], problems: [] } : castPlan(studio, project.id),
+    },
+    /** The Characters list: every recurring character, object and set, how each is made, and whether it is made already. */
+    characters: {
+      list:
+        project.mode === "story"
+          ? []
+          : listCharacters(studio, project.id).map((c) => ({ ...c, made: characterMade(studio, project.id, c) })),
+      ...charactersOpen(studio, project.id),
+      /** The ways a thing can be made here: 3D needs Blender and a 3D scene type, cast needs Blender and cartoon shots. */
+      canMake: {
+        "3d": modelBuilding(studio).ready && sceneTypesFor(studio, project).some((t) => t === "r3f" || t === "blender"),
+        cast: castDrawing(studio).ready && sceneTypesFor(studio, project).includes("cartoon"),
+      },
     },
     /** The 3D models the script names: which the video already has, which are built, and what the script leaves unsaid. */
     modelPlan: modelPlanView(studio, project),
