@@ -27,6 +27,7 @@ import { latestDocument, readDocument } from "./store/documents.js";
 import { getProject } from "./store/projects.js";
 import { listRuns } from "./store/runs.js";
 import { findShared } from "./store/shared.js";
+import { listCharacters } from "./store/characters.js";
 import type { Studio } from "./studio.js";
 
 // ---------- The cast a script names, set against the video ----------
@@ -59,8 +60,17 @@ const listLeftOut = (studio: Studio, projectId: string) => studio.db.all<{ name:
 /** What the script asks for, set against the cast the video has. Changes nothing. */
 export function castPlan(studio: Studio, projectId: string): CastPlan {
   const text = scriptForCast(studio, projectId);
-  if (!text) return { members: [], problems: [], leftOut: [] };
-  const named = scriptCast(text);
+  // With a Characters list, the list decides who is in the cast and what each is like; the script only says which scenes show them.
+  const list = listCharacters(studio, projectId);
+  if (!text && !list.length) return { members: [], problems: [], leftOut: [] };
+  const named: { members: ScriptCastMember[]; problems: string[] } = list.length
+    ? {
+        members: list
+          .filter((c) => c.madeAs === "cast")
+          .map((c) => ({ name: c.name, role: c.kind, describe: [c.describe, c.look, c.personality].filter(Boolean).map((t) => t.replace(/([^.!?])$/, "$1.")).join(" "), ...(c.after ? { after: c.after } : {}) })),
+        problems: [],
+      }
+    : scriptCast(text ?? "");
   const out = new Set(listLeftOut(studio, projectId));
   const drawing = new Set(listRuns(studio, projectId, { active: true }).flatMap((r) => (r.targetKind === "foundation" && castOfTarget(r.targetId) ? [castOfTarget(r.targetId)!.toLowerCase()] : [])));
   const members = named.members
@@ -95,6 +105,7 @@ export function castWaiting(studio: Studio, projectId: string): string[] {
 
 /** Leave a member the script names off the list to draw, without changing the script. One already drawn stays in the cast. */
 export function leaveOutScriptCast(studio: Studio, projectId: string, name: string): void {
+  if (listCharacters(studio, projectId).length) throw new Error(`This video has a Characters list: change how ${name} is made, or take it off, on the Characters page.`);
   if (!scriptCast(scriptForCast(studio, projectId) ?? "").members.some((m) => m.name.toLowerCase() === name.toLowerCase())) throw new Error(`The script names no cast member called ${name}.`);
   if (findCast(studio, projectId, name)) throw new Error(`${name} is already in the cast. Remove it under Files, Cast if you do not want it.`);
   studio.db.run("INSERT OR IGNORE INTO cast_left_out (project_id, name, left_at) VALUES (?, ?, ?)", [projectId, name, nowIso()]);

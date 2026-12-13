@@ -33,6 +33,7 @@ import type { Transition } from "./model/scene.js";
 import { measuredFindings, measureScript } from "./retention.js";
 import { modelLine, modelName, readModelLine, scriptModels, type ScriptModel } from "./scriptModels.js";
 import { readCastLine } from "./castLines.js";
+import { namesMadeAs } from "./characters.js";
 import { scriptProblems, scriptSections, spokenSec } from "./script.js";
 import { proposeChapters, type Chapter } from "./store/chapters.js";
 import { latestDocument, readDocument, saveDocument } from "./store/documents.js";
@@ -755,7 +756,15 @@ export function chapterParagraphs(studio: Studio, chapter: Chapter, section: str
   const own = ownScript(studio, chapter.projectId);
   if (!own) return [];
   const said = ` ${norm(section)} `;
-  return own.paragraphs.filter((p) => said.includes(` ${norm(p.text)} `)).map((p) => ({ narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}), ...(p.models?.length ? { models: p.models } : {}), ...(p.cast?.length ? { cast: p.cast } : {}) }));
+  // With a Characters list, the list says which tagged names are 3D models and which are cast.
+  const tagged = (p: OwnParagraph) => ({ models: p.models ?? [], cast: p.cast ?? [] });
+  return own.paragraphs
+    .filter((p) => said.includes(` ${norm(p.text)} `))
+    .map((p) => {
+      const models = namesMadeAs(studio, chapter.projectId, tagged(p), "3d");
+      const cast = namesMadeAs(studio, chapter.projectId, tagged(p), "cast");
+      return { narration: p.text, ...(p.visual ? { visualNote: p.visual } : {}), ...(p.endsOn ? { endsOn: p.endsOn } : {}), ...(p.transition ? { transition: p.transition } : {}), ...(p.sounds?.length ? { sounds: p.sounds } : {}), ...(models.length ? { models } : {}), ...(cast.length ? { cast } : {}) };
+    });
 }
 
 /** The person says the script stays as it is where a flag points, or takes that back. */

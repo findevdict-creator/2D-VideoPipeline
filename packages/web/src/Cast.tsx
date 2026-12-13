@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api, type Asset, type CastCard, type CastSheet, type Drawing, type Snapshot } from "./api";
-import { useConfirm, Chip, useAction } from "./ui";
+import { useConfirm, Chip, Link, useAction } from "./ui";
 
 const SHAPES = ["X", "A", "B", "C", "D", "E", "F", "G", "H"] as const;
 const ROLES: Record<string, string> = { character: "Character", set: "Set", prop: "Prop" };
@@ -48,9 +48,16 @@ export function ScriptCast({ snap }: { snap: Snapshot }) {
   const { members, leftOut, problems } = snap.castDrawing.script;
   const slug = snap.project.slug;
   const approved = snap.documents.script?.status === "approved" && snap.documents.bible?.status === "approved";
+  // With a Characters list, who is in the cast is changed there.
+  const listed = snap.characters.list.length > 0;
   return (
     <div className="card script-cast">
-      <h4>Named by the script</h4>
+      <h4>{listed ? "From the Characters list" : "Named by the script"}</h4>
+      {listed && (
+        <p className="small">
+          These are made as cartoon cast on the <Link to={`/p/${encodeURIComponent(slug)}/characters`}>Characters</Link> page. Change or take one off there.
+        </p>
+      )}
       <p className="muted small">
         {approved
           ? "The script names these for its cartoon scenes. Claude draws each one the video does not have, and the cartoon scenes are built once you approve them all. Leave out any you do not want drawn."
@@ -61,7 +68,7 @@ export function ScriptCast({ snap }: { snap: Snapshot }) {
           <li key={m.name}>
             <strong>{m.name}</strong> <span className="muted small">({m.role}, {CAST_STATE[m.state]})</span>
             {m.after ? <span className="muted small"> Drawn after the shared part {m.after}.</span> : m.describe ? <span className="small">: {m.describe}</span> : null}
-            {m.state === "to draw" && (
+            {m.state === "to draw" && !listed && (
               <>
                 {" "}
                 <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.leaveOutCast(slug, m.name), `${m.name} is left out and will not be drawn.`)}>

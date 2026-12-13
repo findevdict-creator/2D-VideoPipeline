@@ -13,7 +13,7 @@ export const SCRIPT_PROMPT = `Write the complete narration script for this video
 - Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
 - Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.
 - 3D models are optional. A real object that comes back in several scenes and is worth seeing in 3D, such as a machine, a device, a vehicle, a building or a planet, gets a line under the paragraph that shows it: [3D: Name | what it is, what it looks like and its size | parts: the pieces scenes move | animations: the movements scenes play]. Name it in PascalCase, describe it the first time, and after that write [3D: Name]. Suggest only what truly recurs, at most about five, and no realistic people, faces or animals.
-- Cartoon cast is optional. Where a scene is a cartoon with a character, a set or a prop that comes back, add a line under its paragraph: [Cast: Name | character, set or prop | how it looks and what it is like]. Describe it the first time, and after that write [Cast: Name]. Something with a [3D: ...] line is not cast as well.`;
+- Cartoon cast is optional. Where a scene is a cartoon with a character, a set or a prop that comes back, add a line under its paragraph: [Cast: Name | character, set or prop | how it looks and what it is like]. Describe it the first time, and after that write [Cast: Name]. Something with a [3D: ...] line is not cast as well. These lines become the video's Characters list, where how each is made can still be changed.`;
 
 const EXAMPLE = `## The quiet cabin
 

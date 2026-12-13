@@ -321,7 +321,7 @@ test("the build list leaves out a model the video already has, and the bible is 
   assert.match(String(refused.output.refused), /HardDisk: 3D models are named in the script/);
   // Nor is a 2D version planned of a model the script names: it would be drawn twice.
   const twice = await callTool({ studio, projectId: project.id, run, log: () => {} }, "shared_plan", { items: [{ name: "HardDisk", kind: "component", brief: "A hard drive, drawn flat." }] });
-  assert.match(String(twice.output.refused), /HardDisk: the script names this as a 3D model, built once in Blender/);
+  assert.match(String(twice.output.refused), /HardDisk: the script names this as a 3D model or a cast member, made once that way/);
   studio.close();
 });
 

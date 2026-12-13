@@ -24,6 +24,7 @@ import { modelBrief, scriptModels, type ScriptModel } from "./scriptModels.js";
 import { channelLibrary } from "./store/channels.js";
 import { copyAsset, groupLibrary, shareWithGroup } from "./store/groups.js";
 import { getProject, projectPaths } from "./store/projects.js";
+import { listCharacters } from "./store/characters.js";
 import { setSceneStatus } from "./store/scenes.js";
 import { channelOfVideo } from "./store/settingsLayers.js";
 import { findShared, getShared, listShared, planShared, saveShared, SHARED_NAME, type SharedAsset, type SharedAssetVersion } from "./store/shared.js";
@@ -209,8 +210,15 @@ export interface ModelPlan {
 /** What the script asks for, set against what the video has. Changes nothing. */
 export function modelPlan(studio: Studio, projectId: string): ModelPlan {
   const text = scriptForModels(studio, projectId);
-  if (!text) return { models: [], reused: [], build: [], problems: [], leftOut: [] };
-  const named = scriptModels(text);
+  if (!text && !listCharacters(studio, projectId).length) return { models: [], reused: [], build: [], problems: [], leftOut: [] };
+  // With a Characters list, the list decides which models there are and what each is; the script only says where they are seen.
+  const list = listCharacters(studio, projectId);
+  const named = list.length
+    ? {
+        models: list.filter((c) => c.madeAs === "3d").map((c) => ({ name: c.name, describe: [c.describe, c.look].filter(Boolean).map((t) => t.replace(/([^.!?])$/, "$1.")).join(" "), parts: c.parts, animations: c.animations })),
+        problems: list.filter((c) => c.madeAs === "3d" && !c.parts.length).map((c) => `The 3D model ${c.name} lists no parts, so scenes cannot move any piece of it. Add parts on the Characters page, or leave it if it only ever stands still.`),
+      }
+    : scriptModels(text ?? "");
   const out = new Set(listLeftOut(studio, projectId).map((n) => n.toLowerCase()));
   const models = named.models.filter((m) => !out.has(m.name.toLowerCase()));
   const leftOut = named.models.filter((m) => out.has(m.name.toLowerCase()));
@@ -236,6 +244,7 @@ const CHOOSING: string[] = ["outline", "script", "bible", "models"];
  * show it are then drawn without it. One already built stays: scenes may load it.
  */
 export function leaveOutScriptModel(studio: Studio, projectId: string, name: string): void {
+  if (listCharacters(studio, projectId).length) throw new Error(`This video has a Characters list: change how ${name} is made, or take it off, on the Characters page.`);
   const project = getProject(studio, projectId);
   if (!CHOOSING.includes(project.stage)) throw new Error("The 3D models are settled once the shared parts are built. To drop one now, change the script.");
   const part = findShared(studio, projectId, name);

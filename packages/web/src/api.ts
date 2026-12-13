@@ -134,6 +134,8 @@ export const api = {
   /** Have Claude build a 3D model in Blender for this video. */
   buildModel: (slug: string, name: string, brief: string) => request<{ run: string }>("POST", `/api/projects/${encodeURIComponent(slug)}/models`, { name, brief }),
   /** Share an approved 3D model with every video of the project, or of the channel. */
+  saveCharacter: (slug: string, entry: Record<string, unknown>) => request("POST", `/api/projects/${encodeURIComponent(slug)}/characters`, entry),
+  removeCharacter: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/characters/${encodeURIComponent(name)}/remove`, {}),
   leaveOutModel: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/models/${encodeURIComponent(name)}/leave-out`, {}),
   putBackModel: (slug: string, name: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/models/${encodeURIComponent(name)}/put-back`, {}),
   shareModel: (slug: string, name: string, to: "project" | "channel") => request<{ library: string; videos: number }>("POST", `/api/projects/${encodeURIComponent(slug)}/shared/${encodeURIComponent(name)}/share`, { to }),
