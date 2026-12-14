@@ -22,7 +22,7 @@ import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
 import { coherenceStatus } from "@studio/core/studio/coherence";
-import { approvedScript, changedChapters, pendingScript, scriptFirst } from "@studio/core/studio/script";
+import { approvedScript, changedChapters, pendingScript, scriptFirst, scriptFromScenes } from "@studio/core/studio/script";
 import { ownScriptView } from "@studio/core/studio/ownScript";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { is3d } from "@studio/core/studio/model/scene";
@@ -408,7 +408,10 @@ function scriptRevision(studio: Studio, project: Project) {
   const pending = pendingScript(studio, project.id);
   const scenes = listScenes(studio, project.id);
   return {
-    canRevise: approved !== undefined && project.stage !== "script" && project.stage !== "done",
+    // A video made without a script stage can be changed too: its narration is put together as its script first.
+    canRevise: (approved !== undefined || (project.mode !== "story" && scenes.some((s) => s.plan.narration?.trim()))) && project.stage !== "script" && project.stage !== "done",
+    /** The script is put together from the scene lists when the person first asks for a change. */
+    fromScenes: approved === undefined,
     approvedVersion: approved?.version ?? null,
     pending: pending
       ? { version: pending.version, recut: changedChapters(listChapters(studio, project.id), approved!.markdown, pending.markdown).filter((c) => scenes.some((s) => s.chapterId === c.id)).map((c) => c.position) }

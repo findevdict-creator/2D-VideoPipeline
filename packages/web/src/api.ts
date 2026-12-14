@@ -192,7 +192,6 @@ export const api = {
   reopenOutline: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/outline/reopen`, {}),
   /** Take the reopening back: the outline is approved as it was, and the video is where it stood. */
   keepOutline: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/outline/keep`, {}),
-  skipScript: (slug: string) => request<{ stage: Stage }>("POST", `/api/projects/${encodeURIComponent(slug)}/script/skip`, {}),
   checkCoherence: (slug: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/coherence`, {}),
   checkAnswer: (slug: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/answer`, {}),
   confirmAnswer: (slug: string) => request("POST", `/api/projects/${encodeURIComponent(slug)}/answer/confirm`, {}),

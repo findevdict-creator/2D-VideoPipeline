@@ -337,17 +337,6 @@ export const ProjectSettingsSchema = z.object({
     .prefault({}),
   /** What a new set of Shorts starts from. */
   shorts: z.object({ count: z.number().int().min(1).max(10).default(3), lengthSec: z.number().int().min(15).max(180).default(45) }).prefault({}),
-  /** How the narration is written. */
-  script: z
-    .object({
-      /**
-       * Write the whole narration as one piece and have it approved before any scene is planned,
-       * so the chapters read as one video. Off: each chapter's narration is written with its scene
-       * list, which is quicker. A Short of a single chapter skips the step either way.
-       */
-      fullFirst: z.boolean().default(true),
-    })
-    .prefault({}),
   /** The rules the script checks apply. */
   checks: z
     .object({

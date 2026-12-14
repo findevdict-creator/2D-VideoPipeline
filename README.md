@@ -47,7 +47,7 @@ A video moves through these stages, shown as steps at the top of its page. Each 
 | 7. Scenes | Records the narration, then builds every scene, several at a time. Each scene is checked, test-rendered, and rendered to its own clip | Each scene, one by one |
 | 8. Final video | Joins the approved clips with the narration, and writes subtitles | The finished video |
 
-The script comes before the style guide so that the look, the recurring things, the shared parts and the 3D models are designed from the words the scenes will say. Every video has its script written first, however many chapters it has, because the Characters list, the style guide and the 3D models are made from it. A video with "Write the full script first" off, and a Short of one chapter, goes from the outline to the style guide, and its Script page shows the narration put together from its scene lists, chapter by chapter. The Script page is always in the sidebar, and shows the Characters the script leads to at the top. A video made Short first, and a Short drawn with its long video's look, still take their look before their words, because the Shorts are drawn with it before any script exists. A story keeps its own order: story bible and cast first, then the screenplay written for that cast.
+The script comes before the style guide so that the look, the recurring things, the shared parts and the 3D models are designed from the words the scenes will say. Every video has its script written first, however many chapters it has, because the Characters list, the style guide and the 3D models are made from it. A Short of one chapter goes from the outline to the style guide, and its Script page shows the narration put together from its scene lists, chapter by chapter, as does a video made before every video had a script. The Script page is always in the sidebar, and shows the Characters the script leads to at the top. A video made Short first, and a Short drawn with its long video's look, still take their look before their words, because the Shorts are drawn with it before any script exists. A story keeps its own order: story bible and cast first, then the screenplay written for that cast.
 
 After the final video, **Publish** holds what goes out with it: the title, description and tags, the thumbnail, the export for each site, and other languages, in that order.
 
@@ -152,7 +152,7 @@ npm run studio -- revise-script <project> --notes "Make chapter 2 pick up the qu
 npm run studio -- approve-script <project>
 ```
 
-A quick video does not need the step. Switch **Write the full script first** off under Settings (`script.fullFirst`), for one video, a project or the whole studio, and each chapter's narration is written with its scene list as before. A Short of a single chapter skips the step by itself, and "Skip the script for this video" on the Script part leaves it once it has been reached (`npm run studio -- skip-script <project>`). Videos that were already past this point when the step was added carry on as they were.
+Every video has the step: the characters, the style guide, the 3D models and the cartoon cast are made from the script. Only a Short of a single chapter writes its words with its scene list. A video made before every video had a script keeps its narration in its scene lists; **Ask for changes to the script** on its Script page first puts that narration together, word for word, as its approved script, then changes it the same way, so the chapters a change leaves alone keep their scenes.
 
 ### Going back to the outline
 
@@ -769,7 +769,6 @@ npm run studio -- thumbnail <project>                 # Claude designs a thumbna
 npm run studio -- youtube <project>                   # title, description and tags for the upload
 npm run studio -- reopen-outline <project>            # go back to the outline while no scene is built
 npm run studio -- keep-outline <project>              # take a reopening back while the outline is untouched
-npm run studio -- skip-script <project>               # leave the script stage without a script
 npm run studio -- coherence <project>                 # read the whole narration for how the chapters hang together
 npm run studio -- retention <project>                 # read the script for what would make a viewer leave
 npm run studio -- answer <project>                    # read the script for whether its answer is good (--yes to build anyway)
