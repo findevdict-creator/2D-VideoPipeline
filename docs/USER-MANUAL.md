@@ -6,7 +6,7 @@ A plain-language guide for creators, written against the main branch on 15 Decem
 
 The studio turns a description (or a script you already have) into a finished, narrated explainer video, one scene at a time. Claude does the work of each step, then the studio stops and waits for you. Nothing moves on until you approve it, and at every step you can ask for changes instead.
 
-This manual describes the studio as it is on the main branch on 15 December 2026, including every video writing its full script ([PR 75](https://github.com/findevdict-creator/2D-VideoPipeline/pull/75)) and the option to make every scene in Blender ([PR 77](https://github.com/findevdict-creator/2D-VideoPipeline/pull/77)).
+This manual describes the studio as it is on the main branch on 15 December 2026. That includes every video writing its full script ([PR 75](https://github.com/findevdict-creator/2D-VideoPipeline/pull/75)), the option to make every scene in Blender ([PR 77](https://github.com/findevdict-creator/2D-VideoPipeline/pull/77)), and the new Home page and settings layout ([PR 78](https://github.com/findevdict-creator/2D-VideoPipeline/pull/78)).
 
 ### The words you will see
 
@@ -83,11 +83,11 @@ These are optional. Each is pasted once in the studio and kept in `keys.json` in
 | --- | --- | --- | --- |
 | Google Gemini (Nano Banana) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey), with billing on | A video's **Files → AI images** | AI-generated pictures, off per video until you switch it on |
 | Unsplash | [unsplash.com/oauth/applications](https://unsplash.com/oauth/applications), the Access Key | **Files → Photos from Unsplash** or the Research page | Free photos for scenes |
-| Freesound | a free API key from freesound.org | **Style guide → Sound** or Global settings → Voice and sound | Public-domain sound effects when no sound model is installed |
+| Freesound | a free API key from freesound.org (the Client secret/Api key) | A video's **Settings → Music and effects** | Public-domain sound effects when no sound model is installed |
 
 ### The Set-up check
 
-**Set-up check** in the sidebar lists what this computer has: Claude, the narration voice, Blender, Manim, sound effects, photo search and rendering. Each is marked Ready, Stand-in or Not set up, with what it unlocks and the command that sets it up. After running a command, press **Check again**. Restart the studio after setting up the voice or Claude, because those are read when it starts.
+**Set-up check** in the sidebar lists, one row each, what this computer has: Claude, the narration voice, Blender, Manim, sound effects, photo search and rendering. Each row is marked Ready, Stand-in or Not set up, with what it unlocks and the command that sets it up. After running a command, press **Check again**. Restart the studio after setting up the voice or Claude, because those are read when it starts.
 
 ### Where your work is kept
 
@@ -95,7 +95,7 @@ Videos live in a workspace folder outside the repository, `~/VideoStudio` by def
 
 ## Channels and projects
 
-A channel holds projects, and a project holds the videos that belong together. Both are in the sidebar under **Channels and projects**, and each folds open around what it holds.
+A channel holds projects, and a project holds the videos that belong together. The sidebar shows one channel at a time: pick it from the **channel dropdown** at the top, and the sidebar lists only that channel's projects, with a link to the channel's page. The choice is remembered on this computer.
 
 ### Channels
 
@@ -123,7 +123,7 @@ On a video's own page, the **Project** box at the top moves it into a project or
 
 ### The home page
 
-The home page lists your projects, the videos in no project, and their own backlog. Each long video shows a chip with how many Shorts it holds. Archived videos are listed at the bottom, each with a way to restore it.
+The Home page lists only your channels. Videos in no project belong to your first channel, so they live on that channel's page, together with their own backlog and the archived videos (each with a way to restore it). Each long video shows a chip with how many Shorts it holds.
 
 ### Archiving and deleting
 
@@ -137,7 +137,7 @@ The backlog is the list of videos you mean to make; research is Claude searching
 
 ### The backlog
 
-Each project has a **Backlog** tab, and the home page has one for videos in no project.
+Each project has a **Backlog** tab, and your first channel's page has one for videos in no project.
 
 1. Note a video with a title, or paste a list of titles, one per line.
 2. Fill in the rest when you get to it: what it is about, your notes on the angle or the hook, its length and shape, and a target date.
@@ -149,8 +149,8 @@ Each project has a **Backlog** tab, and the home page has one for videos in no p
 
 On a video's **Research** page, press **Research this video**, with a line on what to look for if you like. Claude searches the web and hands back two things:
 
-- **A brief**: the facts that matter, each with the address it came from, and what it could not confirm. Press **Keep as a source** to add it to the video's files.
 - **Proposals**: articles, PDFs, YouTube videos (for their transcripts) and pictures, each with where it is from and why it would help. Tick the ones you want and press **Import selected**. Dismiss the rest.
+- **A research brief**: the facts that matter, each with the address it came from, and what it could not confirm. It is kept by itself, as a source the outline is planned from, as soon as you import anything. If you import nothing, press **Keep it without importing** to keep it anyway.
 
 Searching again keeps what you imported and replaces the rest. Research has its own model and effort under **Settings → Claude**, and can be run again at any stage.
 
@@ -170,7 +170,7 @@ Under a video's **Files** page you can add:
 
 ## Starting a new video
 
-Open a project and press **New video in this project**. The New video page has what the video is on the left, and how it is made on the right.
+Open a project and press **New video in this project**. The New video page has what the video is on the left, and **Video settings** on the right. The title, length, shape and date are set on the video's **Brief** afterwards.
 
 ### What the video is
 
@@ -179,26 +179,23 @@ The left side has two tabs:
 - **Describe it**: write what the video should explain, who it is for and anything Claude should stress.
 - **I have a script**: paste your own script, or one from ChatGPT. See "Bringing your own script" below.
 
-### How it is made
+### Video settings
 
-- **Title.** Taken from the description or the script; you can change it.
-- **Length.** Pick one from the list, or **Another length…** and type minutes and seconds (10 seconds to 60 minutes). **Not sure? Let Claude recommend a length** fills it in and says why. A long-form video is recommended at five to eight minutes unless you ask for longer.
-- **Shape.** Wide (16:9), Tall (9:16) or Square (1:1). Choose Tall if the video is mainly for phones, so nothing is cropped later.
-- **Style.** The look the whole video is made in. See "Styles" below.
-- **Let Claude suggest a style for each chapter.** Mixes up to three styles in one video, such as Blueprint for the maths and a newsreel for the history. You confirm them before anything is drawn.
-- **What to make.** The full video, the full video and Shorts, or Shorts first. With Shorts, choose how many (1 to 10) and how long each is (15 to 180 seconds).
-- **Start the outline straight away.** Ticked by default. Untick it to create the video and go through Brief, Research, Files and Settings first.
+- **Style and scenes** tab:
+  - **Style**: the look the whole video is made in. See "Styles" below.
+  - **Suggest a style for each chapter**: mixes up to three styles in one video, such as Blueprint for the maths and a newsreel for the history. You confirm them before anything is drawn.
+  - **Make every scene in Blender**: see "Making the whole video in Blender" under Settings.
+  - **Scene engines Claude may use**: 2D (flat drawings, words, diagrams, charts), Maths (Manim), 3D, Pictures, Video clips and Cartoon (Grease Pencil), each with a line on what it is for.
+- **Output** tab, **What to make**: the full video, the full video and Shorts, or Shorts first. A tall video is itself a Short, so there is nothing more to choose.
+- **Start the outline straight away.** Off by default, so the video waits on its setup steps (Brief, Research, Files, Settings). Tick it to have Claude write the outline at once.
 
-The length and shape can be changed on the **Brief** page until the outline is started. After that they are fixed, because everything is planned to them.
+**On the Brief.** Set the title, what it is about, the length (10 seconds to 60 minutes, or **Let Claude recommend a length**), the shape (Wide 16:9, Tall 9:16 or Square 1:1) and when you want it out. Choose Tall if the video is mainly for phones, so nothing is cropped later. A long-form video is recommended at five to eight minutes unless you ask for longer. The length and shape are fixed once the outline is started, because everything is planned to them.
 
 ### Bringing your own script
 
 Choose **I have a script** and paste the script, or drop in a `.txt`, `.md`, `.json` or `.fountain` file. The box says how it read the script: plain text or JSON, how many words, and about how long it runs when spoken. The video is as long as the script.
 
-**No script yet?** Under the box, "No script yet? Have ChatGPT write it" holds two requests to copy into ChatGPT. Plan the video with ChatGPT first, then copy one request into the same chat and paste its answer back:
-
-1. **JSON script** (recommended): every scene with its narration, its picture and its transitions.
-2. **Plain text script**: paragraphs of narration.
+**No script yet?** Under the box, "No script yet? Have ChatGPT write it" holds one request to copy. Plan the video with ChatGPT first, then press **Copy the request**, paste it into the same chat, and paste ChatGPT's JSON answer back. The request describes every field (each scene's narration, picture, last frame, transition, sounds, 3D models and cast) and asks ChatGPT to be as expressive as it can. A script you write yourself can still be plain text, in the format below.
 
 The plain text format:
 
@@ -238,13 +235,13 @@ A Short takes the long video's files and research, kept up to date as you add to
 
 Each stage has its own page in the video's sidebar under **Make**, and the steps at the top of the page link to the same pages. Claude works, then the stage waits for you with an **Approve** button and an **Ask for changes** box. **Activity** at the top right shows what Claude is doing right now.
 
-The sidebar has three groups that fold: **Set up** (Brief, Research, Files, Settings), **Make** (Outline, Script, Characters, Style guide, 3D models, Shared parts, Scene list, Scenes) and **Finish** (Final video, Publish, Shorts).
+The sidebar has three groups that fold: **Set up** (Brief, Research, Files, Settings), **Make** (Outline, Script, Characters, Style guide, 3D models, Shared parts, Scene list, Script checks, Scenes) and **Finish** (Final video, Publish, Shorts).
 
 ### 1. Outline
 
 Claude splits the video into chapters, each with a length. The outline starts with a **Promise** section: the viewer, the question, a working title, a thumbnail idea, the key visual, the opening line and the stakes. Chapters are ordered as a chain of questions, and a **Thread** names the running example the whole video keeps to. Each chapter lists the documents and pictures it is built from under "Material:".
 
-Read it, then approve it or ask for changes in your own words.
+The Outline page has tabs: **Outline** (the document), **Chapters** (the chapter list), and, for your own script, **Points in your script** (what the checks found). Read it, then approve it or ask for changes in your own words.
 
 ### 2. Script, with the Characters list
 
@@ -256,7 +253,7 @@ Claude writes every word of the narration as one piece, a section per chapter, s
 | 3D model | Built in Blender at the 3D models stage |
 | Cartoon cast | Drawn with Grease Pencil for cartoon scenes |
 
-You approve the script and the Characters list together (**Approve the script and characters**). On the **Characters** page you can change how each entry is made, edit it, add one or take one off, until the shared parts are built.
+You approve the script and the Characters list together (**Approve the script and characters**). The **Characters** page is a list; a row opens the entry in a window, where you change how it is made or edit it. **+ Add** adds one, and an entry can be taken off, until the shared parts are built.
 
 **Export script as Markdown** on the Script page gives one file with the whole narration, chapter by chapter, with how long each chapter runs.
 
@@ -266,11 +263,11 @@ You approve the script and the Characters list together (**Approve the script an
 
 ### 3. Style guide
 
-Claude writes the rules every scene follows, from the script: voice, look, colours, motion and the recurring things. The page has tabs for the style guide, the colours, the styles, the voice and the sound. When per-chapter styles are on, you confirm or change each chapter's style here. **Make the look again** also lives here (see "Redoing work").
+Claude writes the rules every scene follows, from the script: look, colours, motion and the recurring things. This page only approves the look. It has two tabs: **Style guide** (the document) and **Look and styles** (colours, font and lines; the video's style and each chapter's; and **Make the look again**, see "Redoing work"). Voice, music, subtitles and scene engines are in the video's **Settings**, linked from the top of the page.
 
 ### 4. 3D models
 
-Shown for every explainer, and marked "none needed" when the script names no model. You see the list first. A model already in the video's files (yours, or shared from the project or channel) is used as it is. **Approve the list and build** builds the rest in Blender, one Claude run each, at the same time as the shared parts. Until the shared parts are built, a model can be left out or put back.
+Shown for every explainer, and marked "none needed" when the script names no model. The page has two sub-menus. **Suggested** lists the models the script asks for: a model already in the video's files (yours, or shared from the project or channel) is used as it is, and **Approve the list and build** builds the rest in Blender, one Claude run each, at the same time as the shared parts. Until the shared parts are built, a model can be left out or put back. **Create** builds a model from a name and a sentence or two, at any time.
 
 Each model shows from four sides, with its named parts, animations, size and triangle count. No scene uses it until you approve it. **Ask for a change** saves a new version, and scenes that use it are rendered again. **Share with project** and **Add to channel** copy an approved model to other videos. If the script names models but Blender is not set up, the page warns you.
 
@@ -280,7 +277,7 @@ To use your own Blender model, export it from Blender as **File → Export → g
 
 ### 5. Shared parts
 
-Each recurring 2D thing is built once with a preview picture: components, and characters with their poses and expressions. Scenes import these, so ten scenes built at the same time show the same camera or the same mascot. 3D models are left out here, because they were built in the stage before. The page says where its parts come from and links to the 3D models page.
+Each recurring 2D thing is built once with a preview picture: components, and characters with their poses and expressions. Scenes import these, so ten scenes built at the same time show the same camera or the same mascot. 3D models are left out here, because they are built in their own stage. The page is a list whose rows open each part in a window, and it says where its parts come from. A video made only in Blender has no 2D parts.
 
 A character's preview is a sheet of every pose and expression. A scene can only place it, pick a pose and expression, and say whether it is talking; it cannot stretch, recolour or invent one.
 
@@ -288,9 +285,9 @@ A character's preview is a sheet of every pose and expression. A scene can only 
 
 ### 6. Scene list
 
-Each chapter's part of the script is cut into scenes, one chapter after another, each with what the viewer sees and its type. You can edit a scene's narration, idea or type by hand. **You approve each chapter's list by itself**: its narration is recorded and its scenes are built straight away, while later chapters are still being written. "Approve every scene list and build" does the rest in one go. No scene may say the same as another.
+Each chapter's part of the script is cut into scenes, one chapter after another, each with what the viewer sees and its type. Each chapter shows as one joined list. You can edit a scene's narration, idea or type by hand. **You approve each chapter's list by itself**: its narration is recorded and its scenes are built straight away, while later chapters are still being written. "Approve every scene list and build" does the rest in one go. No scene may say the same as another.
 
-The **Script checks** are on this page. Each shows its verdict in a line and its findings on a click, and **Send to scene 2.3** (or **Send to chapter 2**) hands a finding to Claude as a review note.
+**Script checks** has its own page under **Make**, right after Scene list. Each check shows its verdict in a line and its findings on a click, and **Send to scene 2.3** (or **Send to chapter 2**) hands a finding to Claude as a review note. **Run all three checks** reads the script again after your fixes. The checks know about each other: each is told what the other two protect and what they last asked for, and a fix sent from one is made so that all three keep passing.
 
 | Check | When it runs | What it reads |
 | --- | --- | --- |
@@ -325,7 +322,7 @@ One button approves every scene waiting for review; each chapter has its own too
 | Footage | Your video clip, fitted to the narration, with labels on top |
 | Cartoon | A Grease Pencil shot with your cast (see "Stories") |
 
-Under **Style guide → Kinds of scene** you choose which types Claude may pick from.
+Under **Settings → Style and scenes → Scene engines** you choose which types Claude may pick from.
 
 ### 8. Final video
 
@@ -363,29 +360,33 @@ Almost every choice the studio makes is a setting, set once and changed only whe
 | Video | The video's **Settings** page | One video |
 | Scene | **Settings for this scene** in an open scene | Its 3D engine and Blender choices, voice, captions, entrance, Claude model and effort, and its voice and speed in other languages |
 
-Each level stores only what it sets itself, and each setting says where its value comes from. **Use global** takes one change back. On a channel, project or video, **Use global for these** drops everything set there, and **Make these global** moves those values up. A number on a tab counts what is set at that level. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again.
+Every level uses the same settings form. Each level stores only what it sets itself, and each setting says where its value comes from. **Use global** takes one change back. On a channel, project or video, **Use global for these** drops everything set there, and **Make these global** moves those values up. A number on a tab counts what is set at that level. Changing a setting that affects the picture marks the scenes it touches as out of date, so they are rendered again.
+
+Every setting has a short hint under its name, and **More** opens the longer explanation. The narrator, font, caption colour, language voices and every Claude model are dropdowns, with **Other…** to type any value.
 
 ### The tabs
 
-The everyday tabs are shown first; **Advanced** opens the rest.
+There are seven tabs, all shown, each with a line saying what it is for.
 
 | Tab | What it holds |
 | --- | --- |
-| Voice and sound | Narrator, pace, base speed, pauses; voice volume, music levels and dipping, sound effects on or off, their volume and dipping |
-| Look | Style, suggest a style per chapter, mixed styles keep the accent and font, line style (clean or hand-drawn), font, the six colours, visual and icon style, scene entrance; captions on or off, size, position, spoken-word colour, words per line |
-| Writing | Tone and audience; the checks (chapters hang together, hold scenes after a failed answer check, stalling phrases, long scene length, thumbnail word limits) |
-| Output | Final and preview quality, preview and still size; intro and outro; Also draw the thumbnail; Ends every description; how many Shorts and how long |
-| Scenes (advanced) | Scene types Claude may use, AI-generated images and how many; Make every scene in Blender; the 3D engine and Blender render choices |
-| Languages (advanced) | Narrate also in, voice per language, fastest speed-up, words kept as they are, how translations read, translated subtitles and upload details, audio file type |
-| Claude (advanced) | Model and effort for each stage, and what this video's runs used |
+| Writing | Tone of the narration and who the video is for (with examples); the script checks (chapters hang together, hold scenes after a failed answer check, stalling phrases, long scene length, thumbnail word limits) |
+| Voice | Narrator (with samples, **Listen** and **Clone my voice** on a video's page), pace, base speed, pauses, voice volume |
+| Style and scenes | Look: line style, font, suggest a style per chapter, mixed styles keep the accent and font, scene entrance, and "Drawing notes for the Studio default style" (how scenes and icons are drawn, shown only with the default style). Scene engines: **Make every scene in Blender** first, then each engine Claude may use with a line on what it is, AI-generated images and how many. 3D scenes: the 3D engine and Blender's render choices |
+| Music and effects | The music file (on a video's page), music volume under the voice and in pauses, dipping, sound effects on or off, their volume and dipping, and where described sounds come from (the sound model or a Freesound key) |
+| Languages | Narrate also in, voice per language, fastest speed-up, words kept as they are, how translations read, translated subtitles and upload details, audio file type |
+| Output | Captions (on or off, size, position, spoken-word colour, words per line); final and preview quality, preview and still size; intro and outro; length of each Short; Also draw the thumbnail and Ends every description |
+| Claude | Model and effort for each stage, grouped by step: Planning the video, Look and shared parts, Building the scenes, Checks and finishing |
+
+How many Shorts to make is not a setting: it is picked each time a set of Shorts is planned.
 
 ### The 3D engine
 
-Under **Scenes → 3D scenes**, **3D engine** is three.js (the default: fast, runs anywhere), Blender Eevee (quick, needs a graphics card) or Blender Cycles (most realistic, slowest). With Blender, more choices appear: samples for the final video and for previews, denoise, graphics card or processor, picture size, largest texture, tile size, light bounces, motion blur, colour look and a time limit. The defaults suit a graphics card with 8 GB of memory. Switching a scene between three.js and Blender rebuilds its code; switching between Eevee and Cycles only renders again.
+Under **Style and scenes → 3D scenes**, **3D engine** is three.js (the default: fast, runs anywhere), Blender Eevee (quick, needs a graphics card) or Blender Cycles (most realistic, slowest). With Blender, more choices appear: samples for the final video and for previews, denoise, graphics card or processor, picture size, largest texture, tile size, light bounces, motion blur, colour look and a time limit. The defaults suit a graphics card with 8 GB of memory. Switching a scene between three.js and Blender rebuilds its code; switching between Eevee and Cycles only renders again.
 
 ### Making the whole video in Blender
 
-Under **Settings → Scenes**, **Make every scene in Blender** has every scene of a video made and rendered in Blender, not only the 3D ones. It can be switched on for the whole studio, a channel, a project or one video, and is off unless you switch it on.
+Under **Settings → Style and scenes**, **Make every scene in Blender** has every scene of a video made and rendered in Blender, not only the 3D ones. It can be switched on for the whole studio, a channel, a project or one video, and is off unless you switch it on.
 
 - **Everything is drawn in Blender.** Titles, words, diagrams, arrows, bar, line and pie charts, function graphs and equations are drawn flat, facing the camera, and written on, drawn along or faded in as the narrator speaks, in the video's exact colours. 3D scenes stay 3D, and drawn characters become Grease Pencil cartoon shots where the graphics card can draw them.
 - **Equations** are typeset by LaTeX (MiKTeX on Windows). Without it they show as plain text, and the scene's check says so.
@@ -453,13 +454,13 @@ The narrator, music and sound effects are mixed whenever a scene's review copy, 
 
 ### The narrator
 
-**Style guide → Voice** chooses the narrator and pace. There are 27 English Kokoro voices, American and British, female and male; **Listen** plays a sample first. Changing the voice re-records narration the next time a preview or the final video is made, and scenes keep their approval.
+A video's **Settings → Voice** chooses the narrator and pace. There are 27 English Kokoro voices, American and British, female and male, and your cloned voices are listed with them; **Listen** plays a sample first. Changing the voice re-records narration the next time a preview or the final video is made, and scenes keep their approval.
 
 To fix how a word is said, add it to `pronunciations.json` in the studio folder, for example `"GPS": "G P S"`.
 
 ### Your own voice
 
-**Style guide → Voice → Clone my voice** makes a narrator from a recording of you. Record 10 to 30 seconds in the page (it shows a text to read), or choose a recording you have, name it (for example "My voice") and save. It appears under **Your voices** at the top of the Narrator list, in every project. **Test line** lets you hear a sentence of your own.
+**Settings → Voice → Clone my voice** on a video's page makes a narrator from a recording of you. Record 10 to 30 seconds in the page (it shows a text to read), or choose a recording you have, name it (for example "My voice") and save. It appears under **Your voices** in the Narrator list, in every project. **Test line** lets you hear a sentence of your own.
 
 For a good result: a quiet room, the microphone close, no music or echo, one speaker, spoken the way you want videos to sound. Only clone a voice that is yours or that you have permission to use.
 
@@ -477,19 +478,19 @@ If the first is not close enough, change **starts from** to a Kokoro voice of yo
 
 Described sounds come from, in order: a sound model on your graphics card (`npm run setup:sfx`; Stable Audio Open is free for videos earning under one million US dollars a year), then Freesound's public-domain sounds with a free key. With neither, described sounds are left out and everything else works.
 
-Longer effects such as rain dip under the voice; pops and clicks keep their level. Set the effects' volume and dipping under **Style guide → Sound**, or switch effects off.
+Longer effects such as rain dip under the voice; pops and clicks keep their level. Set the effects' volume and dipping, switch effects off, or paste a Freesound key under **Settings → Music and effects**.
 
 ### Music
 
-Under **Style guide → Sound**, choose one of your sounds as music. It repeats to the video's length, fades in and out, plays quietly under the narration and comes up in pauses. You set both levels, or keep it at one level.
+Under a video's **Settings → Music and effects**, choose one of your sound files as **Music** (add it under Files first). It repeats to the video's length, fades in and out, plays quietly under the narration and comes up in pauses. You set both levels, or keep it at one level.
 
 ### Voice volume
 
-Every narration clip is evened out, and the finished mix is set to -14 LUFS, the level YouTube plays at. **How loud the voice is** moves the voice from there: 100% is standard, more is louder against the music and effects.
+Every narration clip is evened out, and the finished mix is set to -14 LUFS, the level YouTube plays at. **How loud the voice is** (Settings → Voice) moves the voice from there: 100% is standard, more is louder against the music and effects.
 
 ### Subtitles
 
-The narration is drawn in the picture word by word by default. **Style guide → Subtitles** switches that for the video, and each export has its own "Subtitles in the picture" tick. Size, position, spoken-word colour and words per line are under Settings → Look → Captions.
+The narration is drawn in the picture word by word by default. **Settings → Output → Captions** switches that for the video and sets the size, position, spoken-word colour and words per line. Each export also has its own "Subtitles in the picture" tick.
 
 ### Other languages
 
@@ -529,7 +530,7 @@ YouTube can test up to three thumbnails and three titles against each other. Eve
 
 ### Using your YouTube analytics
 
-On the **Scene list** page, the **Will people keep watching?** check reads the script for what would make a viewer leave: the place, the problem and the change to make. It also names the chapter that would work best as a Short, and the line to open it on.
+On the **Script checks** page, the **Will people keep watching?** check reads the script for what would make a viewer leave: the place, the problem and the change to make. It also names the chapter that would work best as a Short, and the line to open it on.
 
 To start it from real numbers:
 
@@ -557,7 +558,7 @@ Stages move forward, but nothing is lost when you go back: earlier versions are 
 | One chapter's scenes | **Ask for changes** on that chapter's scene list | Any time |
 | One shared part or 3D model | **Ask for a change** on it | Any time |
 | One scene | **Ask for changes** in the scene, or go back to a version | Any time |
-| Colours, font, line style | **Style guide → Look → Change colours and font** | Any time; drawn scenes are rendered again |
+| Colours, font, line style | **Style guide → Look and styles → Change colours and font** | Any time; drawn scenes are rendered again |
 
 ### Reopen the outline
 
@@ -592,7 +593,7 @@ Start with **Set-up check** in the sidebar: it names what is missing and the com
 | 3D models or cartoon shots are not offered | Blender is not set up. Cartoon shots also need a graphics card that Eevee can use |
 | Equations show as plain text, such as a² + b² = c² | LaTeX is not installed. Install MiKTeX on Windows, then render the scene again |
 | Maths scenes are not offered | Run `npm run setup:manim` (Python 3.11 or later) |
-| Described sounds are missing | No sound model and no Freesound key. Run `npm run setup:sfx` or paste a Freesound key under Style guide → Sound |
+| Described sounds are missing | No sound model and no Freesound key. Run `npm run setup:sfx` or paste a Freesound key under Settings → Music and effects |
 | A banner says Claude's usage limit was reached | Nothing fails. Runs wait and carry on by themselves when the limit lifts. **Try now** ends the wait early. Lower Scene building to sonnet or low effort to use less |
 | The studio was closed while Claude worked | Open it again. A stage shows **Continue**; a scene shows **Continue building**; "Build the remaining scenes" does every such scene; a stopped render shows **Render it again** |
 | The outline will not start | Research is still running, or a proposal or the research brief is undecided. Decide them, or start without them when asked |
