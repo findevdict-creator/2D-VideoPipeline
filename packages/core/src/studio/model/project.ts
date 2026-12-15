@@ -253,6 +253,12 @@ export const ProjectSettingsSchema = z.object({
     .prefault({}),
   /** Which scene types the planner may choose from. Types this machine cannot build are left out when it asks. */
   sceneTypes: z.array(z.string()).default(["remotion-2d", "r3f", "manim", "illustration", "footage"]),
+  /**
+   * Make every scene of the video in Blender: titles, words, diagrams, charts and equations
+   * as well as 3D, with cartoon shots for drawn characters. Off, Blender draws only the 3D
+   * scenes, and only when the 3D engine is one of its own.
+   */
+  blenderOnly: z.boolean().default(false),
   /** 3D scenes: which engine draws them, and how Blender renders when it is the one. */
   three: z.object({ engine: z.enum(THREE_ENGINES).default("three"), blender: BlenderSettingsSchema.prefault({}) }).prefault({}),
   /** Picture quality of clips. For crf, lower is better and bigger. */
@@ -376,3 +382,8 @@ export const BacklogEntrySchema = NewProjectSchema.extend({
   title: z.string().trim().min(2, "Give the video a title").max(120),
   description: z.string().max(20_000).default(""),
 });
+
+/** The engine a scene's 3D is drawn with: a video made only in Blender never draws with three.js. */
+export function effectiveEngine(settings: Pick<ProjectSettings, "blenderOnly" | "three">): ThreeEngine {
+  return settings.blenderOnly && settings.three.engine === "three" ? "blender-eevee" : settings.three.engine;
+}

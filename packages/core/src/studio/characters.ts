@@ -13,6 +13,7 @@ import { getProject } from "./store/projects.js";
 import { characterProblems, findCharacter, listCharacters, removeCharacter, saveCharacter, type Character, type CharacterInput } from "./store/characters.js";
 import { findShared, listShared, planShared } from "./store/shared.js";
 import { blenderStatus } from "./renderers/blender.js";
+import { blenderOnly, sceneTypesFor } from "./settings.js";
 import type { Studio } from "./studio.js";
 
 export { listCharacters, findCharacter, type Character, type CharacterInput };
@@ -37,7 +38,12 @@ export function characterMade(studio: Studio, projectId: string, c: Pick<Charact
 }
 
 /** Why a way of making a thing cannot be used here. Null when it can. */
-function madeAsRefusal(studio: Studio, c: CharacterInput): string | null {
+function madeAsRefusal(studio: Studio, projectId: string, c: CharacterInput): string | null {
+  // Made only in Blender: nothing is drawn by the 2D engine, so a recurring thing is a 3D model or a Grease Pencil drawing.
+  if ((c.madeAs ?? "2d") === "2d" && blenderOnly(studio, getProject(studio, projectId).settings)) {
+    const cast = sceneTypesFor(studio, getProject(studio, projectId)).includes("cartoon") && castDrawing(studio).ready;
+    return `${c.name}: this video is made only in Blender, so nothing is a 2D part. Make it "3d", a model built in Blender${cast ? ', or "cast", a Grease Pencil drawing that cartoon scenes stage (the way for people, animals and mascots)' : ""}.`;
+  }
   if (c.madeAs === "3d" && !blenderStatus(studio.config).available) return `${c.name}: 3D models are built in Blender, which is not set up here. Make it "2d".`;
   if (c.madeAs === "cast" && !castDrawing(studio).ready) return `${c.name}: cast members are drawn in Blender, which is not set up here. Make it "2d".`;
   return null;
@@ -77,7 +83,7 @@ export function changeCharacter(studio: Studio, projectId: string, input: Charac
   if (!gate.open) throw new Error(gate.why!);
   const had = findCharacter(studio, projectId, input.name);
   if (had && input.madeAs && input.madeAs !== had.madeAs && characterMade(studio, projectId, had)) throw new Error(`${had.name} is already ${had.madeAs === "cast" ? "drawn" : "built"}, so it stays as it is made.`);
-  const refusal = madeAsRefusal(studio, { ...had, ...input });
+  const refusal = madeAsRefusal(studio, projectId, { ...had, ...input });
   if (refusal) throw new Error(refusal);
   const saved = saveCharacter(studio, projectId, input);
   if (had && had.madeAs === "2d" && saved.madeAs !== "2d") dropPlannedPart(studio, projectId, had.name);
@@ -106,7 +112,7 @@ export function writeCharacters(studio: Studio, projectId: string, entries: Char
   const seen = new Set<string>();
   for (const e of entries) {
     const problems = [...characterProblems(e), ...(seen.has(e.name.toLowerCase()) ? [`${e.name} is on the list twice. Put it on once, made one way.`] : [])];
-    const refusal = madeAsRefusal(studio, e);
+    const refusal = madeAsRefusal(studio, projectId, e);
     if (refusal) problems.push(refusal);
     const had = findCharacter(studio, projectId, e.name);
     if (had && e.madeAs && e.madeAs !== had.madeAs && characterMade(studio, projectId, had)) problems.push(`${had.name} is already made as ${had.madeAs}, and stays so.`);

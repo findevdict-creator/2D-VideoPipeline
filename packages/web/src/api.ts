@@ -54,6 +54,8 @@ export interface NewVideo {
   filmStyle?: string;
   /** Claude tags each chapter and suggests a style for it when the outline is written. */
   suggestStyles?: boolean;
+  /** Make every scene of the video in Blender. */
+  blenderOnly?: boolean;
 }
 /** A video noted in the backlog: a title is enough. */
 export interface BacklogEntry {

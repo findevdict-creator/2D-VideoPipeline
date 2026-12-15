@@ -78,6 +78,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   /** The look the whole video is made in. "studio-default" is the studio's own, and every Short of the video shares what is chosen here. */
   const [filmStyle, setFilmStyle] = useState("studio-default");
   const [suggestStyles, setSuggestStyles] = useState(false);
+  const [allBlender, setAllBlender] = useState(false);
   const [into, setInto] = useState(group ?? "");
   const [newGroup, setNewGroup] = useState("");
   /** "": the full video only. "with": Shorts are planned next to it. "first": only the Shorts are made until the full video is asked for. */
@@ -139,7 +140,7 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           groupId = (await api.createGroup({ name: newGroup.trim() })).slug;
           onGroupsChanged?.();
         }
-        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, filmStyle, suggestStyles: (suggestStyles && aspect !== "9:16" && !story) || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
+        const made = await api.createProject({ mode, description: description.trim(), title: title.trim() || undefined, targetDurationSec: length, aspect, groupId, start, shorts: withShorts ? shorts : undefined, shortFirst: shortFirst || undefined, filmStyle, suggestStyles: (suggestStyles && aspect !== "9:16" && !story) || undefined, blenderOnly: (allBlender && !story) || undefined, ...(ownScript ? { ownScript: script, wantedSec: scriptLength ? undefined : length } : {}) });
         if (made.shortsError) toast(`The ${story ? "story" : "video"} was created, but its Shorts were not: ${made.shortsError} You can plan them again under Shorts in the video's sidebar.`);
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Shorts in the video's sidebar.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
@@ -305,6 +306,14 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           <input type="checkbox" checked={suggestStyles} disabled={busy} onChange={(e) => setSuggestStyles(e.target.checked)} />
           <span>
             Let Claude suggest a style for each chapter <span className="muted small">· such as Blueprint for the maths and a newsreel for the history, at most three. You confirm them with the outline.</span>
+          </span>
+        </label>
+      )}
+      {!story && (
+        <label className="check suggest-styles" title="Every scene is made and rendered in Blender: titles, words, diagrams, charts, graphs and equations as well as 3D. It can be changed later under the video's Settings.">
+          <input type="checkbox" checked={allBlender} disabled={busy} onChange={(e) => setAllBlender(e.target.checked)} />
+          <span>
+            Make every scene in Blender <span className="muted small">· words, diagrams, charts and equations too, with one light and look throughout. Slower to render.</span>
           </span>
         </label>
       )}

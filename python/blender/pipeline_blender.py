@@ -22,6 +22,8 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
+from pipeline_flat import FlatKit
+
 PALETTE_KEYS = ("background", "surface", "primary", "secondary", "accent", "text")
 
 
@@ -49,7 +51,7 @@ class Theme:
             setattr(self, key, hex_colour(palette[key]))
 
 
-class Studio:
+class Studio(FlatKit):
     def __init__(self, data: dict, assets: dict[str, dict]):
         self.data = data
         self.fps: int = data["fps"]
@@ -70,6 +72,7 @@ class Studio:
         self.scene = bpy.context.scene
         self.camera = self._make_camera()
         self.target = self._make_target()
+        self._kit_init()
 
     # ---------- Time ----------
 
@@ -269,7 +272,7 @@ class Studio:
         bpy.context.view_layer.update()
         points = []
         for o in [obj, *obj.children_recursive]:
-            if o.type == "MESH":
+            if o.type in ("MESH", "CURVE", "FONT"):
                 points += [o.matrix_world @ Vector(corner) for corner in o.bound_box]
         if not points:
             return Vector(obj.matrix_world.translation), Vector(obj.matrix_world.translation)

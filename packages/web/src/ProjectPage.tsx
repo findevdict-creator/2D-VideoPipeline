@@ -1927,15 +1927,30 @@ function SceneTypes({ snap }: { snap: Snapshot }) {
     if (!next.some((t) => snap.sceneTypes.some((s) => s.type === t))) return;
     void act(() => api.updateSettings(snap.project.slug, { sceneTypes: next }));
   };
+  const allBlender = snap.project.settings.blenderOnly;
+  const confirm = useConfirm();
+  const built = snap.scenes.some((sc) => sc.type !== "blender" && sc.type !== "cartoon" && sc.version !== null);
+  const switchBlender = async (on: boolean) => {
+    if (on && built && !(await confirm("Make every scene in Blender?\n\nScenes already built another way are marked to be built again in Blender, with their narration and what the viewer sees kept. Each one is a Claude run and a Blender render."))) return;
+    void act(() => settingsApi.change("video", snap.project.id, { set: { blenderOnly: on } }), on ? "Every scene of this video is now made in Blender." : "Scenes are made the usual way again.");
+  };
   return (
     <section className="card">
       <h3>Kinds of scene</h3>
-      <p className="muted small">Claude picks one of these for each scene when it plans a chapter. You can change a scene's kind before it is built.</p>
+      <label className="check blender-only">
+        <input type="checkbox" checked={allBlender} disabled={busy} onChange={(e) => void switchBlender(e.target.checked)} />
+        <span>
+          <strong>Make every scene in Blender</strong>
+          <span className="muted small"> · Titles, words, diagrams, charts, graphs and equations are drawn and rendered in Blender too, with one light, camera and look throughout. Slower to render than 2D. Manim and the 2D engine are not used.</span>
+        </span>
+      </label>
+      {snap.blenderOnly?.why && <p className="notice small">{snap.blenderOnly.why}</p>}
+      <p className="muted small">{allBlender && snap.blenderOnly?.on ? "Every scene is one of these:" : "Claude picks one of these for each scene when it plans a chapter. You can change a scene's kind before it is built."}</p>
       <ul className="types">
         {snap.sceneTypes.map((t) => (
           <li key={t.type}>
             <label className="check">
-              <input type="checkbox" checked={allowed.includes(t.type)} disabled={busy} onChange={() => toggle(t.type)} />
+              <input type="checkbox" checked={allBlender && snap.blenderOnly?.on ? true : allowed.includes(t.type)} disabled={busy || Boolean(allBlender && snap.blenderOnly?.on)} onChange={() => toggle(t.type)} />
               <span>
                 <strong>{TYPE_NAME[t.type] ?? t.type}</strong>
                 <span className="muted small"> · {t.about}</span>
@@ -1943,7 +1958,7 @@ function SceneTypes({ snap }: { snap: Snapshot }) {
             </label>
           </li>
         ))}
-        {snap.missingSceneTypes.map((t) => (
+        {!(allBlender && snap.blenderOnly?.on) && snap.missingSceneTypes.map((t) => (
           <li key={t.type}>
             <label className="check">
               <input type="checkbox" checked={false} disabled readOnly />

@@ -15,7 +15,7 @@ import { contrast, ThemeSchema, type Theme } from "../model/project.js";
 import { chapterStyleId, isShortVideo, MAX_STYLES, sceneTheme, styledTheme, usedStyles } from "../store/styles.js";
 import { ScenePlanSchema, SceneSpecSchema, SCENE_TYPES, type SceneType } from "../model/scene.js";
 import { availableSceneTypes, rendererFor } from "../renderers/registry.js";
-import { sceneTypesFor } from "../settings.js";
+import { blenderOnly, sceneTypesFor } from "../settings.js";
 import { renderSharedPreview, typecheckScene } from "../renderers/remotion.js";
 import { checkScene, renderSceneStills, sceneContext } from "../scenes/render.js";
 import { checkNoCredits, checkSpecAssets } from "../scenes/validate.js";
@@ -106,6 +106,14 @@ export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
   footage: "A video clip from the project's assets, fitted to the narration, with labels on top. Needs a video asset.",
   cartoon: "A cartoon shot staged from the person's Grease Pencil drawings: a set, characters that are placed, posed and moved, a 2D camera, and mouths that follow the spoken lines. Uses only the cast cast_list gives.",
 };
+
+/** What a Blender scene is for in a video made only in Blender: everything. */
+const BLENDER_ONLY_TYPE =
+  "A scene made in Blender, as every scene of this video is: a 3D set with real light, shadow and materials, or a flat scene (s.flat()) for titles, words, diagrams, arrows, bar, line and pie charts, graphs of functions and LaTeX equations, all drawn and animated in Blender with the flat kit in the Blender guide.";
+
+/** What every run of a video made only in Blender is told. */
+const BLENDER_ONLY_NOTE =
+  'The person chose to make every scene of this video in Blender. Every scene is a "blender" scene (or a "cartoon" shot, where sceneTypes offers it, for drawn characters). Words, numbers, labels, diagrams, charts, graphs and equations are drawn in Blender itself with the flat kit, not as the spec\'s overlays, so the whole picture has one look; the studio adds only the captions. Nothing is a 2D shared part drawn in code: a thing that recurs is a 3D model built in Blender, or a Grease Pencil cast member, or is described once in the bible and drawn the same way in each scene. Keep one light, one camera style and one set of materials across the scenes. Plan pictures Blender draws well, and keep each scene light, since every frame is rendered.';
 
 /** How a scene list carries the 3D models a script names. */
 const CHARACTERS_NOTE =
@@ -343,7 +351,8 @@ const tools: ToolDef<any>[] = [
         ...(usedStyles(studio, project.id).length > 1
           ? { mixedStyles: usedStyles(studio, project.id).map((u, i) => ({ style: filmStyle(u.id).name, id: u.id, videosOwn: i === 0, chapters: u.chapters, ...(u.scenes.length ? { scenes: u.scenes } : {}) })) }
           : {}),
-        sceneTypes: Object.fromEntries(types.map((t) => [t, SCENE_TYPE_GUIDE[t]])),
+        sceneTypes: Object.fromEntries(types.map((t) => [t, blenderOnly(studio, project.settings) && t === "blender" ? BLENDER_ONLY_TYPE : SCENE_TYPE_GUIDE[t]])),
+        ...(blenderOnly(studio, project.settings) ? { blenderOnly: { on: true, howToUse: BLENDER_ONLY_NOTE } } : {}),
         ...(types.includes("r3f") || types.includes("blender") ? { buildingModels: modelGuide(studio) } : {}),
         ...(types.includes("cartoon") && project.mode !== "story" ? { drawingCast: castGuide(studio, project.id) } : {}),
         ...(listCharacters(studio, project.id).length
@@ -1048,6 +1057,8 @@ const tools: ToolDef<any>[] = [
     }),
     handler: (ctx, { items }) => {
       scopeOf(ctx, ["bible"]);
+      // Made only in Blender: no scene could draw a part made in code.
+      if (blenderOnly(ctx.studio, getProject(ctx.studio, ctx.projectId).settings) && items.length) throw new ToolRefusal(`This video is made only in Blender, and shared parts are drawn in code by the 2D engine, which no scene of it uses. Plan nothing here. Describe each recurring thing in the bible's "Recurring things" so every Blender scene draws it the same way; a recurring object is a 3D model, named in the script or the Characters list.`);
       // 3D models come from the script, scene by scene, and are put on the list when it is approved.
       const models = items.filter((i) => i.kind === "model").map((i) => i.name);
       if (models.length) throw new ToolRefusal(`${models.join(", ")}: 3D models are named in the script, under the paragraphs that show them, and are built after the script is approved. Plan only components and characters here.`);

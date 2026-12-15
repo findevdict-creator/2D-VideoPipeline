@@ -290,6 +290,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 label.check { flex-direction: row; gap: 8px; align-items: flex-start; font-weight: 400; cursor: pointer; }
 label.check input { margin-top: 3px; flex: none; width: auto; }
 label.check strong { font-weight: 600; }
+label.check.blender-only { padding: 10px 12px; margin: 4px 0 10px; border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 10px; }
 
 /* Two versions of a scene, side by side */
 .versus-shade { position: fixed; inset: 0; background: rgba(10, 14, 22, 0.55); z-index: 20; display: grid; place-items: start center; overflow-y: auto; padding: 32px 16px; }
