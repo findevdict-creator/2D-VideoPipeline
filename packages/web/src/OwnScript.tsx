@@ -2,19 +2,6 @@ import React, { useEffect, useState } from "react";
 import { api, type ScriptPreview, type Snapshot } from "./api";
 import { Chip, duration, useAction, useToast } from "./ui";
 
-/** What to tell ChatGPT, or anyone, so the script arrives in the form the studio reads. The same text is in packages/lib/guides/own-script.md. */
-export const SCRIPT_PROMPT = `Write the complete narration script for this video as plain text, in this exact format:
-
-- Narration only, as it will be spoken: short sentences, written for the ear. No "Narrator:" labels, no stage directions, no time codes.
-- One paragraph per thought, one to three sentences each, with an empty line between paragraphs.
-- Directly under each paragraph, one line in square brackets starting with "Visual:" that says what is on screen while it is spoken. The video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. When something returns later, call it by the same name each time.
-- Start each chapter with a line "## " and a short title, with no number.
-- A sound line is optional, and most paragraphs have none. Add one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd, as a line under the paragraph: [Sound: what is heard in a few plain words | start, end or a number of seconds | low, medium or high]. No music and no voices.
-- Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
-- Aim for about [N] words in total, which is [N ÷ 150] minutes when spoken.
-- 3D models are optional. A real object that comes back in several scenes and is worth seeing in 3D, such as a machine, a device, a vehicle, a building or a planet, gets a line under the paragraph that shows it: [3D: Name | what it is, what it looks like and its size | parts: the pieces scenes move | animations: the movements scenes play]. Name it in PascalCase, describe it the first time, and after that write [3D: Name]. Suggest only what truly recurs, at most about five, and no realistic people, faces or animals.
-- Cartoon cast is optional. Where a scene is a cartoon with a character, a set or a prop that comes back, add a line under its paragraph: [Cast: Name | character, set or prop | how it looks and what it is like]. Describe it the first time, and after that write [Cast: Name]. Something with a [3D: ...] line is not cast as well. These lines become the video's Characters list, where how each is made can still be changed.`;
-
 const EXAMPLE = `## The quiet cabin
 
 Put on noise-cancelling headphones in a plane, and the engine's roar drops to a whisper.
@@ -23,42 +10,59 @@ Put on noise-cancelling headphones in a plane, and the engine's roar drops to a 
 Nothing blocked that sound. Something was added to it.
 [Visual: A second wave, upside down, slides over the first. Where they meet, a flat line.]`;
 
-/** The request that has ChatGPT answer with a JSON script: every scene with its picture, its last frame and its transition. The same text is in packages/lib/guides/own-script.md. */
-export const JSON_PROMPT = `Write the complete script for this video and output it as JSON only, with nothing before or after it, in exactly this shape:
+/**
+ * The request that has ChatGPT answer with a JSON script: every field and what it holds, so
+ * every scene arrives with its picture, its last frame and its transition. It asks only for the
+ * script, not for writing rules: the plan agreed in the chat decides those. The same text is in
+ * packages/lib/guides/own-script.md.
+ */
+export const JSON_PROMPT = `Write the complete script for the video we planned, and answer with JSON only: nothing before or after it, no code fence. Be as expressive and specific as you can in every field. The studio's animator has never seen our chat and draws each scene only from what you write here, so a rich, concrete description gives a better video than a short one.
+
+The JSON has exactly this shape:
 
 {
   "format": "studio-script/1",
-  "title": "The video's title",
+  "title": "...",
   "chapters": [
     {
-      "title": "A short chapter title, with no number",
+      "title": "...",
       "scenes": [
         {
-          "narration": "Exactly what the narrator says in this scene.",
-          "visual": "What is on screen and what moves while it is said.",
-          "endsOn": "The last frame: each thing on screen and where it sits.",
+          "narration": "...",
+          "visual": "...",
+          "endsOn": "...",
           "transition": "cut",
-          "sfx": { "cue": "A sound heard in this scene, in a few words", "at": "start", "volume": "low" },
+          "sfx": { "cue": "...", "at": "start", "volume": "low" },
           "models": ["ObjectName"]
         }
       ]
     }
   ],
   "models": {
-    "ObjectName": { "describe": "What the object is, what it looks like and its size", "parts": ["PartScenesMove"], "animations": ["MovementScenesPlay"] }
+    "ObjectName": { "describe": "...", "parts": ["..."], "animations": ["..."] }
   }
 }
 
-Rules:
-- One scene is one thought with one picture: 15 to 50 words of narration, written for the ear in short sentences. Every word of "narration" is spoken, so put nothing else in it: no labels, no directions, no time codes.
-- "visual": the video is a 2D animated explainer drawn in code, so describe diagrams, shapes, icons, charts, maps, labels and simple characters, and say what moves. No filmed footage, no real people's faces, no logos. Call a thing that returns by the same name every time.
-- "endsOn": what the viewer sees in the scene's last frame, naming each thing and where it sits (left, centre, right, top, bottom).
-- "transition" says how the scene's picture starts. "continue": the picture of the scene before stays and this scene adds to it or changes it; use it whenever the narration goes on about the same thing. "match": the last frame of the scene before reshapes into this scene's picture. "cut": a completely new picture. The first scene is "cut". For "continue" and "match", "visual" says only what is added or changed.
-- "sfx" is optional, and most scenes have none. Give one only where the thing on screen has a sound of its own in the world, such as an engine, rain, a door or a crowd: say what is heard in a few plain words, "at" as "start", "end" or a number of seconds, and "volume" as "low", "medium" or "high". No music and no voices.
-- Open on the most surprising true claim, with no greeting. End on the answer to the opening question, with no recap and no call to subscribe.
-- Aim for about [N] words of narration in total, which is [N ÷ 150] minutes when spoken.
-- "models" is optional: leave it out, and leave out "models" on every scene, unless a real object that comes back in several scenes should be seen in 3D, such as a machine, a device, a vehicle, a building or a planet. Name each object in PascalCase, describe it once in the top-level "models", and list it on each scene that shows it. Suggest only what truly recurs, at most about five, and no realistic people, faces or animals.
-- Use only the fields shown. Valid JSON: straight double quotes, no comments, no trailing commas.`;
+What each field holds:
+
+- "format": always the text "studio-script/1".
+- "title": the video's title, as the viewer will see it.
+- "chapters": the parts of the video, in order. Each has:
+  - "title": a short name for the chapter, with no number.
+  - "scenes": the scenes of the chapter, in order. A scene is one thought shown with one picture.
+- In each scene:
+  - "narration" (required): exactly the words the narrator says in this scene, and nothing else. Every word in it is spoken aloud, so no labels such as "Narrator:", no stage directions and no time codes.
+  - "visual": what the viewer sees while the narration is spoken, described as fully as you can: every thing on screen, where it sits in the frame (left, centre, right, top, bottom), its colour, size and shape, any labels or numbers written on screen, and what moves, appears, changes or is highlighted, in the order it happens and in step with the words. The video is animated and drawn in code, so think in diagrams, shapes, icons, charts, graphs, maps, equations, labels and simple characters. Give a thing that appears in several scenes the same name every time, such as "the blue courier van", so it is drawn the same way each time.
+  - "endsOn": the very last frame of the scene: each thing still on screen and exactly where it sits. The next scene can start from this picture.
+  - "transition": how this scene's picture begins. "cut": a completely new picture. "continue": the picture of the scene before stays and this scene adds to it or changes it, which suits narration that goes on about the same thing; "visual" then says only what is added or changed. "match": the last frame of the scene before reshapes into this scene's picture. The first scene of the video is always "cut".
+  - "sfx" (optional, leave it out when there is none): a sound that the thing on screen makes in the real world, such as an engine, rain, a door or a crowd. "cue" says what is heard, in a few vivid words; "at" says when: "start", "end" or a number of seconds into the scene; "volume" is "low", "medium" or "high". No music and no voices here.
+  - "models" (optional, leave it out when there is none): the names of the 3D objects this scene shows, from the top-level "models".
+- "models" (optional, leave it out when the video needs no 3D object): real objects that come back in several scenes and are worth seeing in 3D, such as a machine, a device, a vehicle, a building or a planet. Each is named in PascalCase, such as "CameraSensor", and has:
+  - "describe": what the object is, what it looks like (shape, materials, colours, details) and how big it is in the real world, as fully as you can.
+  - "parts": the named pieces that scenes move or highlight separately, such as "Lens" or "Shutter".
+  - "animations": the named movements scenes play, such as "Open" or "Spin".
+
+Use only the fields shown, and write valid JSON: straight double quotes, no comments, no trailing commas.`;
 
 const JSON_EXAMPLE = `{
   "title": "How GPS finds you",
@@ -123,7 +127,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** One of the two requests that have ChatGPT answer in a form the studio reads. */
+/** The request that has ChatGPT answer in a form the studio reads. */
 function AskWay({ number, name, tag, children, prompt, copy }: { number: number; name: string; tag?: string; children: React.ReactNode; prompt: string; copy: string }) {
   return (
     <div className="ask-way">
@@ -144,25 +148,21 @@ function AskWay({ number, name, tag, children, prompt, copy }: { number: number;
 
 /**
  * The help under the script box, in two parts that are kept apart: how to have ChatGPT write
- * the script, with the two requests to copy, and the format itself for a script written by hand.
+ * the script, with the request to copy, and the format itself for a script written by hand.
  */
 export function ScriptFormat(_: { compact?: boolean } = {}) {
   return (
     <>
       <details className="ask-chatgpt">
         <summary>
-          <strong>No script yet? Have ChatGPT write it</strong> <span className="muted small">· copy a request, paste it into ChatGPT, paste the answer above</span>
+          <strong>No script yet? Have ChatGPT write it</strong> <span className="muted small">· copy the request, paste it into ChatGPT, paste the answer above</span>
         </summary>
         <p className="small">
-          There are <strong>two ways</strong> to ask, and you need only one. Plan the video with ChatGPT first, then copy one of these requests, paste it into the same chat, and paste its answer into <strong>Your script</strong> above. In the
-          request, replace <code>[N]</code> with the number of words you want: 150 words is one minute.
+          Plan the video with ChatGPT first, then copy this request, paste it into the same chat, and paste its answer into <strong>Your script</strong> above.
         </p>
         <div className="ask-ways">
-          <AskWay number={1} name="JSON script" tag="Recommended" prompt={JSON_PROMPT} copy="Copy the JSON request">
-            ChatGPT gives every scene its narration, its picture, its last frame and its transition, so scenes join up the way it planned them. Only those fields are read, so the chat around the answer never ends up in a scene.
-          </AskWay>
-          <AskWay number={2} name="Plain text script" prompt={SCRIPT_PROMPT} copy="Copy the plain text request">
-            ChatGPT writes paragraphs of narration with a <code>[Visual: …]</code> line under each. Easier to read and to change by hand. Claude chooses how the scenes join.
+          <AskWay number={1} name="JSON script" prompt={JSON_PROMPT} copy="Copy the request">
+            It lists every field of the script and what each should hold, and asks ChatGPT to describe every scene as fully as it can: its narration, its picture, its last frame, how it joins the scene before, and any sound or 3D object.
           </AskWay>
         </div>
       </details>
@@ -332,7 +332,8 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
   const [editing, setEditing] = useState(false);
   const slug = snap.project.slug;
   const canChange = snap.project.stage === "outline";
-  if (!own && !canChange) return null;
+  // A script is given on the New video page. Here it can be read, replaced or taken away, not started again.
+  if (!own) return null;
   const writing = snap.runs.some((r) => r.targetKind === "outline" && (r.status === "queued" || r.status === "running"));
   const rewritten = own !== null && snap.documents.outline !== null && !own.cut;
   return (

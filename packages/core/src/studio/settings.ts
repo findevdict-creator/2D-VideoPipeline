@@ -35,6 +35,8 @@ import {
 import type { Studio } from "./studio.js";
 import { LANGUAGES } from "./model/language.js";
 import { VOICES } from "./voices.js";
+import { cloneId, listClones } from "./clones.js";
+import { STUDIO_DEFAULT } from "./model/filmStyle.js";
 
 export { LEVELS, type Level, type Origin };
 
@@ -46,9 +48,14 @@ export interface SettingDef {
   help: string;
   /** "style" is the film-style picker: one of the styles model/filmStyle.ts lists, chosen from a searchable list of its own. */
   kind: "choice" | "number" | "boolean" | "text" | "colour" | "list" | "style";
-  choices?: { value: string; label: string }[];
+  /** For a choice or a list: the values, each with a line on what it means when there is one. */
+  choices?: { value: string; label: string; hint?: string }[];
   /** For text: values to offer, while any other may be typed. */
   suggestions?: string[];
+  /** For text: a dropdown of the usual values, each with a name, and "Other" to type any value. */
+  options?: { value: string; label: string }[];
+  /** One short line in plain words on what the setting does, shown under its name. The help says more. */
+  cue?: string;
   min?: number;
   max?: number;
   step?: number;
@@ -106,170 +113,211 @@ export const STAGE_LABELS: Record<ClaudeStage, { label: string; does: string }> 
   helpers: { label: "Short jobs", does: "The length recommendation, Shorts ideas, upload details and translations." },
 };
 const EFFORT_LABELS: Record<Effort, string> = { default: "The model's own", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
-/** Model names Claude Code takes as they are. Any full model name may be typed too. */
-const MODEL_ALIASES = ["opus", "sonnet", "haiku", "fable"];
+/** Model names Claude Code takes as they are, as the dropdown offers them. Any full model name may be typed too. */
+const MODEL_OPTIONS = [
+  { value: "opus", label: "Opus: the most capable" },
+  { value: "sonnet", label: "Sonnet: quicker, uses less of your plan" },
+  { value: "haiku", label: "Haiku: the quickest and lightest" },
+  { value: "fable", label: "Fable" },
+];
+/** The stages in the order a video goes through them, gathered into the sections of the Claude tab. */
+const CLAUDE_PHASES: { section: string; stages: ClaudeStage[] }[] = [
+  { section: "Planning the video", stages: ["research", "outline", "script"] },
+  { section: "Look and shared parts", stages: ["bible", "foundation"] },
+  { section: "Building the scenes", stages: ["chapter", "scene"] },
+  { section: "Checks and finishing", stages: ["checks", "thumbnail", "helpers"] },
+];
+/** The sections of the Claude tab. */
+export const CLAUDE_SECTIONS = CLAUDE_PHASES.map((p) => p.section);
 const claudeSettings = (): SettingDef[] =>
-  CLAUDE_STAGES.flatMap((stage): SettingDef[] => {
-    const { label, does } = STAGE_LABELS[stage];
-    // One scene can be built with more thought than the rest. Every other stage belongs to a whole video.
-    const lowest: Level = stage === "scene" ? "scene" : "video";
-    return grouped(label, [
-      text(`claude.${stage}.model`, "Claude", "Model", does, lowest, MODEL_ALIASES),
-      choice(`claude.${stage}.effort`, "Claude", "Effort", "How much thinking goes into this stage. Higher is slower and uses more of your plan's limit.", lowest, EFFORTS.map((e) => [e, EFFORT_LABELS[e]])),
-    ]);
-  });
+  CLAUDE_PHASES.flatMap(({ section, stages }) =>
+    stages.flatMap((stage): SettingDef[] => {
+      const { label, does } = STAGE_LABELS[stage];
+      // One scene can be built with more thought than the rest. Every other stage belongs to a whole video.
+      const lowest: Level = stage === "scene" ? "scene" : "video";
+      return grouped(label, [
+        { ...text(`claude.${stage}.model`, section, "Model", `${does} A model is a Claude Code name such as opus or sonnet; choose Other to type a model's full name.`, lowest), options: MODEL_OPTIONS, cue: does },
+        { ...choice(`claude.${stage}.effort`, section, "Effort", "How much thinking goes into this stage. Higher is slower and uses more of your plan's limit.", lowest, EFFORTS.map((e) => [e, EFFORT_LABELS[e]])), cue: "How hard Claude thinks here. Higher is slower and uses more of your plan." },
+      ]);
+    }),
+  );
+
+/** What each kind of scene is, for the scene-engine list. */
+const TYPE_HINTS: Record<SceneType, string> = {
+  "remotion-2d": "Flat animated drawings, words, diagrams and charts. Fast to make and to render. The everyday choice.",
+  manim: "Maths animations: equations that transform, graphs that draw themselves, geometry. Needs npm run setup:manim.",
+  r3f: "Objects in 3D space with light and depth. Drawn by the 3D engine chosen on this tab: three.js, or Blender when it is installed.",
+  blender: "Objects in 3D space with light and depth, rendered in Blender.",
+  illustration: "Still pictures that move gently (zoom, pan), from your files or made by an image model.",
+  footage: "Real video clips you added to the video's files, trimmed and placed in the video.",
+  cartoon: "Hand-drawn characters (Grease Pencil in Blender) that move and talk. Needs Blender.",
+};
+const ENGINE_HINTS: Record<ThreeEngine, string> = {
+  three: "Fast and runs on any computer. Simple light and shadow.",
+  "blender-eevee": "Real light, shadow and materials. Quick, needs a graphics card.",
+  "blender-cycles": "The most realistic light, and the slowest to render.",
+};
 
 /** Everything that can be set, in the order the settings pages show it. */
 export const SETTINGS: SettingDef[] = [
-  ...claudeSettings(),
+  // ---------- Writing ----------
+  { ...text("tone", "Writing", "Tone of the narration", "How the narrator sounds, in a few words. Claude writes every line in this tone, and the retention check reads the script with it in mind. Examples: friendly, curious and clear; calm and serious; fast and funny.", "video", ["Friendly, curious and clear", "Calm and serious", "Energetic and fun", "Dry and witty", "Warm storyteller"]), cue: "How the narrator sounds: friendly, serious, funny..." },
+  { ...text("audience", "Writing", "Who the video is for", "The viewer Claude writes for. It decides which words need explaining, how fast the ideas come and which examples are used. Examples: curious general viewers; high-school students; engineers.", "video", ["Curious general viewers", "High-school students", "University students", "Professionals in the field", "Children aged 8 to 12"]), cue: "The viewer Claude writes for, so it knows what to explain." },
+
+  { ...bool("checks.coherence", "Script checks", "Check how the chapters hang together", "As soon as every scene list is written, the whole narration is read for weak joins between chapters, terms used before they are explained, repeats and dropped threads.", "video"), cue: "Runs by itself once every chapter has its scenes." },
+  { ...bool("checks.answerGate", "Script checks", "Hold scenes back after a failed answer check", "When the answer check finds that the video does not deliver its promise, ask before scenes are built.", "video"), cue: "Asks you before building when the answer check finds a broken promise." },
+  { ...bool("checks.stallPhrases", "Script checks", "Report stalling phrases", "Greetings, \"in this video\", recaps and calls to subscribe.", "video"), cue: "Flags greetings, \"in this video\", recaps and calls to subscribe." },
+  { ...num("checks.longSceneWords", "Script checks", "Long scene, in words", "A scene with more words than this over one picture is reported. 0 switches the rule off.", "video", 0, 400, 5), cue: "A scene longer than this is flagged. 0 turns it off." },
+  ...grouped("Thumbnail rules", [
+    { ...num("checks.thumbnailMaxWords", "Script checks", "Most words on a thumbnail", "A thumbnail with more words is refused.", "video", 0, 10), cue: "A thumbnail with more words is refused." },
+    { ...bool("checks.thumbnailNoTitleWords", "Script checks", "Thumbnail may not repeat the title", "Refuse a thumbnail that repeats a word of the upload title.", "video"), cue: "The thumbnail's words must add to the title, not repeat it." },
+  ]),
+
+  // ---------- Voice ----------
+  { ...text("voice.kokoroVoice", "Voice", "Narrator", "Who reads the narration: one of the built-in voices, or a voice you cloned on the video's Voice page.", "scene"), options: VOICES.map((v) => ({ value: v.id, label: `${v.name} (${v.accent} ${v.gender})` })), cue: "Who reads the narration." },
+  { ...choice("voice.pace", "Voice", "Pace", "How fast the narrator speaks.", "scene", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]]), cue: "How fast the narrator speaks." },
+  { ...num("voice.speed", "Voice", "Base speed", "1.0 is the voice's normal speed. The pace multiplies it.", "scene", 0.5, 2, 0.05), cue: "Fine-tunes the speed. 1 is the voice's own." },
+  { ...num("voice.padBeforeSec", "Voice", "Pause before", "Silence before each scene's narration.", "scene", 0, 5, 0.05, "s"), cue: "Silence before each scene's narration." },
+  { ...num("voice.padAfterSec", "Voice", "Pause after", "Silence after each scene's narration.", "scene", 0, 5, 0.05, "s"), cue: "Silence after each scene's narration." },
+  { ...num("voice.volume", "Voice", "Voice volume", "1 is the standard level: every narration is evened out to it and the finished video measures -14 LUFS, which is what YouTube plays at. Raise or lower it to taste.", "video", 0.25, 2, 0.05), cue: "1 is YouTube's standard loudness." },
+
+  // ---------- Sound ----------
+  ...grouped("Music", [
+    { ...num("music.volume", "Sound", "Music volume under the voice", "From 0 to 1.", "video", 0, 1, 0.01), cue: "From 0 (silent) to 1 (full)." },
+    { ...bool("music.duck", "Sound", "Lower music under the voice", "Bring the music up in pauses and down while the narrator speaks.", "video"), cue: "Music dips while the narrator speaks." },
+    ...only([{ key: "music.duck", on: true }], [{ ...num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01), cue: "How loud the music comes back between lines." }]),
+  ]),
+  ...grouped("Sound effects", [
+    { ...bool("sfx.enabled", "Sound", "Sound effects", "Play the sound effects scenes name.", "video"), cue: "Whooshes, clicks and ambience that scenes ask for." },
+    ...only([{ key: "sfx.enabled", on: true }], [
+      { ...num("sfx.volume", "Sound", "Sound effects volume", "1 is as scenes set them.", "video", 0, 2, 0.05), cue: "1 is as scenes set them." },
+      { ...bool("sfx.duck", "Sound", "Lower longer effects under the voice", "An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses. Pops and clicks are left alone.", "video"), cue: "Rain or engine noise dips while the narrator speaks." },
+      ...only([{ key: "sfx.duck", on: true }], [{ ...num("sfx.underVoice", "Sound", "Effects left under the voice", "From 0 to 1: how much of a longer effect stays while the narrator speaks.", "video", 0, 1, 0.05), cue: "How much of a long effect stays under the voice." }]),
+    ]),
+  ]),
+
+  // ---------- Look ----------
+  ...grouped("Style", [
+    {
+      key: "theme.filmStyle",
+      section: "Look",
+      label: "Style",
+      help: "The look the video is made in: its surfaces, lines, colour, type, motion and cuts. A style brings its own six colours, font and line style, and the scenes are drawn to it. A chapter or a scene can be made in another style, chosen on the Scenes tab. \"Studio default\" is the studio's own clean explainer look.",
+      cue: "The overall look. A style brings its own colours, font and lines.",
+      kind: "style",
+      lowest: "video",
+    },
+    { ...choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble. A chosen style sets this itself.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])), cue: "Clean lines, or hand-drawn with a slight wobble." },
+    { ...text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another. Choose Other to type the name of a font installed on this computer or added to the video's files.", "video"), options: FONTS.map((f) => ({ value: f, label: f })), cue: "The font every scene uses." },
+    { ...bool("styles.suggestPerChapter", "Look", "Suggest a style for each chapter", "Claude tags each chapter (maths, history, mystery...) and suggests a film style for it, at most three in the video: with the outline, or with the style guide from the script when the outline did not. You confirm or change them on the Style guide page before anything is drawn.", "video"), cue: "Claude may propose a different style per chapter, for you to confirm." },
+    { ...bool("styles.shareAccentAndFont", "Look", "Mixed styles keep the video's accent and font", "A chapter or scene in another style keeps that style's own ground and colours but uses the video's accent colour and font, so the parts read as one video. Off, it takes the style's own six colours and font.", "video"), cue: "Chapters in another style still share the video's accent colour and font." },
+  ]),
+  ...grouped("Colours", PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", cue: "Set it to keep Claude from choosing another.", kind: "colour", lowest: "video" }))),
+  // Only the studio's own look reads these sentences: a chosen style describes its drawing itself.
+  ...grouped("Drawing notes for the Studio default style", [
+    { ...text("theme.visualStyle", "Look", "How scenes are drawn", "A sentence that tells Claude how to draw, used only while the style is \"Studio default\". Any other style describes its own drawing, so this is hidden then. Claude rewrites it when it writes the style guide, so you rarely need to change it. Example: clean flat vector shapes with soft shadows and clear labels.", "video"), cue: "One sentence for Claude on how to draw, such as \"flat shapes with clear labels\"." },
+    { ...text("theme.iconStyle", "Look", "How icons are drawn", "A sentence that tells Claude how to draw icons, used only while the style is \"Studio default\". Example: rounded line icons with a 2px stroke.", "video"), cue: "One sentence for Claude on icons, such as \"rounded line icons\"." },
+  ], { key: "theme.filmStyle", is: [STUDIO_DEFAULT, undefined] }),
+  ...grouped("Motion", [{ ...num("transitionSec", "Look", "Scene entrance", "How long each scene takes to come in.", "scene", 0, 2, 0.05, "s"), cue: "How long each scene takes to come in." }]),
+
+  // ---------- Scene engines ----------
+  { ...bool("blenderOnly", "Scene engines", "Make every scene in Blender", "Every scene of the video is made and rendered in Blender, not only the 3D ones: titles, words, diagrams, charts, graphs and equations too, with one light, camera and look throughout, and drawn characters as Grease Pencil cartoon shots. Manim and the 2D engine are not used, and the studio adds only the captions. Renders take longer than 2D scenes. Needs Blender (npm run setup:blender); equations are typeset when LaTeX is installed. Turning it on sets the 3D engine to Blender Eevee if it was three.js, and scenes already built another way are built again in Blender.", "video"), cue: "One engine for the whole video: everything is drawn and lit in Blender. Slower to render." },
+  // Made only in Blender, every scene is a Blender scene, so there is nothing to choose from.
+  ...only([{ key: "blenderOnly", is: [false, undefined] }], [{ key: "sceneTypes", section: "Scene engines", label: "Engines Claude may use", help: "The kinds of scene the planner chooses from, scene by scene. Tick only the ones you want; at least one stays ticked. 3D covers both three.js and Blender: the 3D engine below decides which.", cue: "Claude picks one of these for each scene.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t], hint: TYPE_HINTS[t] })), lowest: "video" } as SettingDef]),
+  ...grouped("Generated pictures", [
+    { ...bool("images.enabled", "Scene engines", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"), cue: "Claude may make pictures with your Google key. Each one costs money." },
+    ...only([{ key: "images.enabled", on: true }], [{ ...num("images.maxPerVideo", "Scene engines", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000), cue: "A cap on what one video may spend on pictures." }]),
+  ]),
 
   // 3D: the engine first, then only the settings of the engine chosen.
   ...only([{ threeD: true }], [
     ...grouped("Engine", [
-      choice("three.engine", "3D scenes", "3D engine", "What draws a scene that has 3D in it. three.js is fast and runs anywhere. Blender gives real light, shadow and materials: Eevee is quick and needs a graphics card, Cycles is the most realistic and the slowest. A scene already built for one family is built again when you switch to the other.", "scene", THREE_ENGINES.map((e) => [e, ENGINE_LABELS[e]])),
+      { ...choice("three.engine", "3D scenes", "3D engine", "What draws a scene that has 3D in it. three.js is fast and runs anywhere. Blender gives real light, shadow and materials: Eevee is quick and needs a graphics card, Cycles is the most realistic and the slowest. A scene already built for one family is built again when you switch to the other.", "scene", THREE_ENGINES.map((e) => [e, ENGINE_LABELS[e]])), choices: THREE_ENGINES.map((e) => ({ value: e, label: ENGINE_LABELS[e], hint: ENGINE_HINTS[e] })), cue: "What draws the 3D scenes." },
     ]),
     ...grouped("Blender", [
-      num("three.blender.resolutionPercent", "3D scenes", "Blender picture size", "Final frames are rendered at this share of the video's size and scaled up. 100 is full size; 75 renders almost twice as fast.", "scene", 25, 100, 5, "%"),
-      choice("three.blender.textureLimit", "3D scenes", "Largest texture", "Textures larger than this are scaled down while rendering, which saves graphics memory. 2048 suits a card with 8 GB.", "scene", [["off", "No limit"], ["1024", "1024 px"], ["2048", "2048 px"], ["4096", "4096 px"], ["8192", "8192 px"]]),
-      bool("three.blender.motionBlur", "3D scenes", "Motion blur", "Blur what moves fast, as a camera would.", "scene"),
-      choice("three.blender.colour", "3D scenes", "Colour look", "Standard shows the video's colours exactly as chosen, so a Blender scene matches the scenes around it. AgX is Blender's filmic look.", "scene", [["standard", "Standard"], ["agx", "AgX (filmic)"]]),
-      num("three.blender.timeoutMin", "3D scenes", "Time limit for one scene", "Blender is stopped when one scene takes longer than this. The frames it finished are kept.", "scene", 1, 1440, 1, "min"),
+      { ...num("three.blender.resolutionPercent", "3D scenes", "Blender picture size", "Final frames are rendered at this share of the video's size and scaled up. 100 is full size; 75 renders almost twice as fast.", "scene", 25, 100, 5, "%"), cue: "Lower renders faster. 100 is full size." },
+      { ...choice("three.blender.textureLimit", "3D scenes", "Largest texture", "Textures larger than this are scaled down while rendering, which saves graphics memory. 2048 suits a card with 8 GB.", "scene", [["off", "No limit"], ["1024", "1024 px"], ["2048", "2048 px"], ["4096", "4096 px"], ["8192", "8192 px"]]), cue: "Saves graphics memory. 2048 suits an 8 GB card." },
+      { ...bool("three.blender.motionBlur", "3D scenes", "Motion blur", "Blur what moves fast, as a camera would.", "scene"), cue: "Blur what moves fast, as a camera would." },
+      { ...choice("three.blender.colour", "3D scenes", "Colour look", "Standard shows the video's colours exactly as chosen, so a Blender scene matches the scenes around it. AgX is Blender's filmic look.", "scene", [["standard", "Standard"], ["agx", "AgX (filmic)"]]), cue: "Standard matches the other scenes. AgX looks filmic." },
+      { ...num("three.blender.timeoutMin", "3D scenes", "Time limit for one scene", "Blender is stopped when one scene takes longer than this. The frames it finished are kept.", "scene", 1, 1440, 1, "min"), cue: "Blender stops a scene that takes longer." },
     ], { key: "three.engine", is: ["blender-eevee", "blender-cycles"] }),
     ...grouped("Eevee", [
-      num("three.blender.eeveeSamples", "3D scenes", "Eevee samples, final video", "More samples give smoother edges and softer shadows.", "scene", 1, 1024),
-      num("three.blender.eeveePreviewSamples", "3D scenes", "Eevee samples, previews", "For previews and still frames.", "scene", 1, 256),
+      { ...num("three.blender.eeveeSamples", "3D scenes", "Eevee samples, final video", "More samples give smoother edges and softer shadows.", "scene", 1, 1024), cue: "More is smoother and slower." },
+      { ...num("three.blender.eeveePreviewSamples", "3D scenes", "Eevee samples, previews", "For previews and still frames.", "scene", 1, 256), cue: "Kept low so previews are quick." },
     ], { key: "three.engine", is: ["blender-eevee"] }),
     ...grouped("Cycles", [
-      num("three.blender.cyclesSamples", "3D scenes", "Cycles samples, final video", "More samples give a cleaner picture and take longer. With denoising on, 128 is plenty for most scenes.", "scene", 1, 4096),
-      num("three.blender.cyclesPreviewSamples", "3D scenes", "Cycles samples, previews", "For previews and the still frames Claude checks. Low on purpose, so a preview is quick.", "scene", 1, 1024),
-      bool("three.blender.denoise", "3D scenes", "Denoise", "Cleans up the grain that few samples leave. Leave on unless a picture looks smeared.", "scene"),
-      choice("three.blender.device", "3D scenes", "Render on", "Auto uses the graphics card when Blender finds one and the processor when it does not. Graphics card stops with an error instead of falling back.", "scene", [["auto", "Auto"], ["gpu", "Graphics card"], ["cpu", "Processor"]]),
-      num("three.blender.tileSize", "3D scenes", "Tile size", "Cycles renders a frame in tiles of this size so it fits in graphics memory. Smaller uses less memory.", "scene", 128, 4096, 128, "px"),
-      num("three.blender.maxBounces", "3D scenes", "Light bounces", "How many times light bounces. Fewer is faster and flatter.", "scene", 0, 32),
+      { ...num("three.blender.cyclesSamples", "3D scenes", "Cycles samples, final video", "More samples give a cleaner picture and take longer. With denoising on, 128 is plenty for most scenes.", "scene", 1, 4096), cue: "More is cleaner and slower. 128 is plenty with denoising." },
+      { ...num("three.blender.cyclesPreviewSamples", "3D scenes", "Cycles samples, previews", "For previews and the still frames Claude checks. Low on purpose, so a preview is quick.", "scene", 1, 1024), cue: "Kept low so previews are quick." },
+      { ...bool("three.blender.denoise", "3D scenes", "Denoise", "Cleans up the grain that few samples leave. Leave on unless a picture looks smeared.", "scene"), cue: "Removes grain. Leave on." },
+      { ...choice("three.blender.device", "3D scenes", "Render on", "Auto uses the graphics card when Blender finds one and the processor when it does not. Graphics card stops with an error instead of falling back.", "scene", [["auto", "Auto"], ["gpu", "Graphics card"], ["cpu", "Processor"]]), cue: "Auto picks the graphics card when there is one." },
+      { ...num("three.blender.tileSize", "3D scenes", "Tile size", "Cycles renders a frame in tiles of this size so it fits in graphics memory. Smaller uses less memory.", "scene", 128, 4096, 128, "px"), cue: "Smaller uses less graphics memory." },
+      { ...num("three.blender.maxBounces", "3D scenes", "Light bounces", "How many times light bounces. Fewer is faster and flatter.", "scene", 0, 32), cue: "Fewer is faster and flatter." },
     ], { key: "three.engine", is: ["blender-cycles"] }),
   ]),
 
-  text("voice.kokoroVoice", "Voice", "Narrator", "A Kokoro voice such as af_heart or bm_george, or clone.<name> for a voice you cloned.", "scene", VOICES.map((v) => v.id)),
-  choice("voice.pace", "Voice", "Pace", "How fast the narrator speaks.", "scene", [["slow", "Slow"], ["normal", "Normal"], ["fast", "Fast"]]),
-  num("voice.speed", "Voice", "Base speed", "1.0 is the voice's normal speed. The pace multiplies it.", "scene", 0.5, 2, 0.05),
-  num("voice.padBeforeSec", "Voice", "Pause before", "Silence before each scene's narration.", "scene", 0, 5, 0.05, "s"),
-  num("voice.padAfterSec", "Voice", "Pause after", "Silence after each scene's narration.", "scene", 0, 5, 0.05, "s"),
-
-  bool("captions", "Captions", "Show captions", "Burn the narration into the picture as captions.", "scene"),
-  ...only([{ key: "captions", on: true }], [
-  num("captionStyle.fontSize", "Captions", "Size", "The caption text's size in a 1080p frame.", "scene", 16, 160, 1, "px"),
-  choice("captionStyle.position", "Captions", "Position", "Where captions sit in the frame.", "scene", [["bottom", "Bottom"], ["top", "Top"]]),
-  text("captionStyle.highlight", "Captions", "Spoken-word colour", "The colour of the word being spoken: one of the video's colours by name (accent, primary, secondary, text) or a hex colour.", "scene", ["accent", "primary", "secondary", "text"]),
-  num("captionStyle.combineWithinMs", "Captions", "Words per line", "Words spoken within this many milliseconds share a caption line. Higher gives longer lines.", "scene", 200, 5000, 100, "ms"),
-  ]),
-
-  ...grouped("Style", [
-  {
-    key: "theme.filmStyle",
-    section: "Look",
-    label: "Style",
-    help: "The look the video is made in: its surfaces, lines, colour, type, motion and cuts. A style brings its own six colours, font and line style, and the scenes are drawn to it. A chapter or a scene can be made in another style, chosen on the Scenes tab. \"Studio default\" is the studio's own clean explainer look.",
-    kind: "style",
-    lowest: "video",
-  },
-  choice("theme.look", "Look", "Line style", "Clean, or hand-drawn with a slight wobble. A chosen style sets this itself.", "video", LOOKS.map((l) => [l, l === "hand-drawn" ? "Hand-drawn" : "Clean"])),
-  text("theme.fontFamily", "Look", "Font", "The font every scene uses. Setting it here keeps Claude from choosing another.", "video", [...FONTS]),
-  bool("styles.suggestPerChapter", "Look", "Suggest a style for each chapter", "Claude tags each chapter (maths, history, mystery...) and suggests a film style for it, at most three in the video: with the outline, or with the style guide from the script when the outline did not. You confirm or change them on the Style guide page before anything is drawn.", "video"),
-  bool("styles.shareAccentAndFont", "Look", "Mixed styles keep the video's accent and font", "A chapter or scene in another style keeps that style's own ground and colours but uses the video's accent colour and font, so the parts read as one video. Off, it takes the style's own six colours and font.", "video"),
-  ]),
-  ...grouped("Colours", PALETTE_KEYS.map((k): SettingDef => ({ key: `theme.palette.${k}`, section: "Look", label: `Colour: ${k}`, help: "One of the video's six colours. Setting it here keeps Claude from choosing another.", kind: "colour", lowest: "video" }))),
-  ...grouped("How scenes are drawn", [
-  text("theme.visualStyle", "Look", "Visual style", "One sentence on how scenes are drawn.", "video"),
-  text("theme.iconStyle", "Look", "Icon style", "One sentence on how icons are drawn.", "video"),
-  num("transitionSec", "Look", "Scene entrance", "How long each scene takes to come in.", "scene", 0, 2, 0.05, "s"),
-  ]),
-
-  text("tone", "Writing", "Tone", "How the narration sounds.", "video"),
-  text("audience", "Writing", "Audience", "Who the video is written for.", "video"),
-
-  ...grouped("Narration", [
-  num("voice.volume", "Sound", "Voice volume", "1 is the standard level: every narration is evened out to it and the finished video measures -14 LUFS, which is what YouTube plays at. Raise or lower it to taste.", "video", 0.25, 2, 0.05),
-  ]),
-  ...grouped("Music", [
-  num("music.volume", "Sound", "Music volume under the voice", "From 0 to 1.", "video", 0, 1, 0.01),
-  bool("music.duck", "Sound", "Lower music under the voice", "Bring the music up in pauses and down while the narrator speaks.", "video"),
-  ...only([{ key: "music.duck", on: true }], [num("music.gapVolume", "Sound", "Music volume in pauses", "From 0 to 1. Used when the music is lowered under the voice.", "video", 0, 1, 0.01)]),
-  ]),
-  ...grouped("Sound effects", [
-  bool("sfx.enabled", "Sound", "Sound effects", "Play the sound effects scenes name.", "video"),
-  ...only([{ key: "sfx.enabled", on: true }], [
-  num("sfx.volume", "Sound", "Sound effects volume", "1 is as scenes set them.", "video", 0, 2, 0.05),
-  bool("sfx.duck", "Sound", "Lower longer effects under the voice", "An effect longer than a second, such as an engine or rain, is turned down while the narrator speaks and comes back in the pauses. Pops and clicks are left alone.", "video"),
-  ...only([{ key: "sfx.duck", on: true }], [num("sfx.underVoice", "Sound", "Effects left under the voice", "From 0 to 1: how much of a longer effect stays while the narrator speaks.", "video", 0, 1, 0.05)]),
-  ]),
-  ]),
-
-  bool("blenderOnly", "Scenes", "Make every scene in Blender", "Every scene of the video is made and rendered in Blender, not only the 3D ones: titles, words, diagrams, charts, graphs and equations too, with one light, camera and look throughout, and drawn characters as Grease Pencil cartoon shots. Manim and the 2D engine are not used, and the studio adds only the captions. Renders take longer than 2D scenes. Needs Blender (npm run setup:blender); equations are typeset when LaTeX is installed. Turning it on sets the 3D engine to Blender Eevee if it was three.js, and scenes already built another way are built again in Blender.", "video"),
-  // Made only in Blender, every scene is a Blender scene, so there is nothing to choose from.
-  ...only([{ key: "blenderOnly", is: [false, undefined] }], [{ key: "sceneTypes", section: "Scenes", label: "Scene types Claude may use", help: "The kinds of scene the planner chooses from. 3D covers both three.js and Blender: the 3D engine above decides which.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t] })), lowest: "video" } as SettingDef]),
-  bool("images.enabled", "Scenes", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"),
-  ...only([{ key: "images.enabled", on: true }], [num("images.maxPerVideo", "Scenes", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000)]),
-
-  ...grouped("Final video", [
-  num("quality.crf", "Quality", "Final video quality (CRF)", "Lower is better and bigger. 18 is visually lossless for most pictures.", "video", 0, 51),
-  ]),
-  ...grouped("Previews", [
-  num("quality.previewCrf", "Quality", "Preview quality (CRF)", "Lower is better and bigger.", "video", 0, 51),
-  num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size. At 1 with the same CRF as the final video, a preview is reused for the final video instead of being rendered again.", "video", 0.1, 1, 0.05),
-  ]),
-  ...grouped("Still frames Claude checks", [
-  num("quality.stillScale", "Quality", "Still frame size", "Still frames for review are rendered at this share of full size.", "video", 0.1, 1, 0.05),
-  num("quality.stillsPerScene", "Quality", "Still frames per check", "How many frames Claude looks at when it checks a scene.", "video", 1, 8),
-  ]),
-
-  { key: "languages.codes", section: "Languages", label: "Narrate also in", help: "The video is rendered once. Each language ticked here gets its own audio file of the video's exact length, with the same music and sound effects, to add to the video on YouTube as another audio track.", kind: "list", choices: LANGUAGES.map((l) => ({ value: l.code, label: l.name })), lowest: "video" },
+  // ---------- Languages ----------
+  { key: "languages.codes", section: "Languages", label: "Narrate also in", help: "The video is rendered once. Each language ticked here gets its own audio file of the video's exact length, with the same music and sound effects, to add to the video on YouTube as another audio track.", cue: "Each language gets its own audio track for YouTube.", kind: "list", choices: LANGUAGES.map((l) => ({ value: l.code, label: l.name })), lowest: "video" },
   // A language's voice shows once the language is ticked; the rest once any is.
-  ...grouped("Voices", LANGUAGES.map((l): SettingDef => ({ ...text(`languages.voices.${l.code}`, "Languages", `${l.name} voice`, `Who speaks ${l.name}: a Kokoro voice of that language, or clone.<name> for a voice you cloned.`, "scene", l.voices), when: [{ key: "languages.codes", has: l.code }] }))),
+  ...grouped("Voices", LANGUAGES.map((l): SettingDef => ({ ...text(`languages.voices.${l.code}`, "Languages", `${l.name} voice`, `Who speaks ${l.name}: a Kokoro voice of that language, or a voice you cloned.`, "scene"), options: l.voices.map((v) => ({ value: v, label: v })), cue: `Who speaks ${l.name}.`, when: [{ key: "languages.codes", has: l.code }] }))),
   ...grouped("Translation", [
-  num("languages.maxSpeedUp", "Languages", "Fastest a line may be sped up", "A translated line that runs longer than its scene is first spoken faster, up to this much. 1.15 is hard to notice. Past it, Claude shortens the line instead.", "scene", 1, 1.5, 0.01, "x"),
-  text("languages.keepTerms", "Languages", "Words kept as they are", "Names, formulas and words the picture shows as text, separated by commas. They are said the same in every language.", "scene"),
-  text("languages.style", "Languages", "How translations should read", "One sentence for the translator, such as: everyday spoken Hindi, with common English technical words kept.", "scene"),
+    { ...num("languages.maxSpeedUp", "Languages", "Fastest a line may be sped up", "A translated line that runs longer than its scene is first spoken faster, up to this much. 1.15 is hard to notice. Past it, Claude shortens the line instead.", "scene", 1, 1.5, 0.01, "x"), cue: "Past this, Claude shortens the line instead." },
+    { ...text("languages.keepTerms", "Languages", "Words kept as they are", "Names, formulas and words the picture shows as text, separated by commas. They are said the same in every language.", "scene"), cue: "Names and terms never translated, separated by commas." },
+    { ...text("languages.style", "Languages", "How translations should read", "One sentence for the translator, such as: everyday spoken Hindi, with common English technical words kept.", "scene"), cue: "One sentence for the translator." },
   ], { key: "languages.codes", filled: true }),
   ...grouped("Files", [
-  bool("languages.subtitles", "Languages", "Translated subtitles", "Write a subtitle file (.srt) for each language.", "video"),
-  bool("languages.uploadDetails", "Languages", "Translated title and description", "Translate the upload title and description for each language, when they have been written.", "video"),
-  choice("languages.format", "Languages", "Audio file", "M4A is small and is what YouTube takes. WAV is uncompressed.", "video", [["m4a", "M4A (AAC)"], ["mp3", "MP3"], ["wav", "WAV"]]),
+    { ...bool("languages.subtitles", "Languages", "Translated subtitles", "Write a subtitle file (.srt) for each language.", "video"), cue: "A subtitle file for each language." },
+    { ...bool("languages.uploadDetails", "Languages", "Translated title and description", "Translate the upload title and description for each language, when they have been written.", "video"), cue: "Translate the upload title and description too." },
+    { ...choice("languages.format", "Languages", "Audio file", "M4A is small and is what YouTube takes. WAV is uncompressed.", "video", [["m4a", "M4A (AAC)"], ["mp3", "MP3"], ["wav", "WAV"]]), cue: "M4A is what YouTube takes." },
   ], { key: "languages.codes", filled: true }),
 
-  bool("thumbnail.draw", "Thumbnail", "Also draw the thumbnail", "Every video gets a prompt to paste into an image model such as Nano Banana. Switched on, Claude also draws the thumbnail itself as a picture, which takes a few minutes longer.", "video"),
-  text("upload.descriptionFooter", "Upload", "Ends every description", "Your channel's own closing lines, such as one sentence on what the channel is and links to its playlists. They are added under the chapter times of every description, so each upload points to more of your videos. Empty adds nothing.", "video"),
-
-  bool("branding.intro", "Intro and outro", "Open with the channel's intro", "The picture or clip chosen as the intro on the channel's page plays before the first scene. Switch it off for a project or a video that should start straight away.", "video"),
-  bool("branding.outro", "Intro and outro", "Close with the channel's outro", "The picture or clip chosen as the outro on the channel's page plays after the last scene.", "video"),
-  ...only([{ anyOn: ["branding.intro", "branding.outro"] }], [
-    bool("branding.onShorts", "Intro and outro", "Also on Shorts", "A Short has a second or two to hold someone, so the intro and outro are left off Shorts unless this is on.", "video"),
-    num("branding.pictureSec", "Intro and outro", "A picture stays for", "How long an intro or outro that is a picture, such as the channel's logo, is shown. A clip plays for its own length.", "video", 0.5, 15, 0.5, "s"),
-    num("branding.maxClipSec", "Intro and outro", "Longest clip", "An intro or outro clip longer than this is cut at this length.", "video", 1, 60, 1, "s"),
+  // ---------- Output: what the finished files are like ----------
+  { ...bool("captions", "Captions", "Show captions", "Burn the narration into the picture as captions.", "scene"), cue: "Words of the narration shown on the picture." },
+  ...only([{ key: "captions", on: true }], [
+    { ...num("captionStyle.fontSize", "Captions", "Size", "The caption text's size in a 1080p frame.", "scene", 16, 160, 1, "px"), cue: "Text size in a 1080p frame." },
+    { ...choice("captionStyle.position", "Captions", "Position", "Where captions sit in the frame.", "scene", [["bottom", "Bottom"], ["top", "Top"]]), cue: "Where captions sit." },
+    { ...text("captionStyle.highlight", "Captions", "Spoken-word colour", "The colour of the word being spoken: one of the video's colours by name or a hex colour.", "scene"), options: [{ value: "accent", label: "Accent colour" }, { value: "primary", label: "Primary colour" }, { value: "secondary", label: "Secondary colour" }, { value: "text", label: "Text colour" }], cue: "The word being spoken lights up in this colour." },
+    { ...num("captionStyle.combineWithinMs", "Captions", "Words per line", "Words spoken within this many milliseconds share a caption line. Higher gives longer lines.", "scene", 200, 5000, 100, "ms"), cue: "Higher gives longer caption lines." },
   ]),
 
-  num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
-  num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
+  ...grouped("Final video", [{ ...num("quality.crf", "Quality", "Final video quality (CRF)", "Lower is better and bigger. 18 is visually lossless for most pictures.", "video", 0, 51), cue: "Lower is sharper and bigger. 18 looks lossless." }]),
+  ...grouped("Previews", [
+    { ...num("quality.previewCrf", "Quality", "Preview quality (CRF)", "Lower is better and bigger.", "video", 0, 51), cue: "Lower is sharper and bigger." },
+    { ...num("quality.previewScale", "Quality", "Preview size", "Previews are rendered at this share of full size. At 1 with the same CRF as the final video, a preview is reused for the final video instead of being rendered again.", "video", 0.1, 1, 0.05), cue: "Share of full size. At 1, previews are reused for the final video." },
+  ]),
+  ...grouped("Still frames Claude checks", [
+    { ...num("quality.stillScale", "Quality", "Still frame size", "Still frames for review are rendered at this share of full size.", "video", 0.1, 1, 0.05), cue: "Share of full size." },
+    { ...num("quality.stillsPerScene", "Quality", "Still frames per check", "How many frames Claude looks at when it checks a scene.", "video", 1, 8), cue: "More catches more mistakes and takes longer." },
+  ]),
 
-  bool("checks.coherence", "Checks", "Check how the chapters hang together", "As soon as every scene list is written, the whole narration is read for weak joins between chapters, terms used before they are explained, repeats and dropped threads.", "video"),
-  bool("checks.answerGate", "Checks", "Hold scenes back after a failed answer check", "When the answer check finds that the video does not deliver its promise, ask before scenes are built.", "video"),
-  bool("checks.stallPhrases", "Checks", "Report stalling phrases", "Greetings, \"in this video\", recaps and calls to subscribe.", "video"),
-  num("checks.longSceneWords", "Checks", "Long scene, in words", "A scene with more words than this over one picture is reported. 0 switches the rule off.", "video", 0, 400, 5),
-  num("checks.thumbnailMaxWords", "Checks", "Most words on a thumbnail", "A thumbnail with more words is refused.", "video", 0, 10),
-  bool("checks.thumbnailNoTitleWords", "Checks", "Thumbnail may not repeat the title", "Refuse a thumbnail that repeats a word of the upload title.", "video"),
+  { ...bool("branding.intro", "Intro and outro", "Open with the channel's intro", "The picture or clip chosen as the intro on the channel's page plays before the first scene. Switch it off for a project or a video that should start straight away.", "video"), cue: "The channel's intro plays before the first scene." },
+  { ...bool("branding.outro", "Intro and outro", "Close with the channel's outro", "The picture or clip chosen as the outro on the channel's page plays after the last scene.", "video"), cue: "The channel's outro plays after the last scene." },
+  ...only([{ anyOn: ["branding.intro", "branding.outro"] }], [
+    { ...bool("branding.onShorts", "Intro and outro", "Also on Shorts", "A Short has a second or two to hold someone, so the intro and outro are left off Shorts unless this is on.", "video"), cue: "Usually off: a Short has a second to hold someone." },
+    { ...num("branding.pictureSec", "Intro and outro", "A picture stays for", "How long an intro or outro that is a picture, such as the channel's logo, is shown. A clip plays for its own length.", "video", 0.5, 15, 0.5, "s"), cue: "How long a logo picture is shown." },
+    { ...num("branding.maxClipSec", "Intro and outro", "Longest clip", "An intro or outro clip longer than this is cut at this length.", "video", 1, 60, 1, "s"), cue: "A longer clip is cut here." },
+  ]),
+
+  { ...num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds. How many Shorts to make is chosen each time you make a set, on the video's Shorts page.", "video", 15, 180, 5, "s"), cue: "How long a Short made from a video runs." },
+
+  { ...bool("thumbnail.draw", "Thumbnail and upload", "Also draw the thumbnail", "Every video gets a prompt to paste into an image model such as Nano Banana. Switched on, Claude also draws the thumbnail itself as a picture, which takes a few minutes longer.", "video"), cue: "Besides the prompt, Claude draws the thumbnail itself." },
+  { ...text("upload.descriptionFooter", "Thumbnail and upload", "Ends every description", "Your channel's own closing lines, such as one sentence on what the channel is and links to its playlists. They are added under the chapter times of every description, so each upload points to more of your videos. Empty adds nothing.", "video"), cue: "Closing lines added to every YouTube description." },
+
+  ...claudeSettings(),
 ];
 
 /**
  * The settings pages show the sections as tabs, a few related sections to a tab, so that
- * no page is a long list. Every section belongs to exactly one tab.
+ * no page is a long list. Every section belongs to exactly one tab. Each tab says in a
+ * line what it is for.
  */
-export const SETTING_TABS: { id: string; name: string; sections: string[] }[] = [
-  { id: "voice", name: "Voice and sound", sections: ["Voice", "Sound"] },
-  { id: "look", name: "Look", sections: ["Look", "Captions"] },
-  { id: "writing", name: "Writing", sections: ["Writing", "Script", "Checks"] },
-  { id: "scenes", name: "Scenes", sections: ["Scenes", "3D scenes"] },
-  { id: "languages", name: "Languages", sections: ["Languages"] },
-  { id: "output", name: "Output", sections: ["Quality", "Intro and outro", "Thumbnail", "Upload", "Shorts"] },
-  { id: "claude", name: "Claude", sections: ["Claude"] },
+export const SETTING_TABS: { id: string; name: string; about: string; sections: string[] }[] = [
+  { id: "writing", name: "Writing", about: "How the script sounds, who it is for, and the checks it is read against.", sections: ["Writing", "Script checks"] },
+  { id: "voice", name: "Voice", about: "Who narrates and how.", sections: ["Voice"] },
+  { id: "scenes", name: "Style and scenes", about: "The style, colours and font scenes are drawn in, and what they are made with: 2D, maths, 3D, pictures, clips or cartoons.", sections: ["Look", "Scene engines", "3D scenes"] },
+  { id: "sound", name: "Music and effects", about: "The music under the voice and the sound effects.", sections: ["Sound"] },
+  { id: "languages", name: "Languages", about: "Extra audio tracks in other languages.", sections: ["Languages"] },
+  { id: "output", name: "Output", about: "What the finished files are like: captions, quality, intro and outro, Shorts, thumbnail and upload.", sections: ["Captions", "Quality", "Intro and outro", "Shorts", "Thumbnail and upload"] },
+  { id: "claude", name: "Claude", about: "Which Claude model does each step of the work, and how hard it thinks.", sections: CLAUDE_SECTIONS },
 ];
 
 const DEF = new Map(SETTINGS.map((d) => [d.key, d]));
@@ -330,7 +378,7 @@ export interface SettingsView {
   name: string;
   settings: SettingValue[];
   /** The tabs the settings are shown in, each with its sections in order. Only tabs that hold a setting shown at this level. */
-  tabs: { id: string; name: string; sections: string[] }[];
+  tabs: { id: string; name: string; about: string; sections: string[] }[];
   /** The levels above this one, nearest first, for showing where values come from. */
   parents: { level: Level; id: string; name: string }[];
   blender: BlenderView;
@@ -402,9 +450,12 @@ export function describeSettings(studio: Studio, scope: SettingsScope): Settings
   const all = resolveLayers(layers) as unknown as Tree;
   const without = resolveLayers(above) as unknown as Tree;
   const ctx: ShowContext = { level: r.scope.level, values: all, sceneType: r.scope.level === "scene" ? getScene(studio, r.scope.id).type : undefined };
+  const clones = listClones(studio).map((c) => ({ value: cloneId(c.slug), label: `${c.name} (your cloned voice)` }));
   const settings = SETTINGS.filter((d) => rank(d.lowest) >= rank(r.scope.level)).map((d): SettingValue => {
     const isOwn = getPath(own, d.key) !== undefined;
-    return { ...d, value: getPath(all, d.key), origin: originOf(layers, d.key), own: isOwn, inherited: getPath(without, d.key), inheritedFrom: originOf(above, d.key), ...showsHere(d, ctx) };
+    // The narrator dropdowns also offer the voices cloned on this computer.
+    const withClones = d.options && (d.key === "voice.kokoroVoice" || d.key.startsWith("languages.voices.")) ? { options: [...d.options, ...clones] } : {};
+    return { ...d, ...withClones, value: getPath(all, d.key), origin: originOf(layers, d.key), own: isOwn, inherited: getPath(without, d.key), inheritedFrom: originOf(above, d.key), ...showsHere(d, ctx) };
   });
   const parents: SettingsView["parents"] = [];
   if (r.scope.level === "scene" && r.target.projectId) parents.push({ level: "video", id: r.target.projectId, name: getProject(studio, r.target.projectId).title });

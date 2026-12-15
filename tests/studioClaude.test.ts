@@ -69,7 +69,7 @@ test("a stage's model and effort are settings like any other, down to one scene 
   assert.deepEqual(claudeArgs(claudeFor(studio, "checks")), []);
 
   // Only scene building can be set on a scene, and an effort Claude Code does not have is refused.
-  const keys = (level: "video" | "scene", id: string) => describeSettings(studio, { level, id }).settings.filter((s) => s.section === "Claude").map((s) => s.key);
+  const keys = (level: "video" | "scene", id: string) => describeSettings(studio, { level, id }).settings.filter((s) => s.key.startsWith("claude.")).map((s) => s.key);
   assert.deepEqual(keys("scene", hard.id), ["claude.scene.model", "claude.scene.effort"]);
   assert.equal(keys("video", video.id).length, CLAUDE_STAGES.length * 2);
   assert.throws(() => changeSettings(studio, { level: "scene", id: hard.id }, { set: { "claude.script.effort": "low" } }), /whole video/);

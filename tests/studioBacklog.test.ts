@@ -222,9 +222,9 @@ test("the outline waits for research to be decided, and is planned around what t
     const pick = (title: string) => snap.research.found.items.find((i: any) => i.title === title).id;
     await ok("POST", `/api/projects/${made.slug}/research/import`, { items: [pick("How tide pools survive"), pick("A limpet on its scar")] });
     await ok("POST", `/api/projects/${made.slug}/research/dismiss`, { items: [pick("A press photo")] });
-    assert.match((await start()).data.error, /the research brief is not kept as a source/);
-    await ok("POST", `/api/projects/${made.slug}/research/brief`, {});
+    // Importing keeps the research brief with what was imported, so there is no separate step for it.
     snap = await ok("GET", `/api/projects/${made.slug}`);
+    assert.ok(snap.research.found.briefKept);
     assert.deepEqual(snap.research.pending, { proposals: 0, brief: false });
     const info = (await callTool({ studio, projectId: snap.project.id, log: () => {} }, "project_get", {})).output as any;
     assert.deepEqual([info.assets.images, info.assets.videoClips, info.sources.documents.length], [1, 0, 2]);

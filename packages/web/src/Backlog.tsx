@@ -350,6 +350,8 @@ export function EditEntry({ video, onDone, onCancel }: { video: Pick<ProjectSumm
   const [aspect, setAspect] = useState<string>(video.aspect);
   const [date, setDate] = useState(video.targetDate ?? "");
   const [idea, setIdea] = useState(video.plan === "idea");
+  /** Claude's suggested length for the description as it stands. It only fills the field. */
+  const [advice, setAdvice] = useState<{ seconds: number; reason: string }>();
   const changed = title !== video.title || description !== video.description || notes !== video.notes || length !== video.targetDurationSec || aspect !== video.aspect || date !== (video.targetDate ?? "") || (!video.started && idea !== (video.plan === "idea"));
   const save = () =>
     act(async () => {
@@ -381,6 +383,23 @@ export function EditEntry({ video, onDone, onCancel }: { video: Pick<ProjectSumm
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {!video.started && (
+          <button
+            type="button"
+            className="link small"
+            disabled={busy || description.trim().length < 10}
+            title="Claude reads the description and suggests a length. You can change it before you save."
+            onClick={() =>
+              act(async () => {
+                const answer = await api.recommendLength(description.trim());
+                setAdvice(answer);
+                setLength(answer.seconds);
+              })
+            }
+          >
+            Not sure? Let Claude recommend a length
+          </button>
+        )}
+        {!video.started && (
           <label className="narrow">
             In the backlog as
             <select value={idea ? "idea" : "ready"} onChange={(e) => setIdea(e.target.value === "idea")}>
@@ -390,6 +409,11 @@ export function EditEntry({ video, onDone, onCancel }: { video: Pick<ProjectSumm
           </label>
         )}
       </div>
+      {advice && (
+        <p className="small">
+          <strong>Claude recommends {Math.round(advice.seconds / 60) >= 1 ? `${Math.floor(advice.seconds / 60)} min${advice.seconds % 60 ? ` ${advice.seconds % 60} s` : ""}` : `${advice.seconds} s`}.</strong> {advice.reason} <span className="muted">It is filled in above. Save to keep it.</span>
+        </p>
+      )}
       <div className="row">
         <button className="btn btn-primary" disabled={busy || !changed || title.trim().length < 2 || !lengthOk(length)} onClick={save}>
           Save

@@ -37,12 +37,32 @@ function SendFinding({ snap, slug, where, problem, fix }: { snap: Snapshot; slug
  */
 export function ChecksTab({ snap, slug }: { snap: Snapshot; slug: string }) {
   const hasScript = snap.scenes.length > 0;
+  const [busy, act] = useAction();
   return (
     <>
       <p className="muted lead">
         Three readings of the script, for after the scene lists are written and before the scenes are built. The first runs by itself once every chapter has its scene list; the other two run when you ask. None of them changes anything: press “Send to…” beside a finding to hand it to the scene or chapter it names as a review note.
         {!hasScript && " All three read the scene lists, which are not written yet."}
       </p>
+      <div className="notice small row centred checks-together">
+        <span className="grow">
+          The three checks work as one: each knows what the other two look for and what they last asked for, and every fix you send keeps all three passing, so fixing one no longer breaks another. After sending fixes, run all three again together to see where the script stands.
+        </span>
+        <button
+          className="btn btn-primary btn-small"
+          disabled={busy || !hasScript}
+          title={hasScript ? "Runs the chapters check, then the answer check, then the retention check" : "The checks read the scene lists, which are not written yet"}
+          onClick={() =>
+            act(async () => {
+              await api.checkCoherence(slug);
+              await api.checkAnswer(slug);
+              await api.checkRetention(slug);
+            }, "All three checked")
+          }
+        >
+          {busy ? "Checking…" : "Run all three checks"}
+        </button>
+      </div>
       <CoherenceCard snap={snap} slug={slug} />
       <AnswerCard snap={snap} slug={slug} />
       <RetentionCard snap={snap} slug={slug} />

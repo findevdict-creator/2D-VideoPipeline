@@ -6,6 +6,7 @@
  */
 import fs from "node:fs";
 import { scriptFingerprint } from "./answer.js";
+import { withOtherChecks } from "./checkHarmony.js";
 import { nowIso } from "./ids.js";
 import { askClaude } from "./length.js";
 import { scriptLines } from "./retention.js";
@@ -181,7 +182,7 @@ export async function writeCoherenceCheck(studio: Studio, projectId: string, opt
   const check =
     studio.config.runner === "mock"
       ? sampleCoherenceCheck(studio, projectId, script)
-      : parseCoherenceCheck(await askClaude(studio, `${PROMPT}${coherenceBrief(studio, projectId)}\n---\n`, opts.signal, "Claude could not check how the chapters hang together", 300_000, { stage: "checks", projectId }), script, approvedScript(studio, projectId) !== undefined);
+      : parseCoherenceCheck(await askClaude(studio, `${withOtherChecks(PROMPT, studio, projectId, "coherence")}${coherenceBrief(studio, projectId)}\n---\n`, opts.signal, "Claude could not check how the chapters hang together", 300_000, { stage: "checks", projectId }), script, approvedScript(studio, projectId) !== undefined);
   fs.writeFileSync(file(studio, project), JSON.stringify(check, null, 2) + "\n");
   studio.emit("project.updated", { projectId });
   return check;

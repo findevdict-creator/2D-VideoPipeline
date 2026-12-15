@@ -17,7 +17,7 @@ import { ChapterStyle, StylesSummary } from "./MixedStyles";
 import { StylePicker } from "./StylePicker";
 import { Crumbs, PageBar, SideSection } from "./Shell";
 import { CloneVoice } from "./VoiceClone";
-import { useConfirm, MoreMenu, ago, CHAPTER_STATUS, Chip, closedMidRun, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, chooseMode, stagesOf, TYPE_NAME, useAction, useRoute, useToast, wordsOf } from "./ui";
+import { useConfirm, MoreMenu, ago, CHAPTER_STATUS, Chip, closedMidRun, Dialog, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, chooseMode, stagesOf, TYPE_NAME, useAction, useRoute, useToast, wordsOf } from "./ui";
 
 /**
  * In the order the work goes, and the same order as the steps above the page: what is decided
@@ -36,6 +36,7 @@ const TABS = [
   { id: "models", name: "3D models" },
   { id: "shared", name: "Shared parts" },
   { id: "chapters", name: "Scene list" },
+  { id: "checks", name: "Script checks" },
   { id: "scenes", name: "Scenes" },
   { id: "video", name: "Final video" },
   { id: "publish", name: "Publish" },
@@ -51,16 +52,16 @@ const SETUP: { id: Tab; name: string; about: string }[] = [
 ];
 type Tab = (typeof TABS)[number]["id"];
 /** Pages that were renamed or split, so an old link still lands somewhere sensible. */
-const OLD_TABS: Record<string, Tab> = { checks: "chapters" };
+const OLD_TABS: Record<string, Tab> = {};
 /** The same pages as the sidebar lists them: what is decided first, what is made, and what comes out. */
 const SIDE_GROUPS: { name: string; tabs: Tab[] }[] = [
   { name: "Set up", tabs: ["brief", "research", "assets", "settings"] },
-  { name: "Make", tabs: ["outline", "script", "characters", "bible", "models", "shared", "chapters", "scenes"] },
+  { name: "Make", tabs: ["outline", "script", "characters", "bible", "models", "shared", "chapters", "checks", "scenes"] },
   { name: "Finish", tabs: ["video", "publish", "shorts"] },
 ];
 /** A story's page: the same places under a story's names, without the pages an explainer alone has. */
 const STORY_TAB_NAMES: Partial<Record<Tab, string>> = { assets: "Cast and files", outline: "Story outline", bible: "Story bible", shared: "Cast", script: "Screenplay", chapters: "Shot list", scenes: "Shots" };
-const STORY_HIDDEN: Tab[] = ["research", "models", "characters"];
+const STORY_HIDDEN: Tab[] = ["research", "models", "characters", "checks"];
 const STORY_SETUP: { id: Tab; name: string; about: string }[] = [
   { id: "brief", name: "Brief", about: "Say what the story is: who it is about, what happens, how long, and when you want it out." },
   { id: "assets", name: "Cast", about: "Add your Grease Pencil files (.blend): the characters, sets and props. The story is written for the cast you have, so add them before you start the outline." },
@@ -236,23 +237,23 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
       {current === "brief" && <BriefTab snap={snap} onChanged={load} />}
       {current === "research" && <ResearchTab snap={snap} slug={slug} />}
       {current === "assets" && <AssetsTab snap={snap} slug={slug} />}
-      {current === "settings" && <SettingsForm level="video" id={snap.project.id} onChanged={load} />}
+      {current === "settings" && (
+        <SettingsForm
+          level="video"
+          id={snap.project.id}
+          onChanged={load}
+          // The voice is chosen by listening, so the panel with samples and cloning takes the place of the two plain rows.
+          hide={["voice.kokoroVoice", "voice.pace"]}
+          extra={{ voice: <Voice snap={snap} />, sound: <MusicFile snap={snap} /> }}
+        />
+      )}
       {(current === "outline" || current === "bible" || current === "script") && <PlanTab snap={snap} part={current} />}
       {current === "shared" && <SharedTab snap={snap} />}
       {current === "models" && <ModelsTab snap={snap} />}
       {current === "characters" && <CharactersTab snap={snap} />}
-      {current === "chapters" && (
-        <>
-          <ScenesTab snap={snap} layout="list" checksUrl={`${base}/chapters#checks`} onOpen={setOpenScene} open={openScene} />
-          {!w.story && (
-            <section id="checks" className="checks-panel">
-              <h2>Script checks</h2>
-              <ChecksTab snap={snap} slug={slug} />
-            </section>
-          )}
-        </>
-      )}
-      {current === "scenes" && <ScenesTab snap={snap} layout="board" checksUrl={`${base}/chapters#checks`} onOpen={setOpenScene} open={openScene} />}
+      {current === "chapters" && <ScenesTab snap={snap} layout="list" checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
+      {current === "checks" && !w.story && <ChecksTab snap={snap} slug={slug} />}
+      {current === "scenes" && <ScenesTab snap={snap} layout="board" checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
       {current === "video" && <VideoTab snap={snap} slug={slug} onOpenScenes={() => go(`${base}/scenes`)} />}
       {current === "publish" && <PublishTab snap={snap} slug={slug} />}
       {current === "shorts" && <Shorts snap={snap} />}
@@ -577,7 +578,7 @@ function StageBar({ snap, onChanged }: { snap: Snapshot; onChanged: () => void }
             <p>
               {openPoints(snap) === 0
                 ? "Your script is cut into chapters and nothing in it is left to look at. Approve to go on."
-                : `Your script is cut into chapters. ${openPoints(snap) === 1 ? "One point in it is" : `${openPoints(snap)} points in it are`} worth a look first, listed under “Your own script” below: change the script, or keep it as written, then approve. A script with nothing to look at goes on by itself.`}
+                : `Your script is cut into chapters. ${openPoints(snap) === 1 ? "One point in it is" : `${openPoints(snap)} points in it are`} worth a look first, on the outline's “Points in your script” tab: change the script, or keep it as written, then approve. A script with nothing to look at goes on by itself.`}
             </p>
           )}
           {shortFirstWaiting && <p className="muted small">Short first: approving the outline plans the Shorts from it and starts them. The full video goes on only as far as its style guide and shared parts, which the Shorts are drawn with, and then waits until you ask for it.</p>}
@@ -904,41 +905,7 @@ function PlanTab({ snap, part }: { snap: Snapshot; part: PlanPart }) {
   const w = wordsOf(snap.project.mode);
   return (
     <>
-      {part === "outline" && (
-        <div className="columns columns-wide">
-          <div>
-            <Doc title={w.Outline} doc={snap.documents.outline} empty={snap.started ? "Not written yet." : "Not written yet. Start the outline above when your files are in."} />
-          </div>
-          <div>
-            <section className="card">
-              <h3>What you asked for</h3>
-              <p className="brief">{snap.project.description}</p>
-            </section>
-            <OwnScriptFlags snap={snap} />
-            <ReopenOutline snap={snap} />
-            {snap.chapters.length > 0 && (
-              <section className="card">
-                <div className="row">
-                  <h3 className="grow">{w.Chapters}</h3>
-                  <span className="muted small">
-                    {snap.chapters.length} · {duration(snap.chapters.reduce((n, c) => n + c.targetDurationSec, 0))}
-                  </span>
-                </div>
-                <StylesSummary snap={snap} />
-                <ol className="chapters">
-                  {snap.chapters.map((c) => (
-                    <li key={c.id}>
-                      <strong>{c.title}</strong> <span className="muted small">· {duration(c.targetDurationSec)}</span>
-                      <div className="muted small">{c.goal}</div>
-                      {(snap.filmStyles.suggest || snap.filmStyles.used.length > 1) && <ChapterStyle snap={snap} chapter={c} />}
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-          </div>
-        </div>
-      )}
+      {part === "outline" && <OutlinePage snap={snap} />}
       {/* At the script stage the bar above already shows it. */}
       {part === "script" && !w.story && snap.project.stage !== "script" && <CharactersSummary snap={snap} page />}
       {part === "script" && (
@@ -979,12 +946,65 @@ function PlanTab({ snap, part }: { snap: Snapshot; part: PlanPart }) {
   );
 }
 
+/**
+ * The style guide is where you approve the look Claude made. What you choose yourself (voice,
+ * sound, subtitles, scene engines) is on the video's Settings page, and only there.
+ */
+/**
+ * The outline, a tab at a time: the plan itself, its chapters, and the points found in the
+ * person's own script when there is one. Reopening it stays above the tabs, where it is seen.
+ */
+function OutlinePage({ snap }: { snap: Snapshot }) {
+  const w = wordsOf(snap.project.mode);
+  const flags = Boolean(snap.ownScript);
+  const tabs = [
+    { id: "outline", name: w.Outline },
+    { id: "chapters", name: `${w.Chapters}${snap.chapters.length ? ` (${snap.chapters.length})` : ""}` },
+    ...(flags ? [{ id: "points", name: "Points in your script" }] : []),
+  ];
+  const [tab, setTab] = useState("outline");
+  return (
+    <>
+      <ReopenOutline snap={snap} />
+      <nav className="settings-tabs guide-tabs" role="tablist">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={t.id === tab} className={`settings-tab ${t.id === tab ? "settings-tab-on" : ""}`} onClick={() => setTab(t.id)}>
+            {t.name}
+          </button>
+        ))}
+      </nav>
+      {tab === "outline" && <Doc title={w.Outline} doc={snap.documents.outline} empty={snap.started ? "Not written yet." : "Not written yet. Start the outline above when your files are in."} />}
+      {tab === "chapters" &&
+        (snap.chapters.length > 0 ? (
+          <section className="card">
+            <div className="row">
+              <h3 className="grow">{w.Chapters}</h3>
+              <span className="muted small">
+                {snap.chapters.length} · {duration(snap.chapters.reduce((n, c) => n + c.targetDurationSec, 0))}
+              </span>
+            </div>
+            <StylesSummary snap={snap} />
+            <ol className="chapters">
+              {snap.chapters.map((c) => (
+                <li key={c.id}>
+                  <strong>{c.title}</strong> <span className="muted small">· {duration(c.targetDurationSec)}</span>
+                  <div className="muted small">{c.goal}</div>
+                  {(snap.filmStyles.suggest || snap.filmStyles.used.length > 1) && <ChapterStyle snap={snap} chapter={c} />}
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : (
+          <p className="muted">The chapters are listed here once the outline is written.</p>
+        ))}
+      {tab === "points" && <OwnScriptFlags snap={snap} />}
+    </>
+  );
+}
+
 const GUIDE_TABS = [
   { id: "guide", name: "Style guide" },
   { id: "look", name: "Look and styles" },
-  { id: "voice", name: "Voice" },
-  { id: "sound", name: "Sound" },
-  { id: "scenes", name: "Subtitles and scene kinds" },
 ] as const;
 
 /** The style guide and everything every scene shares, a tab at a time. */
@@ -992,7 +1012,7 @@ function StyleGuidePage({ snap }: { snap: Snapshot }) {
   const [tab, setTab] = useState<(typeof GUIDE_TABS)[number]["id"]>("guide");
   const theme = snap.project.settings.theme;
   const w = wordsOf(snap.project.mode);
-  const tabs = GUIDE_TABS.filter((t) => !(w.story && t.id === "scenes")).map((t) => (t.id === "guide" ? { ...t, name: w.Bible } : t));
+  const tabs = GUIDE_TABS.map((t) => (t.id === "guide" ? { ...t, name: w.Bible } : t));
   return (
     <>
       <nav className="settings-tabs guide-tabs" role="tablist">
@@ -1001,6 +1021,10 @@ function StyleGuidePage({ snap }: { snap: Snapshot }) {
             {t.name}
           </button>
         ))}
+        <span className="grow" />
+        <Link to={`/p/${encodeURIComponent(snap.project.slug)}/settings`} className="small">
+          Voice, sound, subtitles and scene engines are in Settings
+        </Link>
       </nav>
       {tab === "guide" && (
         <Doc
@@ -1022,18 +1046,6 @@ function StyleGuidePage({ snap }: { snap: Snapshot }) {
           <div>
             {!w.story && <FilmStyles snap={snap} />}
             <RedoLook snap={snap} />
-          </div>
-        </div>
-      )}
-      {tab === "voice" && <Voice snap={snap} />}
-      {tab === "sound" && <Sound snap={snap} />}
-      {tab === "scenes" && (
-        <div className="columns">
-          <div>
-            <Subtitles snap={snap} />
-          </div>
-          <div>
-            <SceneTypes snap={snap} />
           </div>
         </div>
       )}
@@ -1585,49 +1597,22 @@ function Voice({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Whether the narration is also drawn in the picture, word by word. The subtitle file next to a video is written either way. */
-function Subtitles({ snap }: { snap: Snapshot }) {
-  const [busy, act] = useAction();
-  const on = snap.project.settings.captions;
-  return (
-    <section className="card">
-      <h3>Subtitles</h3>
-      <label className="check">
-        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => act(() => api.updateSettings(snap.project.slug, { captions: e.target.checked }), e.target.checked ? "Subtitles are on" : "Subtitles are off")} />
-        <span>
-          <strong>Draw subtitles in the video</strong>
-          <span className="muted small"> · the words of the narration, with the one being spoken highlighted</span>
-        </span>
-      </label>
-      <p className="muted small">
-        Scenes are drawn again {on ? "with" : "without"} them the next time a preview or the final video is put together; no scene is built again. A subtitle file (.srt) is always written next to the video, and one export can be made with or
-        without them on the Final video page.
-      </p>
-    </section>
-  );
-}
 
-/** How loud the voice is, music under the narration, and the sound effects scenes ask for. Mixed when the video is put together, so nothing has to be rendered again. */
-function Sound({ snap }: { snap: Snapshot }) {
+
+/** The music file under the narration, and where described sounds come from. Its volumes are settings on the same tab. */
+function MusicFile({ snap }: { snap: Snapshot }) {
   const [busy, act] = useAction();
-  const { voice, music, sfx } = snap.project.settings;
+  const { music } = snap.project.settings;
   const files = snap.assets.filter((a) => a.kind === "audio_music" || a.kind === "audio_sfx");
-  const set = (settings: { voice?: Record<string, unknown>; music?: Record<string, unknown>; sfx?: Record<string, unknown> }) => void act(() => api.updateSettings(snap.project.slug, settings));
-  const percent = (v: number) => `${Math.round(v * 100)}%`;
   return (
-    <section className="card">
-      <h3>Sound</h3>
-      <div className="form">
-        <label>
-          <span>
-            How loud the voice is <span className="muted small">· {percent(voice.volume)}{voice.volume === 1 ? ", the standard level" : ""}</span>
-          </span>
-          <input type="range" min={0.25} max={2} step={0.05} defaultValue={voice.volume} disabled={busy} onPointerUp={(e) => set({ voice: { volume: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ voice: { volume: Number(e.currentTarget.value) } })} />
-          <span className="muted small">Every narration is evened out to one loudness, whichever voice speaks it, and at 100% the finished video is as loud as YouTube plays videos (-14 LUFS). Loud moments are turned down so nothing clips.</span>
-        </label>
-        <label>
-          Music
-          <select value={music.assetId ?? ""} disabled={busy} onChange={(e) => set({ music: { assetId: e.target.value || null } })}>
+    <section className="settings-extra">
+      <label className="setting">
+        <span className="setting-name">
+          <strong>Music</strong>
+          <span className="setting-cue small">The music file played under the narration. A file shorter than the video is repeated.</span>
+        </span>
+        <span className="setting-value">
+          <select value={music.assetId ?? ""} disabled={busy} onChange={(e) => act(() => api.updateSettings(snap.project.slug, { music: { assetId: e.target.value || null } }))}>
             <option value="">No music</option>
             {files.map((a) => (
               <option key={a.id} value={a.id}>
@@ -1636,63 +1621,10 @@ function Sound({ snap }: { snap: Snapshot }) {
               </option>
             ))}
           </select>
-          {!files.length && <span className="muted small">Add a music file on the Files tab to choose it here. A file shorter than the video is repeated.</span>}
-        </label>
-        {music.assetId && (
-          <>
-            <label>
-              <span>
-                How loud under the voice <span className="muted small">· {percent(music.volume)}</span>
-              </span>
-              <input type="range" min={0} max={0.5} step={0.01} defaultValue={music.volume} disabled={busy} onPointerUp={(e) => set({ music: { volume: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ music: { volume: Number(e.currentTarget.value) } })} />
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={music.duck} disabled={busy} onChange={(e) => set({ music: { duck: e.target.checked } })} />
-              <span>Bring the music up in the pauses, and back down before the next words</span>
-            </label>
-            {music.duck && (
-              <label>
-                <span>
-                  How loud in the pauses <span className="muted small">· {percent(music.gapVolume)}</span>
-                </span>
-                <input type="range" min={0} max={1} step={0.01} defaultValue={music.gapVolume} disabled={busy} onPointerUp={(e) => set({ music: { gapVolume: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ music: { gapVolume: Number(e.currentTarget.value) } })} />
-              </label>
-            )}
-          </>
-        )}
-        <label className="check">
-          <input type="checkbox" checked={sfx.enabled} disabled={busy} onChange={(e) => set({ sfx: { enabled: e.target.checked } })} />
-          <span>
-            Sound effects <span className="muted small">· the pops, clicks and whooshes scenes put on their cues</span>
-          </span>
-        </label>
-        {sfx.enabled && (
-          <label>
-            <span>
-              How loud the effects are <span className="muted small">· {percent(sfx.volume)}</span>
-            </span>
-            <input type="range" min={0} max={2} step={0.05} defaultValue={sfx.volume} disabled={busy} onPointerUp={(e) => set({ sfx: { volume: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ sfx: { volume: Number(e.currentTarget.value) } })} />
-          </label>
-        )}
-        {sfx.enabled && (
-          <label className="check">
-            <input type="checkbox" checked={sfx.duck} disabled={busy} onChange={(e) => set({ sfx: { duck: e.target.checked } })} />
-            <span>
-              Turn longer effects down while the narrator speaks <span className="muted small">· an engine or rain under the words. Pops and clicks are left as they are</span>
-            </span>
-          </label>
-        )}
-        {sfx.enabled && sfx.duck && (
-          <label>
-            <span>
-              How much of them is left under the voice <span className="muted small">· {percent(sfx.underVoice)}</span>
-            </span>
-            <input type="range" min={0} max={1} step={0.05} defaultValue={sfx.underVoice} disabled={busy} onPointerUp={(e) => set({ sfx: { underVoice: Number(e.currentTarget.value) } })} onKeyUp={(e) => set({ sfx: { underVoice: Number(e.currentTarget.value) } })} />
-          </label>
-        )}
-      </div>
-      {sfx.enabled && <DescribedSounds snap={snap} />}
-      <p className="muted small">The voice's level and the music are set when a preview or the final video is put together. Effects are also in each scene's own clip the next time it is rendered. No scene has to be built again.</p>
+          {!files.length && <span className="muted small">Add a music file on the Files tab to choose it here.</span>}
+        </span>
+      </label>
+      <DescribedSounds snap={snap} />
     </section>
   );
 }
@@ -1918,61 +1850,6 @@ function LookSwitch({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Which kinds of scene Claude may choose when it plans a chapter. A scene's own kind can always be changed by hand. */
-function SceneTypes({ snap }: { snap: Snapshot }) {
-  const [busy, act] = useAction();
-  const allowed = snap.project.settings.sceneTypes;
-  const toggle = (type: string) => {
-    const next = allowed.includes(type) ? allowed.filter((t) => t !== type) : [...allowed, type];
-    if (!next.some((t) => snap.sceneTypes.some((s) => s.type === t))) return;
-    void act(() => api.updateSettings(snap.project.slug, { sceneTypes: next }));
-  };
-  const allBlender = snap.project.settings.blenderOnly;
-  const confirm = useConfirm();
-  const built = snap.scenes.some((sc) => sc.type !== "blender" && sc.type !== "cartoon" && sc.version !== null);
-  const switchBlender = async (on: boolean) => {
-    if (on && built && !(await confirm("Make every scene in Blender?\n\nScenes already built another way are marked to be built again in Blender, with their narration and what the viewer sees kept. Each one is a Claude run and a Blender render."))) return;
-    void act(() => settingsApi.change("video", snap.project.id, { set: { blenderOnly: on } }), on ? "Every scene of this video is now made in Blender." : "Scenes are made the usual way again.");
-  };
-  return (
-    <section className="card">
-      <h3>Kinds of scene</h3>
-      <label className="check blender-only">
-        <input type="checkbox" checked={allBlender} disabled={busy} onChange={(e) => void switchBlender(e.target.checked)} />
-        <span>
-          <strong>Make every scene in Blender</strong>
-          <span className="muted small"> · Titles, words, diagrams, charts, graphs and equations are drawn and rendered in Blender too, with one light, camera and look throughout. Slower to render than 2D. Manim and the 2D engine are not used.</span>
-        </span>
-      </label>
-      {snap.blenderOnly?.why && <p className="notice small">{snap.blenderOnly.why}</p>}
-      <p className="muted small">{allBlender && snap.blenderOnly?.on ? "Every scene is one of these:" : "Claude picks one of these for each scene when it plans a chapter. You can change a scene's kind before it is built."}</p>
-      <ul className="types">
-        {snap.sceneTypes.map((t) => (
-          <li key={t.type}>
-            <label className="check">
-              <input type="checkbox" checked={allBlender && snap.blenderOnly?.on ? true : allowed.includes(t.type)} disabled={busy || Boolean(allBlender && snap.blenderOnly?.on)} onChange={() => toggle(t.type)} />
-              <span>
-                <strong>{TYPE_NAME[t.type] ?? t.type}</strong>
-                <span className="muted small"> · {t.about}</span>
-              </span>
-            </label>
-          </li>
-        ))}
-        {!(allBlender && snap.blenderOnly?.on) && snap.missingSceneTypes.map((t) => (
-          <li key={t.type}>
-            <label className="check">
-              <input type="checkbox" checked={false} disabled readOnly />
-              <span>
-                <strong>{TYPE_NAME[t.type] ?? t.type}</strong>
-                <span className="muted small"> · Not set up on this computer. {t.why}</span>
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 // ---------- Shared parts ----------
 
@@ -1989,6 +1866,9 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
   const requests = snap.sharedRequests.filter((r) => (r.kind === "model") === models);
   const modelCount = snap.shared.filter((s) => s.kind === "model").length;
   const early = ["outline", "bible"].includes(snap.project.stage);
+  const [sub, setSub] = useState<"suggested" | "create">("suggested");
+  const [openPart, setOpenPart] = useState<string>();
+  const opened = shown.find((p) => p.id === openPart);
   return (
     <>
       {models ? (
@@ -2008,45 +1888,53 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
         </>
       )}
       {!models && !shown.length && <p className="muted">Nothing shared is planned{early ? " yet. The style guide decides what recurs." : "."}</p>}
-      <div className="grid">
-        {shown.map((s) => {
-          const preview = s.versions.at(-1)?.previewUrl;
-          return (
-            <section key={s.id} className="card shared-card">
-              {preview ? (
-                <a href={preview} target="_blank" rel="noreferrer">
-                  <img className="thumb" src={preview} alt={s.kind === "character" ? `${s.name}: every pose and expression` : `${s.name} demo`} />
-                </a>
-              ) : <div className="thumb thumb-empty">{s.currentVersion ? "No picture" : "Not built yet"}</div>}
-              <div className="row wrap centred">
-                <h3>{s.name}</h3>
-                {s.kind === "character" && <Chip>Character</Chip>}
-                {s.kind === "model" && <Chip>3D model</Chip>}
-                {s.fromLongVideo && <Chip tone="busy">From the long video</Chip>}
-                <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>
-                  {s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}
-                </Chip>
-                {s.currentVersion > 0 && <span className="muted small nowrap">version {s.currentVersion}</span>}
-              </div>
-              <p>{s.brief}</p>
-              {s.character && (
-                <p className="small">
-                  <span className="muted">Poses:</span> {s.character.poses.join(", ") || "none"} <span className="muted">· Expressions:</span> {s.character.expressions.join(", ") || "none"}
-                </p>
-              )}
-              {s.model && s.currentVersion > 0 && <BuiltModel snap={snap} part={s} />}
-              {s.code && (
-                <details>
-                  <summary>{s.kind === "model" ? "Blender code" : "Code"}</summary>
-                  <pre className="code">{s.code}</pre>
-                </details>
-              )}
-              {s.currentVersion > 0 && <SharedChange snap={snap} part={s} />}
-            </section>
-          );
-        })}
-      </div>
-      {requests.length > 0 && (
+      {models && (
+        <nav className="settings-tabs guide-tabs" role="tablist">
+          {(
+            [
+              ["suggested", "Suggested"],
+              ["create", "Create"],
+            ] as const
+          ).map(([id, name]) => (
+            <button key={id} role="tab" aria-selected={sub === id} className={`settings-tab ${sub === id ? "settings-tab-on" : ""}`} onClick={() => setSub(id)}>
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
+      {models && sub === "create" && <NewModel snap={snap} />}
+      {(!models || sub === "suggested") && shown.length > 0 && (
+        <>
+          {models && <h3>Built for this video</h3>}
+          <ul className="list-rows shared-rows">
+            {shown.map((s) => {
+              const preview = s.versions.at(-1)?.previewUrl;
+              return (
+                <li key={s.id}>
+                  <button type="button" className="list-row shared-row" onClick={() => setOpenPart(s.id)}>
+                    {preview ? <img className="shared-row-thumb" src={preview} alt="" /> : <span className="shared-row-thumb thumb-empty" />}
+                    <span className="list-row-main">
+                      <span className="list-row-name">{s.name}</span>
+                      <span className="muted small clamp">{s.brief}</span>
+                    </span>
+                    {s.kind === "character" && <Chip>Character</Chip>}
+                    {s.kind === "model" && <Chip>3D model</Chip>}
+                    {s.fromLongVideo && <Chip tone="busy">From the long video</Chip>}
+                    <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>{s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}</Chip>
+                    <span aria-hidden="true" className="muted">›</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {opened && (
+        <Dialog title={opened.name} onClose={() => setOpenPart(undefined)} wide>
+          <SharedPart snap={snap} part={opened} />
+        </Dialog>
+      )}
+      {requests.length > 0 && (!models || sub === "suggested") && (
         <section className="card">
           <h3>Asked for by scenes</h3>
           <ul className="history">
@@ -2068,8 +1956,41 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
           </ul>
         </section>
       )}
-      {models && <NewModel snap={snap} />}
     </>
+  );
+}
+
+/** One shared part, opened from the list: its picture, what it is, its code and a change to ask for. */
+function SharedPart({ snap, part: s }: { snap: Snapshot; part: Snapshot["shared"][number] }) {
+  const preview = s.versions.at(-1)?.previewUrl;
+  return (
+    <div className="shared-part">
+      {preview ? (
+        <a href={preview} target="_blank" rel="noreferrer">
+          <img className="thumb" src={preview} alt={s.kind === "character" ? `${s.name}: every pose and expression` : `${s.name} demo`} />
+        </a>
+      ) : (
+        <div className="thumb thumb-empty">{s.currentVersion ? "No picture" : "Not built yet"}</div>
+      )}
+      <div className="row wrap centred">
+        <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>{s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}</Chip>
+        {s.currentVersion > 0 && <span className="muted small nowrap">version {s.currentVersion}</span>}
+      </div>
+      <p>{s.brief}</p>
+      {s.character && (
+        <p className="small">
+          <span className="muted">Poses:</span> {s.character.poses.join(", ") || "none"} <span className="muted">· Expressions:</span> {s.character.expressions.join(", ") || "none"}
+        </p>
+      )}
+      {s.model && s.currentVersion > 0 && <BuiltModel snap={snap} part={s} />}
+      {s.code && (
+        <details>
+          <summary>{s.kind === "model" ? "Blender code" : "Code"}</summary>
+          <pre className="code">{s.code}</pre>
+        </details>
+      )}
+      {s.currentVersion > 0 && <SharedChange snap={snap} part={s} />}
+    </div>
   );
 }
 
@@ -2450,10 +2371,13 @@ function ScenesTab({ snap, layout, checksUrl, open, onOpen }: { snap: Snapshot; 
                   <li key={scene.id}>
                     <button className={`scene-row ${open === scene.id ? "scene-open" : ""}`} onClick={() => onOpen(scene.id)}>
                       <span className="label">{scene.label}</span>
-                      <span className="grow">
-                        <strong>{scene.title}</strong> <span className="muted small">· {TYPE_NAME[scene.type] ?? scene.type}</span>
-                        <span className="muted scene-row-words">{scene.lines.length ? scene.lines.map((l) => `${l.speaker}: ${l.text}`).join(" · ") : scene.narration}</span>
+                      <span className="grow scene-row-main">
+                        <strong>{scene.title}</strong>
+                        <span className="muted small scene-row-words">{scene.lines.length ? scene.lines.map((l) => `${l.speaker}: ${l.text}`).join(" · ") : scene.narration}</span>
                       </span>
+                      <span className="muted small nowrap">{TYPE_NAME[scene.type] ?? scene.type}</span>
+                      <Chip tone={(SCENE_STATUS[scene.status] ?? { tone: "quiet" }).tone}>{(SCENE_STATUS[scene.status] ?? { label: scene.status }).label}</Chip>
+                      <span aria-hidden="true" className="muted">›</span>
                     </button>
                   </li>
                 ))}

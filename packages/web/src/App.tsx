@@ -85,32 +85,34 @@ function SetupPage() {
         and Claude are read when the studio starts, so restart it after setting those up.
       </p>
       {check && (
-        <div className="setup-list">
+        <ul className="list-rows">
           {check.items.map((i) => (
-            <section key={i.id} className="card setup-item">
-              <div className="row centred">
-                <h3 className="grow">{i.name}</h3>
-                {i.needed && <span className="muted small">Needed</span>}
-                <Chip tone={SETUP_STATE[i.state].tone}>{SETUP_STATE[i.state].label}</Chip>
-              </div>
-              <p className="muted small">{i.detail}</p>
-              <p>{i.unlocks}</p>
-              {i.how && (
-                <p className="small">
-                  To set it up:{" "}
-                  {i.how.startsWith("npm ") ? (
-                    <>
-                      <code>{i.how.split(", or ")[0]}</code>
-                      {i.how.includes(", or ") ? `, or ${i.how.split(", or ").slice(1).join(", or ")}` : ""}
-                    </>
-                  ) : (
-                    i.how
-                  )}
-                </p>
-              )}
-            </section>
+            <li key={i.id} className="list-row setup-row">
+              <span className="list-row-main">
+                <span className="list-row-name">
+                  {i.name}
+                  {i.needed && <span className="muted small"> · needed</span>}
+                </span>
+                <span className="small">{i.unlocks}</span>
+                <span className="muted small">{i.detail}</span>
+                {i.how && i.state !== "ready" && (
+                  <span className="small">
+                    To set it up:{" "}
+                    {i.how.startsWith("npm ") ? (
+                      <>
+                        <code>{i.how.split(", or ")[0]}</code>
+                        {i.how.includes(", or ") ? `, or ${i.how.split(", or ").slice(1).join(", or ")}` : ""}
+                      </>
+                    ) : (
+                      i.how
+                    )}
+                  </span>
+                )}
+              </span>
+              <Chip tone={SETUP_STATE[i.state].tone}>{SETUP_STATE[i.state].label}</Chip>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </main>
   );
@@ -147,73 +149,81 @@ function NewVideoPage({ group }: { group?: string }) {
   );
 }
 
-// ---------- Everything: the projects, and the videos in none ----------
+// ---------- Home: the channels, one row each ----------
 
 function HomePage() {
   const load = useCallback(() => api.projects(), []);
-  const [data, , refresh] = useLive(load);
+  const [data] = useLive(load);
   const [mode] = useMode();
   const story = mode === "story";
-  const loose = data?.projects.filter((p) => !p.groupId && p.mode === mode) ?? [];
-  const mine = data?.projects.filter((p) => p.mode === mode && !p.shortOf).length ?? 0;
+  const channels = data?.channels ?? [];
   return (
     <main className="page">
       <Crumbs>
         <span>Home</span>
       </Crumbs>
-      <PageBar title={story ? "Your stories" : "Home"} meta={data ? `${data.groups.length === 1 ? "1 project" : `${data.groups.length} projects`} · ${mine === 1 ? `1 ${story ? "story" : "video"}` : `${mine} ${story ? "stories" : "videos"}`}` : undefined} />
+      <PageBar title={story ? "Your stories" : "Home"} meta={data ? (channels.length === 1 ? "1 channel" : `${channels.length} channels`) : undefined} />
       <p className="muted lead">
         {story
-          ? "Story mode makes cartoons from your own Grease Pencil drawings: a cast you approve, a screenplay with voices, and shots staged in Blender. A project holds the stories that belong together and the cast they share. Start one with “+ Project” in the sidebar."
-          : "A channel holds your projects, and a project holds the videos that belong together, such as a series, and the files they share. A channel's logo, intro and outro go into every video of it. Start a project with “+ Project” in the sidebar."}
+          ? "Story mode makes cartoons from your own Grease Pencil drawings. Open a channel to see its projects and stories, or start a new channel with “+ Channel” in the sidebar."
+          : "Open a channel to see its projects and videos. A channel's logo, intro and outro go into every video of it. Start a new channel with “+ Channel” in the sidebar."}
       </p>
-      {data?.channels.map((c) => {
-        const projects = data.groups.filter((g) => g.channelId === c.id);
-        // With one channel and nothing in it there is nothing to group yet.
-        if (data.channels.length === 1 && !projects.length) return null;
-        return (
-          <section key={c.id} className="channel-block">
-            <div className="row channel-block-head">
-              <h2>
-                <Link to={`/c/${encodeURIComponent(c.slug)}`}>{c.name}</Link>
-              </h2>
-              <span className="muted small">
-                {c.projects === 1 ? "1 project" : `${c.projects} projects`}
-                {c.intro || c.outro ? ` · ${[c.intro && "intro", c.outro && "outro"].filter(Boolean).join(" and ")} on every video` : ""}
-              </span>
-            </div>
-            {projects.length > 0 ? (
-              <div className="grid">
-                {projects.map((g) => (
-                  <GroupCard key={g.id} group={g} />
-                ))}
-              </div>
-            ) : (
-              <p className="muted small">No project in this channel yet. Make one with “+ Project” in the sidebar while the channel is open.</p>
-            )}
-          </section>
-        );
-      })}
+      {data && (
+        <ul className="list-rows">
+          {channels.map((c) => (
+            <li key={c.id}>
+              <Link to={`/c/${encodeURIComponent(c.slug)}`} className="list-row">
+                <span className="list-row-main">
+                  <span className="list-row-name">{c.name}</span>
+                  {c.description && <span className="muted small clamp">{c.description}</span>}
+                </span>
+                <span className="muted small">
+                  {c.projects === 1 ? "1 project" : `${c.projects} projects`} · {c.videos === 1 ? "1 video" : `${c.videos} videos`}
+                  {c.intro || c.outro ? ` · ${[c.intro && "intro", c.outro && "outro"].filter(Boolean).join(" and ")}` : ""}
+                </span>
+                <span aria-hidden="true" className="muted">›</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}
 
-      {loose.some((v) => v.started) && (
+/**
+ * The videos that belong to no project, kept on the first channel's page now that Home shows
+ * only channels: the ones under way, the ones waiting in their backlog, and the archived ones.
+ */
+function LooseVideos() {
+  const load = useCallback(() => api.projects(), []);
+  const [data, , refresh] = useLive(load);
+  const [mode] = useMode();
+  const story = mode === "story";
+  if (!data) return null;
+  const loose = data.projects.filter((p) => !p.groupId && p.mode === mode);
+  const started = loose.filter((v) => v.started);
+  const waiting = loose.filter((v) => !v.started);
+  if (!loose.length && !data.archived.length) return null;
+  return (
+    <section className="loose-videos">
+      {started.length > 0 && (
         <>
           <h2>{story ? "Stories in no project" : "Videos in no project"}</h2>
           <p className="muted small">Open one and choose a project at the top of its page to move it there.</p>
-          <VideoGrid videos={loose.filter((v) => v.started)} all={data?.projects} name="loose" />
+          <VideoGrid videos={started} all={data.projects} name="loose" />
         </>
       )}
-      {data && (
-        <details className="home-backlog" open={loose.some((v) => !v.started)}>
+      {waiting.length > 0 && (
+        <details className="home-backlog">
           <summary>
-            Backlog of {story ? "stories" : "videos"} in no project <span className="count count-quiet">{loose.filter((v) => !v.started).length}</span>
+            Planned {story ? "stories" : "videos"} in no project <span className="count count-quiet">{waiting.length}</span>
           </summary>
-          <p className="muted small">Each project has a backlog of its own, on its Backlog tab. This one is for videos that belong to none.</p>
           <Backlog videos={loose} mode={mode} onChanged={refresh} />
         </details>
       )}
-      {data && !data.projects.some((p) => p.mode === mode) && <p className="muted">{story ? "No stories yet" : "No videos yet"}. They are kept in {data.workspace}.</p>}
-      {data && data.archived.length > 0 && <Archived videos={data.archived} onChanged={refresh} />}
-    </main>
+      {data.archived.length > 0 && <Archived videos={data.archived} onChanged={refresh} />}
+    </section>
   );
 }
 
@@ -637,6 +647,7 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
         ) : (
           <p className="muted">No project in this channel yet. Make one with “+ Project” in the sidebar, or move one here from its page.</p>
         ))}
+      {current === "projects" && channel.first && <LooseVideos />}
       {current === "branding" && <Branding data={data} slug={slug} onChanged={refresh} />}
       {current === "assets" && (
         <>

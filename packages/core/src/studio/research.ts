@@ -315,6 +315,12 @@ export async function importResearch(studio: Studio, givenProjectId: string, ite
     // Written after each one, so a page that is open sees them arrive, and closing the studio loses none.
     research = write(studio, projectId, research);
   }
+  // Choosing what to import is choosing to build on this research, so its brief, with the address each fact came from, is kept with it.
+  const assets = new Set(listAssets(studio, projectId).map((a) => a.id));
+  if (added.length && research.brief && !(research.briefAssetId && assets.has(research.briefAssetId)) && !research.briefSkipped) {
+    await keepBrief(studio, projectId);
+    research = getResearch(studio, projectId) ?? research;
+  }
   return { research, added, failed };
 }
 
