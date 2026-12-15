@@ -332,7 +332,8 @@ export function OwnScriptBrief({ snap, onChanged }: { snap: Snapshot; onChanged:
   const [editing, setEditing] = useState(false);
   const slug = snap.project.slug;
   const canChange = snap.project.stage === "outline";
-  if (!own && !canChange) return null;
+  // A script is given on the New video page. Here it can be read, replaced or taken away, not started again.
+  if (!own) return null;
   const writing = snap.runs.some((r) => r.targetKind === "outline" && (r.status === "queued" || r.status === "running"));
   const rewritten = own !== null && snap.documents.outline !== null && !own.cut;
   return (

@@ -31,7 +31,7 @@ const remembered = () => {
  * is inherited and says where from; changing it sets it at this level only, and "Use
  * global" takes that back. The tab stays the same from one settings page to the next.
  */
-export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLevel; id?: string; tab?: string; onChanged?: () => void }) {
+export function SettingsForm({ level, id, tab, onChanged, hide = [], extra = {} }: { level: SettingsLevel; id?: string; tab?: string; onChanged?: () => void; hide?: string[]; extra?: Record<string, React.ReactNode> }) {
   const confirm = useConfirm();
   const [view, setView] = useState<SettingsView>();
   const [failed, setFailed] = useState<string>();
@@ -58,7 +58,8 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
 
   if (failed) return <p className="notice notice-bad">{failed}</p>;
   if (!view) return <p className="muted">Loading…</p>;
-  const shown = view.settings.filter((s) => s.shown);
+  // A setting a page shows its own way, such as the narrator chosen by listening on a video's Voice tab, is left out of the list.
+  const shown = view.settings.filter((s) => s.shown && !hide.includes(s.key));
   const inTab = (t: SettingsView["tabs"][number]) => shown.filter((s) => t.sections.includes(s.section));
   // Every tab is always there, in the same order on every settings page, so a setting is always found in the same place.
   const visibleTabs = view.tabs;
@@ -122,6 +123,7 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
           </p>
         )}
         {current.id === "claude" && level === "video" && id && <UsageTable videoId={id} />}
+        {extra[current.id]}
         {ownHere.length > 0 && (
           <div className="settings-own small">
             <span className="grow">
