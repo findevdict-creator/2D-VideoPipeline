@@ -37,7 +37,7 @@ import { redoLook } from "./redoLook.js";
 import { keepOutline, redoAfterOutline, reopenOutline } from "./reopen.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type CastDrawRequest, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
-import type { SceneSpec } from "./model/scene.js";
+import { is3d, type SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
 import { approveShared, closeSharedRequest, findShared, getShared, getSharedRequest, listShared, planShared, SHARED_NAME } from "./store/shared.js";
@@ -1411,7 +1411,8 @@ export class Orchestrator {
       beginVersion(studio, sceneId, "human", { ...version.spec, type: to, uses: [] } as SceneSpec);
       setSceneStatus(studio, sceneId, "spec_ready");
     }
-    const notes = `The 3D engine for this scene is now ${engine}, so its type changed from "${scene.type}" to "${to}". Build the same scene again for the new engine: keep the narration, the cues and what the viewer sees, and write the code file anew for the new type.${earlier ? ` The earlier code is at ${earlier}, to read for what it showed; none of it runs in the new engine.` : ""}`;
+    const why = is3d(scene.type) ? `The 3D engine for this scene is now ${engine}` : "This video is now made only in Blender";
+    const notes = `${why}, so its type changed from "${scene.type}" to "${to}". Build the same scene again for the new engine: keep the narration, the cues and what the viewer sees, and write the code file anew for the new type.${earlier ? ` The earlier code is at ${earlier}, to read for what it showed; none of it runs in the new engine.` : ""}`;
     return this.buildScene(sceneId, notes);
   }
 

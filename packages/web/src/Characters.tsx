@@ -78,9 +78,9 @@ function CharacterCard({ snap, entry, open }: { snap: Snapshot; entry: Entry; op
         <>
           <div className="made-as" role="radiogroup" aria-label={`How ${entry.name} is made`}>
             {MADE_AS.map((m) => {
-              const allowed = m.id === "2d" || can[m.id];
+              const allowed = can[m.id];
               return (
-                <label key={m.id} className={`made-as-option${entry.madeAs === m.id ? " on" : ""}${allowed ? "" : " off"}`} title={allowed ? m.about : `${m.about} Not available for this video: it needs Blender and ${m.id === "3d" ? "a 3D scene type" : "cartoon scenes"}.`}>
+                <label key={m.id} className={`made-as-option${entry.madeAs === m.id ? " on" : ""}${allowed ? "" : " off"}`} title={allowed ? m.about : `${m.about} Not available for this video: ${m.id === "2d" ? "every scene of it is made in Blender" : `it needs Blender and ${m.id === "3d" ? "a 3D scene type" : "cartoon scenes"}`}.`}>
                   <input type="radio" name={`made-${entry.id}`} checked={entry.madeAs === m.id} disabled={busy || !allowed} onChange={() => save({ madeAs: m.id }, m.id === "cast" ? `${entry.name} is now made as cartoon cast.` : `${entry.name} is now made as a ${m.name}.`)} />
                   {m.name}
                 </label>
@@ -156,9 +156,9 @@ function NewCharacter({ snap }: { snap: Snapshot }) {
   const [busy, act] = useAction();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Entry["kind"]>("character");
-  const [madeAs, setMadeAs] = useState<MadeAs>("2d");
-  const [describe, setDescribe] = useState("");
   const can = snap.characters.canMake;
+  const [madeAs, setMadeAs] = useState<MadeAs>(can["2d"] === false ? "3d" : "2d");
+  const [describe, setDescribe] = useState("");
   return (
     <section className="card">
       <h3>Add to the list</h3>
@@ -172,7 +172,7 @@ function NewCharacter({ snap }: { snap: Snapshot }) {
           ))}
         </select>
         <select style={{ width: "auto" }} value={madeAs} onChange={(e) => setMadeAs(e.target.value as MadeAs)}>
-          {MADE_AS.filter((m) => m.id === "2d" || can[m.id]).map((m) => (
+          {MADE_AS.filter((m) => can[m.id]).map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>

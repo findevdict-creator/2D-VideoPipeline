@@ -211,9 +211,9 @@ def build_scene(job: dict):
     if not any(o.type == "LIGHT" for o in scene.objects) and not any(m.node_tree and any(n.type == "EMISSION" for n in m.node_tree.nodes) for m in bpy.data.materials if m.use_nodes):
         studio.lights("studio")
         notes.append('The scene set up no lights, so the "studio" light preset was added. Call s.lights() to choose one.')
-    if not any(o.type == "MESH" for o in scene.objects):
-        return ["The scene has nothing to show: build() added no mesh objects."], None, None, data
-    studio.notes = notes
+    if not any(o.type in ("MESH", "CURVE", "FONT") for o in scene.objects):
+        return ["The scene has nothing to show: build() added no objects, words or shapes."], None, None, data
+    studio.notes = notes + [w for w in studio.warnings if w not in notes]
     return [], scene, studio, data
 
 

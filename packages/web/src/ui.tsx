@@ -190,7 +190,7 @@ export function ViewToggle({ view, onChange }: { view: "cards" | "list"; onChang
 export const TYPE_NAME: Record<string, string> = {
   "remotion-2d": "2D animation",
   r3f: "3D",
-  blender: "3D (Blender)",
+  blender: "Blender",
   manim: "Manim",
   illustration: "Image",
   footage: "Video clip",

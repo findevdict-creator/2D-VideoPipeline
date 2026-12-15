@@ -270,6 +270,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
     if (typeof body?.filmStyle === "string" && isFilmStyle(body.filmStyle)) await refuse(() => setFilmStyle(studio, { level: "video", id: project.id }, body.filmStyle as string));
     // Claude suggests a style for each chapter when the outline is written, which the person confirms.
     if (body?.suggestStyles === true && parsed.data.aspect !== "9:16") await refuse(() => changeSettings(studio, { level: "video", id: project.id }, { set: { "styles.suggestPerChapter": true } }));
+    // Every scene made in Blender, chosen on the form.
+    if (body?.blenderOnly === true) await refuse(() => changeSettings(studio, { level: "video", id: project.id }, { set: { blenderOnly: true } }));
     if (shortFirst && shorts) updateProject(studio, project.id, { settings: { shorts } });
     if (ownScript) await refuse(() => setOwnScript(studio, project.id, ownScript, { wantedSec: wantedLength(body?.wantedSec) }));
     for (const copy of await syncSharedAssets(studio, project.id)) prepare(copy);

@@ -202,7 +202,7 @@ Each scene has a type, which decides how it is made.
 |---|---|---|
 | `remotion-2d` | A 2D animation written as code with [Remotion](https://www.remotion.dev) and the library in [`packages/lib/`](packages/lib/): shapes, icons, labels and motion timed to the narration | Most scenes. The default |
 | `r3f` | A 3D scene written as code with [react-three-fiber](https://r3f.docs.pmnd.rs), drawn frame by frame inside Remotion. The camera, lights and every movement are computed from the frame number | Depth, rotation, and real objects seen from a moving camera |
-| `blender` | A 3D scene written as a Python script and rendered by [Blender](https://www.blender.org), with Eevee or Cycles. Needs `npm run setup:blender`. Used in place of `r3f` when the 3D engine is set to Blender | Real light, shadow, reflections and materials |
+| `blender` | A scene written as a Python script and rendered by [Blender](https://www.blender.org), with Eevee or Cycles. Needs `npm run setup:blender`. Used in place of `r3f` when the 3D engine is set to Blender, and for every scene when the video is [made only in Blender](#making-the-whole-video-in-blender) | Real light, shadow, reflections and materials; in a video made only in Blender, also words, diagrams, charts and equations |
 | `manim` | A mathematical animation written in Python with [Manim](https://www.manim.community/). Needs `npm run setup:manim` | Equations, graphs and geometry that transform step by step |
 | `illustration` | One or more of your images with a slow camera move, and labels and arrows that appear on cue | A picture you already have |
 | `footage` | One of your video clips, fitted to the narration by trimming, holding the last frame, slowing down or looping, with labels on top | A clip you already have, including an AI-generated one |
@@ -253,6 +253,19 @@ The same Settings section holds the render choices: samples for final video and 
 Switching a scene between three.js and Blender means its code is written again, because the two share none. The studio marks such scenes as out of date and Claude builds them again, in a new version, with the narration and cues kept; other scenes are left alone. Switching between Eevee and Cycles only renders again.
 
 What a Blender scene cannot do yet: show the video's shared characters and shared parts, which are drawn by the 2D engine.
+
+### Making the whole video in Blender
+
+Under **Settings → Scenes**, **Make every scene in Blender** has every scene of a video made and rendered in Blender, not only the 3D ones. Like every setting, it can be switched on for the whole studio, a channel, a project or one video, and it is off unless you switch it on.
+
+- **Everything is a Blender scene.** Titles, words, diagrams, arrows, bar, line and pie charts, graphs of functions and equations are drawn in Blender too, with a flat kit made for them ([`python/blender/README.md`](python/blender/README.md#flat-scenes-words-diagrams-charts-and-equations)): the camera looks straight at the frame, and things are written on, drawn along their length, grown in or faded in as the narrator speaks. They are drawn in the video's colours exactly. 3D scenes stay 3D, and drawn characters are Grease Pencil cartoon shots where the computer's graphics card can draw them.
+- **Equations** are typeset by LaTeX ([MiKTeX](https://miktex.org/download) on Windows) and drawn as curves, so they look as they do in a paper. Without LaTeX they are shown as plain text, such as a² + b² = c², and the scene's check says so.
+- **One look.** Every word is drawn in Blender in the video's font, with the same light, camera and materials throughout, and any scene can be opened in Blender as code. The studio adds only the captions, and the final video is joined the usual way.
+- **What changes.** Manim and the 2D engine are not used. Nothing is a 2D shared part: something that comes back in several scenes is a 3D model built in Blender, a Grease Pencil drawing, or is described once in the style guide and drawn the same way each time. The style guide plans no 2D parts, and the Characters list offers only "3D" and "cast".
+- **Renders take longer.** Every frame of every scene is rendered by Blender. Eevee is quick on a graphics card; Cycles is much slower. Switching this on sets the 3D engine to Blender Eevee if it was three.js, and the Blender render settings then apply to every scene.
+- **Switching an existing video.** Scenes not built yet simply become Blender scenes. Scenes already built another way are marked to be built again in Blender, with their narration, cues and what the viewer sees kept, the same way a 3D scene is when its engine changes.
+
+It needs Blender (`npm run setup:blender`). On a computer without it, the setting is kept and the video is made the usual way until Blender is set up.
 
 ### Manim scenes
 

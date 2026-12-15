@@ -33,7 +33,7 @@ export class CartoonRenderer extends BlenderRenderer {
   protected override helperHash(): string {
     if (helperHashCache) return helperHashCache;
     const hash = createHash("sha1");
-    for (const name of ["pipeline_blender.py", "studio_blender.py", "scene_check.py", "cartoon.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
+    for (const name of ["pipeline_blender.py", "pipeline_flat.py", "studio_blender.py", "scene_check.py", "cartoon.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
     return (helperHashCache = hash.digest("hex").slice(0, 16));
   }
 

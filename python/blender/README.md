@@ -138,6 +138,70 @@ s.anchor("planet", planet)
 and `y` from 0 to 1. Use those numbers in the overlay. An anchor that moves a lot is
 better explained by a text card than chased by a label.
 
+## Flat scenes: words, diagrams, charts and equations
+
+A Blender scene does not have to be a 3D set. A video can be made entirely in Blender (the
+setting **Make every scene in Blender**), and then its titles, diagrams, charts, graphs and
+equations are Blender scenes too. Such a scene starts with `s.flat()`: the camera looks
+straight at the frame without perspective, and every call below places things the way the
+spec's overlays do, as fractions of the frame from the top left: `(0, 0)` is the top left
+corner, `(1, 1)` the bottom right, `(0.5, 0.5)` the centre. A size of words or of round things
+is a share of the frame's height; a width of a box or a chart is a share of the frame's
+width, a height a share of its height. Things made later are drawn on top.
+
+Flat things glow with their own colour, so they show the video's colours exactly, whatever
+the light; the scene needs no lights. The same calls work in a 3D scene, lit like
+everything else, with `location=(x, y, z)` in metres in place of `at`.
+
+```python
+def build(s):
+    s.flat()
+    title = s.text("Why is the sky blue?", at=(0.5, 0.14), size=0.09, bold=True)
+    s.show(title, 0, how="write")
+
+    chart = s.bar_chart([12, 45, 98], labels=["red", "green", "blue"], at=(0.3, 0.58), w=0.4, h=0.5, highlight=2)
+    s.grow(chart, "scatter")
+
+    law = s.equation(r"I \propto \frac{1}{\lambda^4}", at=(0.74, 0.45), size=0.09, colour="accent")
+    s.show(law, "rayleigh", how="write")
+    s.show(s.arrow((0.52, 0.5), (0.62, 0.46), bend=0.25), "rayleigh", how="draw")
+```
+
+| Call | What it draws |
+| --- | --- |
+| `s.flat()` | Makes the scene flat. Call it first. |
+| `s.text("…", at=, size=0.07, colour="text", align="center", bold=False, width=None)` | Words in the video's font. `size` is a line's height: 0.05 a label, 0.07 a sentence, 0.11 a title. `width` wraps long lines. |
+| `s.equation(r"…", at=, size=0.08, colour="text")` | A LaTeX formula, typeset by LaTeX and drawn as curves. Where LaTeX is not installed it is plain text in the video's font, and `scene_check` says so. |
+| `s.box(at=, w=, h=, colour="surface", radius=0.02, outline=None)` | A rectangle with rounded corners, with an edge in another colour if you like. |
+| `s.circle(at=, r=, colour=)`, `s.ring(at=, r=, colour=)` | A disc, or only its outline. |
+| `s.polygon([(x, y), …], colour=)` | A filled shape through places on screen. |
+| `s.line(a, b)`, `s.path([a, b, c…])` | A line between places on screen. |
+| `s.arrow(a, b, colour="accent", bend=0)` | An arrow from `a` to `b`, curved when `bend` is not 0. |
+| `s.image("<asset id>", at=, height=0.6)` | One of the video's pictures, or a video clip, on a flat card. List its id under `assets`. |
+| `s.bar_chart(values, labels=, at=, w=, h=, highlight=None, fmt="{:,.0f}")` | A bar chart with labels and values. `highlight` is the index of the bar in the accent colour. |
+| `s.pie_chart(values, labels=, at=, r=0.3)` | A pie chart, each slice labelled with its share. |
+| `s.line_chart(values, labels=, at=, w=, h=)` | A line through values, left to right. Returns `(axes, line)`. |
+| `s.axes(at=, w=, h=, x_range=, y_range=, x_label=, y_label=)` | Two axes with numbers. `axes.plot(lambda x: x * x)` draws a function, `axes.dot(x, y)` marks a point, `axes.point(x, y)` is where a value is on screen. |
+| `s.group("name", at=)` | An empty to hang several things under (`thing.parent = group`), so they move, show and hide as one. |
+
+To bring things on and take them off, on a cue or at a frame:
+
+| Call | What it does |
+| --- | --- |
+| `s.show(obj, "cue", how="fade", over=0.5)` | Hidden until the moment, then: `"fade"` fades in, `"grow"` grows from nothing, `"rise"` fades in moving up, `"write"` wipes words or an equation on from left to right, `"draw"` draws a line, a path, a ring, a graph or an arrow along its length. |
+| `s.hide(obj, "cue", how="fade")` | Fades it out, or `"shrink"`s it to nothing. |
+| `s.fade(obj, "cue", to=0.3)` | Fades it to an opacity, to push it back while something else is explained. |
+| `s.grow(chart, "cue", stagger=0.12)` | Grows a chart's bars or slices in one after another, each with its labels. |
+| `s.count(text, "cue", "cue2", to=240, fmt="{:,.0f}")` | Makes a text count up between two moments. |
+| `s.pan("cue", centre=(0.7, 0.4), zoom=1.6)` | Moves the flat camera. Two pans make it travel; `zoom` 1 shows the whole frame. |
+
+`s.move()`, `s.key()` and `s.spin()` work on flat things as on any other.
+
+In a video made only in Blender, every word on screen is drawn this way and the spec has no
+overlays: the studio adds only the captions. Keep words large and few, as the design guide
+says, and above the caption strip, `s.caption_strip` of the frame's height at the bottom.
+A full example is in [example_flat.py](example_flat.py).
+
 ## Checking and looking
 
 `scene_check` builds the scene without rendering it and reports errors with their line.
