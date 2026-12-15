@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { api, type Snapshot } from "./api";
-import { Chip, Link, useAction, useConfirm } from "./ui";
+import { Chip, Dialog, Link, useAction, useConfirm } from "./ui";
 
 type Entry = Snapshot["characters"]["list"][number];
 type MadeAs = Entry["madeAs"];
@@ -28,6 +28,9 @@ export function CharactersTab({ snap }: { snap: Snapshot }) {
   const scriptWritten = Boolean(snap.documents.script);
   const base = `/p/${encodeURIComponent(snap.project.slug)}`;
   const count = (m: MadeAs) => list.filter((c) => c.madeAs === m).length;
+  const [opened, setOpened] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const entry = list.find((c) => c.id === opened);
   return (
     <>
       <p className="muted lead">
@@ -37,7 +40,7 @@ export function CharactersTab({ snap }: { snap: Snapshot }) {
       {!list.length ? (
         <p className="muted">
           {scriptWritten
-            ? "The script names nothing that comes back, so there is no list. Add one below if something should."
+            ? "The script names nothing that comes back, so there is no list." + (open ? " Press + Add if something should." : "")
             : "Nothing yet. Claude writes this list with the script, from its words."}
         </p>
       ) : (
@@ -46,12 +49,41 @@ export function CharactersTab({ snap }: { snap: Snapshot }) {
           {!open && why ? <span className="muted"> {why}</span> : null}
         </p>
       )}
-      <div className="characters">
-        {list.map((c) => (
-          <CharacterCard key={c.id} snap={snap} entry={c} open={open} />
-        ))}
-      </div>
-      {open && <NewCharacter snap={snap} />}
+      {open && (
+        <div className="row">
+          <button className="btn btn-primary" onClick={() => setAdding(true)}>
+            + Add
+          </button>
+        </div>
+      )}
+      {list.length > 0 && (
+        <ul className="list-rows shared-rows">
+          {list.map((c) => (
+            <li key={c.id}>
+              <button type="button" className="list-row shared-row" onClick={() => setOpened(c.id)}>
+                <span className="list-row-main">
+                  <span className="list-row-name">{c.name}</span>
+                  <span className="muted small clamp">{c.describe}</span>
+                </span>
+                <Chip>{KINDS.find((k) => k.id === c.kind)?.name ?? c.kind}</Chip>
+                <Chip tone={c.madeAs === "2d" ? "quiet" : "busy"}>{madeName(c.madeAs)}</Chip>
+                {c.made && <Chip tone="good">{c.madeAs === "cast" ? "Drawn" : "Built"}</Chip>}
+                <span aria-hidden="true" className="muted">›</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {entry && (
+        <Dialog title={entry.name} onClose={() => setOpened(undefined)} wide>
+          <CharacterCard snap={snap} entry={entry} open={open} />
+        </Dialog>
+      )}
+      {adding && (
+        <Dialog title="Add to the list" onClose={() => setAdding(false)} wide>
+          <NewCharacter snap={snap} onAdded={() => setAdding(false)} />
+        </Dialog>
+      )}
     </>
   );
 }
@@ -152,7 +184,7 @@ function CharacterCard({ snap, entry, open }: { snap: Snapshot; entry: Entry; op
   );
 }
 
-function NewCharacter({ snap }: { snap: Snapshot }) {
+function NewCharacter({ snap, onAdded }: { snap: Snapshot; onAdded?: () => void }) {
   const [busy, act] = useAction();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Entry["kind"]>("character");
@@ -160,8 +192,7 @@ function NewCharacter({ snap }: { snap: Snapshot }) {
   const [madeAs, setMadeAs] = useState<MadeAs>(can["2d"] === false ? "3d" : "2d");
   const [describe, setDescribe] = useState("");
   return (
-    <section className="card">
-      <h3>Add to the list</h3>
+    <section className="new-character">
       <div className="row wrap">
         <input style={{ flex: "1 1 220px" }} value={name} placeholder="Name, such as Robot Arm" onChange={(e) => setName(e.target.value)} />
         <select style={{ width: "auto" }} value={kind} onChange={(e) => setKind(e.target.value as Entry["kind"])}>
@@ -183,7 +214,7 @@ function NewCharacter({ snap }: { snap: Snapshot }) {
       <button
         className="btn"
         disabled={busy || tidy(name).length < 2 || describe.trim().length < 3}
-        onClick={() => act(async () => (await api.saveCharacter(snap.project.slug, { name: tidy(name), kind, madeAs, describe }), setName(""), setDescribe("")), "Added to the list.")}
+        onClick={() => act(async () => (await api.saveCharacter(snap.project.slug, { name: tidy(name), kind, madeAs, describe }), setName(""), setDescribe(""), onAdded?.()), "Added to the list.")}
       >
         Add
       </button>

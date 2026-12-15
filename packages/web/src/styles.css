@@ -876,3 +876,21 @@ a.list-row:hover .list-row-name { color: var(--accent); }
 .new-pane-more { margin: 0; border-top: 1px solid var(--line); padding-top: 10px; }
 .setting-list-explained label.switch { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: auto; margin: 0; }
 .setting-list-explained label.switch input { width: auto; margin: 3px 0 0; flex-shrink: 0; }
+
+/* Shared parts and 3D models as a list; each opens on a click. */
+.shared-rows { margin-bottom: 16px; }
+.shared-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.shared-row:hover { background: var(--panel-2); }
+.shared-row:hover .list-row-name { color: var(--accent); }
+.shared-row-thumb { width: 64px; height: 40px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: var(--panel-2); }
+.list-rows > li:first-child .shared-row { border-top: 0; }
+.shared-part .thumb { width: 100%; }
+
+/* The scene list as one list: a row a scene, its narration on one line; a click opens it. */
+.scene-rows { gap: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.scene-rows .scene-row { border: 0; border-top: 1px solid var(--line); border-radius: 0; align-items: center; min-width: 0; overflow: hidden; }
+.scene-rows > li:first-child .scene-row { border-top: 0; }
+.scene-rows .scene-row:hover, .scene-rows .scene-row.scene-open { background: var(--panel-2); }
+.scene-row-main { flex: 1 1 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+.scene-rows .scene-row-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scene-rows > li { min-width: 0; }

@@ -17,7 +17,7 @@ import { ChapterStyle, StylesSummary } from "./MixedStyles";
 import { StylePicker } from "./StylePicker";
 import { Crumbs, PageBar, SideSection } from "./Shell";
 import { CloneVoice } from "./VoiceClone";
-import { useConfirm, MoreMenu, ago, CHAPTER_STATUS, Chip, closedMidRun, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, chooseMode, stagesOf, TYPE_NAME, useAction, useRoute, useToast, wordsOf } from "./ui";
+import { useConfirm, MoreMenu, ago, CHAPTER_STATUS, Chip, closedMidRun, Dialog, duration, Link, NotesBox, RUN_KIND, RUN_STATUS, SCENE_STATUS, chooseMode, stagesOf, TYPE_NAME, useAction, useRoute, useToast, wordsOf } from "./ui";
 
 /**
  * In the order the work goes, and the same order as the steps above the page: what is decided
@@ -36,6 +36,7 @@ const TABS = [
   { id: "models", name: "3D models" },
   { id: "shared", name: "Shared parts" },
   { id: "chapters", name: "Scene list" },
+  { id: "checks", name: "Script checks" },
   { id: "scenes", name: "Scenes" },
   { id: "video", name: "Final video" },
   { id: "publish", name: "Publish" },
@@ -51,16 +52,16 @@ const SETUP: { id: Tab; name: string; about: string }[] = [
 ];
 type Tab = (typeof TABS)[number]["id"];
 /** Pages that were renamed or split, so an old link still lands somewhere sensible. */
-const OLD_TABS: Record<string, Tab> = { checks: "chapters" };
+const OLD_TABS: Record<string, Tab> = {};
 /** The same pages as the sidebar lists them: what is decided first, what is made, and what comes out. */
 const SIDE_GROUPS: { name: string; tabs: Tab[] }[] = [
   { name: "Set up", tabs: ["brief", "research", "assets", "settings"] },
-  { name: "Make", tabs: ["outline", "script", "characters", "bible", "models", "shared", "chapters", "scenes"] },
+  { name: "Make", tabs: ["outline", "script", "characters", "bible", "models", "shared", "chapters", "checks", "scenes"] },
   { name: "Finish", tabs: ["video", "publish", "shorts"] },
 ];
 /** A story's page: the same places under a story's names, without the pages an explainer alone has. */
 const STORY_TAB_NAMES: Partial<Record<Tab, string>> = { assets: "Cast and files", outline: "Story outline", bible: "Story bible", shared: "Cast", script: "Screenplay", chapters: "Shot list", scenes: "Shots" };
-const STORY_HIDDEN: Tab[] = ["research", "models", "characters"];
+const STORY_HIDDEN: Tab[] = ["research", "models", "characters", "checks"];
 const STORY_SETUP: { id: Tab; name: string; about: string }[] = [
   { id: "brief", name: "Brief", about: "Say what the story is: who it is about, what happens, how long, and when you want it out." },
   { id: "assets", name: "Cast", about: "Add your Grease Pencil files (.blend): the characters, sets and props. The story is written for the cast you have, so add them before you start the outline." },
@@ -250,18 +251,9 @@ export function ProjectPage({ slug, tab }: { slug: string; tab?: string }) {
       {current === "shared" && <SharedTab snap={snap} />}
       {current === "models" && <ModelsTab snap={snap} />}
       {current === "characters" && <CharactersTab snap={snap} />}
-      {current === "chapters" && (
-        <>
-          <ScenesTab snap={snap} layout="list" checksUrl={`${base}/chapters#checks`} onOpen={setOpenScene} open={openScene} />
-          {!w.story && (
-            <section id="checks" className="checks-panel">
-              <h2>Script checks</h2>
-              <ChecksTab snap={snap} slug={slug} />
-            </section>
-          )}
-        </>
-      )}
-      {current === "scenes" && <ScenesTab snap={snap} layout="board" checksUrl={`${base}/chapters#checks`} onOpen={setOpenScene} open={openScene} />}
+      {current === "chapters" && <ScenesTab snap={snap} layout="list" checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
+      {current === "checks" && !w.story && <ChecksTab snap={snap} slug={slug} />}
+      {current === "scenes" && <ScenesTab snap={snap} layout="board" checksUrl={`${base}/checks`} onOpen={setOpenScene} open={openScene} />}
       {current === "video" && <VideoTab snap={snap} slug={slug} onOpenScenes={() => go(`${base}/scenes`)} />}
       {current === "publish" && <PublishTab snap={snap} slug={slug} />}
       {current === "shorts" && <Shorts snap={snap} />}
@@ -1874,6 +1866,9 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
   const requests = snap.sharedRequests.filter((r) => (r.kind === "model") === models);
   const modelCount = snap.shared.filter((s) => s.kind === "model").length;
   const early = ["outline", "bible"].includes(snap.project.stage);
+  const [sub, setSub] = useState<"suggested" | "create">("suggested");
+  const [openPart, setOpenPart] = useState<string>();
+  const opened = shown.find((p) => p.id === openPart);
   return (
     <>
       {models ? (
@@ -1893,45 +1888,53 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
         </>
       )}
       {!models && !shown.length && <p className="muted">Nothing shared is planned{early ? " yet. The style guide decides what recurs." : "."}</p>}
-      <div className="grid">
-        {shown.map((s) => {
-          const preview = s.versions.at(-1)?.previewUrl;
-          return (
-            <section key={s.id} className="card shared-card">
-              {preview ? (
-                <a href={preview} target="_blank" rel="noreferrer">
-                  <img className="thumb" src={preview} alt={s.kind === "character" ? `${s.name}: every pose and expression` : `${s.name} demo`} />
-                </a>
-              ) : <div className="thumb thumb-empty">{s.currentVersion ? "No picture" : "Not built yet"}</div>}
-              <div className="row wrap centred">
-                <h3>{s.name}</h3>
-                {s.kind === "character" && <Chip>Character</Chip>}
-                {s.kind === "model" && <Chip>3D model</Chip>}
-                {s.fromLongVideo && <Chip tone="busy">From the long video</Chip>}
-                <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>
-                  {s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}
-                </Chip>
-                {s.currentVersion > 0 && <span className="muted small nowrap">version {s.currentVersion}</span>}
-              </div>
-              <p>{s.brief}</p>
-              {s.character && (
-                <p className="small">
-                  <span className="muted">Poses:</span> {s.character.poses.join(", ") || "none"} <span className="muted">· Expressions:</span> {s.character.expressions.join(", ") || "none"}
-                </p>
-              )}
-              {s.model && s.currentVersion > 0 && <BuiltModel snap={snap} part={s} />}
-              {s.code && (
-                <details>
-                  <summary>{s.kind === "model" ? "Blender code" : "Code"}</summary>
-                  <pre className="code">{s.code}</pre>
-                </details>
-              )}
-              {s.currentVersion > 0 && <SharedChange snap={snap} part={s} />}
-            </section>
-          );
-        })}
-      </div>
-      {requests.length > 0 && (
+      {models && (
+        <nav className="settings-tabs guide-tabs" role="tablist">
+          {(
+            [
+              ["suggested", "Suggested"],
+              ["create", "Create"],
+            ] as const
+          ).map(([id, name]) => (
+            <button key={id} role="tab" aria-selected={sub === id} className={`settings-tab ${sub === id ? "settings-tab-on" : ""}`} onClick={() => setSub(id)}>
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
+      {models && sub === "create" && <NewModel snap={snap} />}
+      {(!models || sub === "suggested") && shown.length > 0 && (
+        <>
+          {models && <h3>Built for this video</h3>}
+          <ul className="list-rows shared-rows">
+            {shown.map((s) => {
+              const preview = s.versions.at(-1)?.previewUrl;
+              return (
+                <li key={s.id}>
+                  <button type="button" className="list-row shared-row" onClick={() => setOpenPart(s.id)}>
+                    {preview ? <img className="shared-row-thumb" src={preview} alt="" /> : <span className="shared-row-thumb thumb-empty" />}
+                    <span className="list-row-main">
+                      <span className="list-row-name">{s.name}</span>
+                      <span className="muted small clamp">{s.brief}</span>
+                    </span>
+                    {s.kind === "character" && <Chip>Character</Chip>}
+                    {s.kind === "model" && <Chip>3D model</Chip>}
+                    {s.fromLongVideo && <Chip tone="busy">From the long video</Chip>}
+                    <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>{s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}</Chip>
+                    <span aria-hidden="true" className="muted">›</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {opened && (
+        <Dialog title={opened.name} onClose={() => setOpenPart(undefined)} wide>
+          <SharedPart snap={snap} part={opened} />
+        </Dialog>
+      )}
+      {requests.length > 0 && (!models || sub === "suggested") && (
         <section className="card">
           <h3>Asked for by scenes</h3>
           <ul className="history">
@@ -1953,8 +1956,41 @@ function SharedTab({ snap, models = false }: { snap: Snapshot; models?: boolean 
           </ul>
         </section>
       )}
-      {models && <NewModel snap={snap} />}
     </>
+  );
+}
+
+/** One shared part, opened from the list: its picture, what it is, its code and a change to ask for. */
+function SharedPart({ snap, part: s }: { snap: Snapshot; part: Snapshot["shared"][number] }) {
+  const preview = s.versions.at(-1)?.previewUrl;
+  return (
+    <div className="shared-part">
+      {preview ? (
+        <a href={preview} target="_blank" rel="noreferrer">
+          <img className="thumb" src={preview} alt={s.kind === "character" ? `${s.name}: every pose and expression` : `${s.name} demo`} />
+        </a>
+      ) : (
+        <div className="thumb thumb-empty">{s.currentVersion ? "No picture" : "Not built yet"}</div>
+      )}
+      <div className="row wrap centred">
+        <Chip tone={s.status === "approved" ? "good" : s.status === "needs_review" ? "warn" : "quiet"}>{s.status === "approved" ? "Approved" : s.status === "needs_review" ? "Needs your review" : "Planned"}</Chip>
+        {s.currentVersion > 0 && <span className="muted small nowrap">version {s.currentVersion}</span>}
+      </div>
+      <p>{s.brief}</p>
+      {s.character && (
+        <p className="small">
+          <span className="muted">Poses:</span> {s.character.poses.join(", ") || "none"} <span className="muted">· Expressions:</span> {s.character.expressions.join(", ") || "none"}
+        </p>
+      )}
+      {s.model && s.currentVersion > 0 && <BuiltModel snap={snap} part={s} />}
+      {s.code && (
+        <details>
+          <summary>{s.kind === "model" ? "Blender code" : "Code"}</summary>
+          <pre className="code">{s.code}</pre>
+        </details>
+      )}
+      {s.currentVersion > 0 && <SharedChange snap={snap} part={s} />}
+    </div>
   );
 }
 
@@ -2335,10 +2371,13 @@ function ScenesTab({ snap, layout, checksUrl, open, onOpen }: { snap: Snapshot; 
                   <li key={scene.id}>
                     <button className={`scene-row ${open === scene.id ? "scene-open" : ""}`} onClick={() => onOpen(scene.id)}>
                       <span className="label">{scene.label}</span>
-                      <span className="grow">
-                        <strong>{scene.title}</strong> <span className="muted small">· {TYPE_NAME[scene.type] ?? scene.type}</span>
-                        <span className="muted scene-row-words">{scene.lines.length ? scene.lines.map((l) => `${l.speaker}: ${l.text}`).join(" · ") : scene.narration}</span>
+                      <span className="grow scene-row-main">
+                        <strong>{scene.title}</strong>
+                        <span className="muted small scene-row-words">{scene.lines.length ? scene.lines.map((l) => `${l.speaker}: ${l.text}`).join(" · ") : scene.narration}</span>
                       </span>
+                      <span className="muted small nowrap">{TYPE_NAME[scene.type] ?? scene.type}</span>
+                      <Chip tone={(SCENE_STATUS[scene.status] ?? { tone: "quiet" }).tone}>{(SCENE_STATUS[scene.status] ?? { label: scene.status }).label}</Chip>
+                      <span aria-hidden="true" className="muted">›</span>
                     </button>
                   </li>
                 ))}
