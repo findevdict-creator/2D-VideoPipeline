@@ -4,6 +4,8 @@ A studio for making explainer videos scene by scene. You describe the video. Cla
 
 **Status:** all five phases of the scene studio are complete: projects, a local database, per-scene clips, your own images and video clips, an MCP server that Claude works through, parallel scene building, a GUI, five ways to make a scene (2D animation, 3D with react-three-fiber including models you made in Blender, Manim, images and video clips), 100 looks a video can be made in, from the studio's own clean explainer style to 99 film styles such as chalkboard, paper-cut or pixel art, and long videos that are written, approved, built and previewed one chapter at a time, with work that waits out Claude's usage limit and carries on by itself, references attached to single scenes, characters that stay the same from scene to scene, a hand-drawn look, sound effects on the narrator's words, music that dips under the voice, two versions of a scene compared side by side, and export as 16:9, as 9:16 for Shorts and Reels, or square, each as a package ready to upload. The original command-line pipeline still works and is described [further down](#the-original-pipeline).
 
+A plain-language guide to every feature, for creators rather than developers, is in [docs/USER-MANUAL.md](docs/USER-MANUAL.md).
+
 ## Quick start
 
 You need Node 22 or later, and [Claude Code](https://code.claude.com) installed and signed in (`claude` on your PATH).
