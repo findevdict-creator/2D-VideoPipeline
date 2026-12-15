@@ -79,6 +79,12 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
   const [filmStyle, setFilmStyle] = useState("studio-default");
   const [suggestStyles, setSuggestStyles] = useState(false);
   const [allBlender, setAllBlender] = useState(false);
+  /** Which part of the settings pane is open. */
+  const [pane, setPane] = useState<"basics" | "style" | "output">("basics");
+  const paneTabs: ["basics" | "style" | "output", string][] = story ? [["basics", "Basics"], ["output", "Output"]] : [["basics", "Basics"], ["style", "Style and scenes"], ["output", "Output"]];
+  /** The scene engines the video may use, starting from what it would inherit. Saved on the video only when changed. */
+  const [types, setTypes] = useState<string[]>();
+  const [inheritedTypes, setInheritedTypes] = useState<string[]>();
   const [into, setInto] = useState(group ?? "");
   const [newGroup, setNewGroup] = useState("");
   /** "": the full video only. "with": Shorts are planned next to it. "first": only the Shorts are made until the full video is asked for. */
@@ -105,7 +111,14 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
     void settingsApi.get(intoGroup ? "project" : "studio", intoGroup).then(
       (view) => {
         const value = (key: string) => Number(view.settings.find((s) => s.key === key)?.value);
-        if (!stale && value("shorts.count") && value("shorts.lengthSec")) setShorts({ count: value("shorts.count"), lengthSec: value("shorts.lengthSec") });
+        if (!stale && value("shorts.lengthSec")) setShorts((s) => ({ count: s.count, lengthSec: value("shorts.lengthSec") }));
+        const inherited = view.settings.find((s) => s.key === "sceneTypes")?.value;
+        if (!stale && Array.isArray(inherited)) {
+          // 3D is one box, whichever of its two types the list holds.
+          const ticked = [...new Set((inherited as string[]).map((t) => (t === "blender" ? "r3f" : t)))];
+          setInheritedTypes(ticked);
+          setTypes((t) => t ?? ticked);
+        }
       },
       () => undefined,
     );
@@ -145,6 +158,8 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
         else if (made.shorts.length) toast(`${made.shorts.length === 1 ? "1 Short was" : `${made.shorts.length} Shorts were`} planned with it. They are listed under Shorts in the video's sidebar.`, "good");
         // A video that is set up first opens on its brief, the first of the steps before the outline.
         // A story that is set up first opens on its cast, which is what it needs before anything is written.
+        // Scene engines chosen here are the video's own setting, like any other on its Settings page.
+        if (!story && !allBlender && types && inheritedTypes && [...types].sort().join() !== [...inheritedTypes].sort().join()) await settingsApi.change("video", made.slug, { set: { sceneTypes: types } });
         go(`/p/${encodeURIComponent(made.slug)}${story && !start ? "/assets" : ""}`);
       } finally {
         setWorking(undefined);
@@ -203,8 +218,17 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
         </div>
       )}
     </section>
-    <aside className="card new-side" aria-label="How it is made">
-      <h3>{story ? "The story" : "The video"}</h3>
+    <aside className="card new-side" aria-label="Video settings">
+      <h3>{story ? "Story settings" : "Video settings"}</h3>
+      <nav className="new-pane-tabs" role="tablist" aria-label="Video settings">
+        {paneTabs.map(([id, name]) => (
+          <button key={id} type="button" role="tab" aria-selected={pane === id} className={`settings-tab ${pane === id ? "settings-tab-on" : ""}`} onClick={() => setPane(id)}>
+            {name}
+          </button>
+        ))}
+      </nav>
+      {pane === "basics" && (
+      <>
       <div className="new-fields">
         <label>
           <span>
@@ -281,10 +305,6 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
             <option value="1:1">Square (1:1)</option>
           </select>
         </label>
-        <label className="new-style">
-          Style
-          <StylePicker value={filmStyle} onChange={setFilmStyle} disabled={busy} />
-        </label>
       </div>
       {ownScript && !scriptLength && <p className="muted small">The video still runs as long as your script, because the narration is kept. Picking a length here only has the studio tell you how far the script is from it.</p>}
       {(!lengthOk || advice) && !(ownScript && scriptLength) && (
@@ -301,6 +321,14 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           )}
         </div>
       )}
+      </>
+      )}
+      {pane === "style" && (
+      <>
+      <label className="new-style new-pane-field">
+        <span>Style</span>
+        <StylePicker value={filmStyle} onChange={setFilmStyle} disabled={busy} />
+      </label>
       {aspect !== "9:16" && !story && (
         <label className="check suggest-styles" title="When the outline is written, Claude tags each chapter (maths, history, mystery...) and suggests a style for it, at most three in the video. You confirm or change them before anything is drawn.">
           <input type="checkbox" checked={suggestStyles} disabled={busy} onChange={(e) => setSuggestStyles(e.target.checked)} />
@@ -317,7 +345,23 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           </span>
         </label>
       )}
-      {aspect !== "9:16" && (
+      {!story && !allBlender && types && (
+        <div className="new-pane-field">
+          <strong>Scene engines Claude may use</strong>
+          {SCENE_ENGINES.map(([value, name, hint]) => (
+            <label key={value} className="check suggest-styles">
+              <input type="checkbox" checked={types.includes(value)} disabled={busy} onChange={() => setTypes(types.includes(value) ? (types.length > 1 ? types.filter((t) => t !== value) : types) : [...types, value])} />
+              <span>
+                {name} <span className="muted small">· {hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      </>
+      )}
+      {pane === "output" && aspect === "9:16" && <p className="muted small">A tall video is itself a Short, so there is nothing more to choose here.</p>}
+      {pane === "output" && aspect !== "9:16" && (
         <div className="shorts-option">
           <div className="shorts-plan" role="radiogroup" aria-label="What to make">
             <strong>Make</strong>
@@ -353,6 +397,9 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
           )}
         </div>
       )}
+      <p className="muted small new-pane-more">
+        Voice, sound, captions, languages and Claude follow your <Link to="/settings">settings</Link>. Change any of them for this {story ? "story" : "video"} alone on its Settings page once it is made.
+      </p>
       <div className="new-actions">
         {story ? (
           <>
@@ -385,6 +432,16 @@ export function NewVideoForm({ groups, group, runner, mode = "explainer", onGrou
     </div>
   );
 }
+
+/** The scene engines a new video can be given, as the Scene engines setting names and explains them. */
+const SCENE_ENGINES: [string, string, string][] = [
+  ["remotion-2d", "2D animation", "Flat animated drawings, words, diagrams and charts. Fast. The everyday choice."],
+  ["manim", "Maths (Manim)", "Equations that transform, graphs that draw themselves, geometry."],
+  ["r3f", "3D", "Objects in 3D space with light and depth, in three.js or Blender."],
+  ["illustration", "Images", "Still pictures that move gently, from your files or an image model."],
+  ["footage", "Video clips", "Real clips you add to the video's files."],
+  ["cartoon", "Cartoon (Grease Pencil)", "Hand-drawn characters that move and talk. Needs Blender."],
+];
 
 export const SHAPE: Record<string, string> = { "16:9": "Wide", "9:16": "Tall", "1:1": "Square" };
 

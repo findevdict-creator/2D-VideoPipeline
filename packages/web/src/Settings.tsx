@@ -18,13 +18,6 @@ const show = (s: SettingValue, value: unknown): string => {
 };
 
 const TAB_KEY = "studio.settings.tab";
-const ADVANCED_KEY = "studio.settings.advanced";
-/**
- * The tabs most people never need: how scenes are rendered, other languages, and which Claude
- * model does each stage. They stay out of sight until asked for, or until one of their values is
- * set here.
- */
-const ADVANCED_TABS = ["scenes", "languages", "claude"];
 const remembered = () => {
   try {
     return sessionStorage.getItem(TAB_KEY) ?? undefined;
@@ -44,13 +37,6 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
   const [failed, setFailed] = useState<string>();
   const [chosen, setChosen] = useState<string | undefined>(() => tab ?? remembered());
   const [busy, act] = useAction();
-  const [advanced, setAdvanced] = useState(() => {
-    try {
-      return sessionStorage.getItem(ADVANCED_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
   const toast = useToast();
   const load = useCallback(() => settingsApi.get(level, id).then(setView, (err) => setFailed(err instanceof Error ? err.message : String(err))), [level, id]);
   useEffect(() => {
@@ -74,18 +60,9 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
   if (!view) return <p className="muted">Loading…</p>;
   const shown = view.settings.filter((s) => s.shown);
   const inTab = (t: SettingsView["tabs"][number]) => shown.filter((s) => t.sections.includes(s.section));
-  // An advanced tab with a value set here, or the one asked for by name, is never hidden.
-  const visibleTabs = view.tabs.filter((t) => advanced || !ADVANCED_TABS.includes(t.id) || t.id === tab || inTab(t).some((s) => s.own));
-  const hiddenTabs = view.tabs.filter((t) => !visibleTabs.includes(t));
+  // Every tab is always there, in the same order on every settings page, so a setting is always found in the same place.
+  const visibleTabs = view.tabs;
   const current = visibleTabs.find((t) => t.id === chosen) ?? visibleTabs[0];
-  const toggleAdvanced = (on: boolean) => {
-    setAdvanced(on);
-    try {
-      sessionStorage.setItem(ADVANCED_KEY, on ? "1" : "0");
-    } catch {
-      // Simply not remembered.
-    }
-  };
   if (!current) return <p className="muted">Nothing can be set here.</p>;
   const pick = (tabId: string) => {
     setChosen(tabId);
@@ -130,20 +107,21 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
             </button>
           );
         })}
-        <span className="grow" />
-        {hiddenTabs.length > 0 ? (
-          <button className="link small" onClick={() => toggleAdvanced(true)} title={hiddenTabs.map((t) => t.name).join(", ")}>
-            Advanced: {hiddenTabs.map((t) => t.name).join(", ")}
-          </button>
-        ) : (
-          advanced && (
-            <button className="link small" onClick={() => toggleAdvanced(false)}>
-              Hide advanced
-            </button>
-          )
-        )}
       </nav>
       <div className="card settings-panel" role="tabpanel">
+        {current.about && <p className="settings-about">{current.about}</p>}
+        {current.id === "claude" && (
+          <p className="notice small">
+            {view.modelOverride ? (
+              <>
+                The studio was started with <code>--model {view.modelOverride}</code>, so every step runs on that model until it is started without it. The efforts below still apply.
+              </>
+            ) : (
+              "Each step of the work, from research to the thumbnail, runs on its own Claude model and at its own effort. Opus is the most capable, Sonnet is quicker and uses less of your plan. A change applies to runs that start after it."
+            )}
+          </p>
+        )}
+        {current.id === "claude" && level === "video" && id && <UsageTable videoId={id} />}
         {ownHere.length > 0 && (
           <div className="settings-own small">
             <span className="grow">
@@ -174,18 +152,6 @@ export function SettingsForm({ level, id, tab, onChanged }: { level: SettingsLev
         {current.sections.filter((section) => shown.some((s) => s.section === section)).map((section) => (
           <section key={section} className="settings-section">
             {(current.sections.length > 1 || section !== current.name) && <h3>{section}</h3>}
-            {section === "Claude" && (
-              <p className="notice small">
-                {view.modelOverride ? (
-                  <>
-                    The studio was started with <code>--model {view.modelOverride}</code>, so every stage runs on that model until it is started without it. The efforts below still apply.
-                  </>
-                ) : (
-                  "Each stage of the work runs on its own model and at its own effort. A model is a Claude Code name such as opus or sonnet, or a model's full name. A change applies to runs that start after it, and starting the studio with --model puts every stage on that one model."
-                )}
-              </p>
-            )}
-            {section === "Claude" && level === "video" && id && <UsageTable videoId={id} />}
             {section === "3D scenes" && <BlenderStatus view={view} chosen={blenderChosen} onChecked={load} />}
             {shown
               .filter((s) => s.section === section)
@@ -250,7 +216,7 @@ function Row({ s, level, busy, onSet, onClear }: { s: SettingValue; level: Setti
     <div className="setting">
       <div className="setting-name">
         <label htmlFor={`set-${s.key}`}>{s.label}</label>
-        <p className="muted small">{s.help}</p>
+        <Cue s={s} />
       </div>
       <div className="setting-value">
         <Control s={s} busy={busy} onSet={onSet} />
@@ -274,6 +240,32 @@ function Row({ s, level, busy, onSet, onClear }: { s: SettingValue; level: Setti
   );
 }
 
+/**
+ * A short line in plain words under each setting's name. The longer explanation, when there
+ * is more to say, opens under it on a click.
+ */
+function Cue({ s }: { s: SettingValue }) {
+  const [open, setOpen] = useState(false);
+  const cue = s.cue ?? s.help;
+  const more = s.cue && s.help && s.help !== s.cue;
+  return (
+    <>
+      <p className="setting-cue small">
+        {cue}
+        {more && (
+          <>
+            {" "}
+            <button type="button" className="link setting-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? "Less" : "More"}
+            </button>
+          </>
+        )}
+      </p>
+      {open && <p className="muted small setting-help">{s.help}</p>}
+    </>
+  );
+}
+
 /** One control per kind of setting. Text and numbers are saved when the field is left or Enter is pressed. */
 function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (value: unknown) => void }) {
   const id = `set-${s.key}`;
@@ -287,16 +279,21 @@ function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (v
     );
   }
   if (s.kind === "choice") {
+    const hint = s.choices!.find((c) => c.value === s.value)?.hint;
     return (
-      <select id={id} value={String(s.value)} disabled={busy} onChange={(e) => onSet(e.target.value)}>
-        {s.choices!.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.label}
-          </option>
-        ))}
-      </select>
+      <span className="setting-stack">
+        <select id={id} value={String(s.value)} disabled={busy} onChange={(e) => onSet(e.target.value)}>
+          {s.choices!.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        {hint && <span className="muted small">{hint}</span>}
+      </span>
     );
   }
+  if (s.kind === "text" && s.options?.length) return <Pick s={s} busy={busy} onSet={onSet} />;
   if (s.kind === "style") return <StylePicker id={id} value={String(s.value ?? "studio-default")} disabled={busy} onChange={(style) => onSet(style)} />;
   if (s.kind === "list") {
     const on = new Set(Array.isArray(s.value) ? (s.value as string[]) : []);
@@ -308,10 +305,14 @@ function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (v
       if (next.length || s.key !== "sceneTypes") onSet(next);
     };
     return (
-      <div className="setting-list">
+      <div className={`setting-list ${s.choices!.some((c) => c.hint) ? "setting-list-explained" : ""}`}>
         {s.choices!.map((c) => (
           <label key={c.value} className="switch">
-            <input type="checkbox" checked={has(c.value)} disabled={busy} onChange={() => toggle(c.value)} /> {c.label}
+            <input type="checkbox" checked={has(c.value)} disabled={busy} onChange={() => toggle(c.value)} />{" "}
+            <span>
+              {c.label}
+              {c.hint && <span className="muted small setting-list-hint">{c.hint}</span>}
+            </span>
           </label>
         ))}
       </div>
@@ -358,6 +359,61 @@ function Control({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (v
             <option key={v} value={v} />
           ))}
         </datalist>
+      )}
+    </span>
+  );
+}
+
+/**
+ * A dropdown of the usual values, such as the narrators or the fonts, with "Other…" for any
+ * value that is not on the list, which is then typed.
+ */
+function Pick({ s, busy, onSet }: { s: SettingValue; busy: boolean; onSet: (value: unknown) => void }) {
+  const id = `set-${s.key}`;
+  const value = String(s.value ?? "");
+  const listed = s.options!.some((o) => o.value === value);
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+    setTyping(false);
+  }, [value]);
+  const other = typing || (!listed && value !== "");
+  const commit = () => {
+    const next = draft.trim();
+    if (next && next !== value) onSet(next);
+  };
+  return (
+    <span className="setting-stack">
+      <select
+        id={id}
+        value={other ? "__other" : value}
+        disabled={busy}
+        onChange={(e) => {
+          if (e.target.value === "__other") return setTyping(true);
+          setTyping(false);
+          onSet(e.target.value);
+        }}
+      >
+        {!listed && !other && <option value={value}>{value || "Choose…"}</option>}
+        {s.options!.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+        <option value="__other">Other…</option>
+      </select>
+      {other && (
+        <input
+          className="input-text"
+          value={draft}
+          disabled={busy}
+          placeholder="Type a name"
+          autoFocus={typing}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
       )}
     </span>
   );

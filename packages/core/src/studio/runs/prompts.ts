@@ -1,4 +1,5 @@
 import { ASSET_EXAMPLE, ASSETS_README, BLENDER_EXAMPLE, BLENDER_README, CARTOON_EXAMPLE, CARTOON_README, DRAWING_EXAMPLE, DRAWING_README, STORY_GUIDE, DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
+import { CHECK_NOTE_PREFIX, keepChecksNote } from "../checkRules.js";
 import { filmStyle, filmStyleBrief, isFilmStyle, type FilmStyle } from "../model/filmStyle.js";
 import type { Project } from "../store/projects.js";
 import type { AgentRun, CastDrawRequest, RunKind } from "../store/runs.js";
@@ -499,7 +500,8 @@ export function taskPrompt(
 ): string {
   const notes = run.payload.notes?.trim();
   const video = `The video: "${project.title}".`;
-  const revise = notes ? `\n\nThe person reviewed your last version and asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.` : "";
+  // A note sent from a script check also carries what the other checks need, so fixing it breaks none of them.
+  const revise = notes ? `\n\nThe person reviewed your last version and asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.${notes.startsWith(CHECK_NOTE_PREFIX) ? ` ${keepChecksNote()}` : ""}` : "";
   // A Short with its long video's look has no bible run and no shared parts of its own: the ones it has are that video's.
   const look = target.look
     ? {

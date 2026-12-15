@@ -841,3 +841,38 @@ label.script-file, .new-project label.script-file { flex-direction: row; align-i
 .character-card .field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .character-card .field > span { color: var(--muted); font-size: 12px; }
 .characters-summary { margin-top: 6px; }
+
+/* Settings: a line on what each tab is for, a cue under each setting, dropdowns with "Other". */
+.settings-about { margin: 0 0 10px; color: var(--muted); }
+.setting-cue { margin: 2px 0 0; color: var(--muted); }
+.setting-more { font-size: inherit; padding: 0; }
+.setting-help { margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.setting-stack { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.setting-list-explained { flex-direction: column; flex-wrap: nowrap; gap: 10px; }
+.setting-list-explained label.switch { align-items: flex-start; }
+.setting-list-hint { display: block; font-weight: 400; }
+.checks-together { gap: 12px; margin-bottom: 14px; }
+
+/* Lists in place of cards: channels on Home and the set-up check. */
+.list-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.list-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.list-rows > li:first-child .list-row, .list-rows > li:first-child.list-row { border-top: 0; }
+a.list-row:hover { background: var(--panel-2); }
+a.list-row:hover .list-row-name { color: var(--accent); }
+.list-row-name { font-weight: 600; }
+.list-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.list-row-main p { margin: 0; }
+.setup-row { align-items: flex-start; }
+.setup-row .chip { flex-shrink: 0; }
+
+/* The channel picker at the top of the sidebar. */
+.side-channel-pick { display: flex; flex-direction: column; gap: 4px; padding: 4px 10px 8px; }
+.side-channel-pick select { width: 100%; }
+
+/* The new-video settings pane: three short tabs instead of one long column. */
+.new-pane-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.new-pane-tabs .settings-tab { padding: 4px 10px; font-size: 13px; }
+.new-pane-field { display: flex; flex-direction: column; gap: 6px; }
+.new-pane-more { margin: 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.setting-list-explained label.switch { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: auto; margin: 0; }
+.setting-list-explained label.switch input { width: auto; margin: 3px 0 0; flex-shrink: 0; }

@@ -18,6 +18,7 @@ import { getAsset } from "./store/assets.js";
 import { castBrief } from "./castLines.js";
 import { castOpen, castToDraw, castWaiting } from "./scriptCast.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
+import { CHECK_NOTE_PREFIX } from "./checkRules.js";
 import { approvedScript, changedChapters, pendingScript, scriptFirst, scriptFromScenes } from "./script.js";
 import { hasOwnScript, ownScript, ownScriptCut } from "./ownScript.js";
 import { remotionBrowser } from "../render/browser.js";
@@ -1335,12 +1336,13 @@ export class Orchestrator {
    */
   sendFinding(target: { sceneId?: string; chapterId?: string }, notes: string): { run: AgentRun; sent: "scene" | "chapter" } {
     const { studio } = this;
-    const text = notes.trim();
-    if (!text) throw new Error("There is nothing to send.");
+    if (!notes.trim()) throw new Error("There is nothing to send.");
+    // Marked as coming from a check, so the run that acts on it keeps all three checks passing.
+    const text = `${CHECK_NOTE_PREFIX}${notes.trim()}`;
     if (target.sceneId) {
       const scene = getScene(studio, target.sceneId);
       if (scene.currentVersionId) return { run: this.reviseScene(scene.id, text), sent: "scene" };
-      return { run: this.reviseChapter(scene.chapterId, `About the scene "${scene.title}": ${text}`), sent: "chapter" };
+      return { run: this.reviseChapter(scene.chapterId, `${CHECK_NOTE_PREFIX}about the scene "${scene.title}": ${notes.trim()}`), sent: "chapter" };
     }
     if (!target.chapterId) throw new Error("Say which scene or chapter the finding is about.");
     return { run: this.reviseChapter(getChapter(studio, target.chapterId).id, text), sent: "chapter" };
