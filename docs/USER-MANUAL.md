@@ -1,12 +1,12 @@
 # 2D Video Studio user manual
 
-A plain-language guide for creators, written against the main branch on 14 December 2026.
+A plain-language guide for creators, written against the main branch on 15 December 2026.
 
 ## How the studio works
 
 The studio turns a description (or a script you already have) into a finished, narrated explainer video, one scene at a time. Claude does the work of each step, then the studio stops and waits for you. Nothing moves on until you approve it, and at every step you can ask for changes instead.
 
-This manual describes the studio as it is on the main branch on 14 December 2026. One change is still waiting to be merged ([PR 75](https://github.com/findevdict-creator/2D-VideoPipeline/pull/75)); where it changes what you see, the text says so.
+This manual describes the studio as it is on the main branch on 15 December 2026, including every video writing its full script ([PR 75](https://github.com/findevdict-creator/2D-VideoPipeline/pull/75)) and the option to make every scene in Blender ([PR 77](https://github.com/findevdict-creator/2D-VideoPipeline/pull/77)).
 
 ### The words you will see
 
@@ -262,7 +262,7 @@ You approve the script and the Characters list together (**Approve the script an
 
 **Changing an approved script.** "Ask for changes to the script" has Claude write a new version, which waits for you while work goes on from the approved one. When you approve it, only chapters whose words changed get their scene lists cut again. Built scenes whose words did not change keep what was built.
 
-**Skipping the script.** On main today, **Write the full script first** under Settings (Writing → Script) can be switched off, and "Skip the script for this video" leaves the step once reached. A Short of one chapter skips it by itself. Without a script, the Script page shows the narration put together from the scene lists. *Not yet merged:* [PR 75](https://github.com/findevdict-creator/2D-VideoPipeline/pull/75) removes the switch and the skip button, so every video writes its full script. Older videos without one then get **Ask for changes to the script** too: the first request saves their current narration as script version 1 and revises from there.
+**Every video has a script.** There is no switch to skip it, because the characters, style guide, 3D models and cartoon cast are made from it. Only a Short of one chapter writes its words with its scene list. A video made before every video had a script keeps its narration in its scene lists, and its Script page shows that narration. Its first **Ask for changes to the script** saves that narration, word for word, as script version 1, then revises it, so chapters the change leaves alone keep their scenes.
 
 ### 3. Style guide
 
@@ -373,15 +373,27 @@ The everyday tabs are shown first; **Advanced** opens the rest.
 | --- | --- |
 | Voice and sound | Narrator, pace, base speed, pauses; voice volume, music levels and dipping, sound effects on or off, their volume and dipping |
 | Look | Style, suggest a style per chapter, mixed styles keep the accent and font, line style (clean or hand-drawn), font, the six colours, visual and icon style, scene entrance; captions on or off, size, position, spoken-word colour, words per line |
-| Writing | Tone and audience; Write the full script first; the checks (chapters hang together, hold scenes after a failed answer check, stalling phrases, long scene length, thumbnail word limits) |
+| Writing | Tone and audience; the checks (chapters hang together, hold scenes after a failed answer check, stalling phrases, long scene length, thumbnail word limits) |
 | Output | Final and preview quality, preview and still size; intro and outro; Also draw the thumbnail; Ends every description; how many Shorts and how long |
-| Scenes (advanced) | Scene types Claude may use, AI-generated images and how many; the 3D engine and Blender render choices |
+| Scenes (advanced) | Scene types Claude may use, AI-generated images and how many; Make every scene in Blender; the 3D engine and Blender render choices |
 | Languages (advanced) | Narrate also in, voice per language, fastest speed-up, words kept as they are, how translations read, translated subtitles and upload details, audio file type |
 | Claude (advanced) | Model and effort for each stage, and what this video's runs used |
 
 ### The 3D engine
 
 Under **Scenes → 3D scenes**, **3D engine** is three.js (the default: fast, runs anywhere), Blender Eevee (quick, needs a graphics card) or Blender Cycles (most realistic, slowest). With Blender, more choices appear: samples for the final video and for previews, denoise, graphics card or processor, picture size, largest texture, tile size, light bounces, motion blur, colour look and a time limit. The defaults suit a graphics card with 8 GB of memory. Switching a scene between three.js and Blender rebuilds its code; switching between Eevee and Cycles only renders again.
+
+### Making the whole video in Blender
+
+Under **Settings → Scenes**, **Make every scene in Blender** has every scene of a video made and rendered in Blender, not only the 3D ones. It can be switched on for the whole studio, a channel, a project or one video, and is off unless you switch it on.
+
+- **Everything is drawn in Blender.** Titles, words, diagrams, arrows, bar, line and pie charts, function graphs and equations are drawn flat, facing the camera, and written on, drawn along or faded in as the narrator speaks, in the video's exact colours. 3D scenes stay 3D, and drawn characters become Grease Pencil cartoon shots where the graphics card can draw them.
+- **Equations** are typeset by LaTeX (MiKTeX on Windows). Without it they show as plain text, and the scene's check says so.
+- **No 2D parts.** Manim and the 2D engine are not used. Something that recurs is a 3D model, a Grease Pencil drawing, or described once in the style guide. The Characters list offers only 3D and cast.
+- **Slower renders.** Every frame is rendered by Blender. Switching it on sets the 3D engine to Blender Eevee if it was three.js; Cycles is much slower.
+- **Existing videos.** Scenes not built yet become Blender scenes. Scenes built another way are marked to be built again in Blender, keeping their narration, cues and what the viewer sees.
+
+It needs Blender (`npm run setup:blender`). Without it, the setting is kept and the video is made the usual way until Blender is set up.
 
 ### Model and effort for each stage
 
