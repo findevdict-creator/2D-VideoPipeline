@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { documentPages, listSources } from "./documents.js";
+import { withOtherChecks } from "./checkHarmony.js";
 import { nowIso } from "./ids.js";
 import { askClaude } from "./length.js";
 import { packaging, scriptLines } from "./retention.js";
@@ -237,7 +238,7 @@ export async function writeAnswerCheck(studio: Studio, projectId: string, opts: 
   if (studio.config.runner === "mock") check = sampleAnswerCheck(script);
   else {
     const documents = await sourceText(studio, projectId);
-    check = parseAnswerCheck(await askClaude(studio, `${PROMPT}${answerBrief(studio, projectId, documents)}\n---\n`, opts.signal, "Claude could not check the answer", 300_000, { stage: "checks", projectId }), script, documents.length > 0);
+    check = parseAnswerCheck(await askClaude(studio, `${withOtherChecks(PROMPT, studio, projectId, "answer")}${answerBrief(studio, projectId, documents)}\n---\n`, opts.signal, "Claude could not check the answer", 300_000, { stage: "checks", projectId }), script, documents.length > 0);
   }
   fs.writeFileSync(file(studio, project), JSON.stringify(check, null, 2) + "\n");
   studio.emit("project.updated", { projectId });

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { RETENTION_GUIDE, SHORTS_GUIDE } from "../paths.js";
+import { withOtherChecks } from "./checkHarmony.js";
 import { nowIso } from "./ids.js";
 import { askClaude } from "./length.js";
 import type { Studio } from "./studio.js";
@@ -261,7 +262,7 @@ export async function writeRetentionCheck(studio: Studio, projectId: string, opt
   const check =
     studio.config.runner === "mock"
       ? sampleRetentionCheck(measures, counted, lines)
-      : parseRetentionCheck(await askClaude(studio, `${PROMPT}${fs.readFileSync(RETENTION_GUIDE, "utf8")}${short ? `\n\nThis video is a YouTube Short. The guide for Shorts follows; where it differs from the guide above, it wins, and the long-form rules on length, the ten-second mark and a reveal every 30 to 45 seconds do not apply.\n\n${fs.readFileSync(SHORTS_GUIDE, "utf8")}` : ""}\n---\n${retentionBrief(studio, projectId, lines, opts.notes)}\n---\n`, opts.signal, "Claude could not check the script", 300_000, { stage: "checks", projectId }), measures, counted);
+      : parseRetentionCheck(await askClaude(studio, `${withOtherChecks(PROMPT, studio, projectId, "retention")}${fs.readFileSync(RETENTION_GUIDE, "utf8")}${short ? `\n\nThis video is a YouTube Short. The guide for Shorts follows; where it differs from the guide above, it wins, and the long-form rules on length, the ten-second mark and a reveal every 30 to 45 seconds do not apply.\n\n${fs.readFileSync(SHORTS_GUIDE, "utf8")}` : ""}\n---\n${retentionBrief(studio, projectId, lines, opts.notes)}\n---\n`, opts.signal, "Claude could not check the script", 300_000, { stage: "checks", projectId }), measures, counted);
   fs.writeFileSync(file(studio, project), JSON.stringify(check, null, 2) + "\n");
   studio.emit("project.updated", { projectId });
   return check;

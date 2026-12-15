@@ -40,9 +40,9 @@ test("a setting is inherited from the level above until a level sets its own", a
   assert.deepEqual(readLayer(studio, "video", inGroup.id), {}, "a new video stores nothing of its own");
 
   // The studio's choice reaches every video.
-  changeSettings(studio, { level: "studio" }, { set: { "voice.kokoroVoice": "bm_george", "shorts.count": 5 } });
+  changeSettings(studio, { level: "studio" }, { set: { "voice.kokoroVoice": "bm_george", "quality.crf": 5 } });
   assert.equal(getProject(studio, inGroup.id).settings.voice.kokoroVoice, "bm_george");
-  assert.equal(getProject(studio, alone.id).settings.shorts.count, 5);
+  assert.equal(getProject(studio, alone.id).settings.quality.crf, 5);
 
   // The project's choice wins over the studio's, for its videos only.
   changeSettings(studio, { level: "project", id: group.slug }, { set: { "voice.kokoroVoice": "af_bella" } });
@@ -82,8 +82,8 @@ test("a change is checked, and a setting is refused below the level it belongs t
   assert.throws(() => changeSettings(studio, { level: "studio" }, { set: { "three.engine": "unreal" } }));
   assert.throws(() => changeSettings(studio, { level: "studio" }, { set: { "three.blender.cyclesSamples": 0 } }));
   assert.throws(() => changeSettings(studio, { level: "studio" }, { set: { sceneTypes: [] } }), /At least one scene type/);
-  assert.throws(() => changeSettings(studio, { level: "scene", id: scene.id }, { set: { "shorts.count": 2 } }), /whole video/);
-  assert.equal(describeSettings(studio, { level: "scene", id: scene.id }).settings.some((s) => s.key === "shorts.count"), false);
+  assert.throws(() => changeSettings(studio, { level: "scene", id: scene.id }, { set: { "quality.crf": 2 } }), /whole video/);
+  assert.equal(describeSettings(studio, { level: "scene", id: scene.id }).settings.some((s) => s.key === "quality.crf"), false);
   // A refused change changes nothing.
   assert.deepEqual(readLayer(studio, "studio"), {});
 
@@ -190,16 +190,16 @@ test("values set in one video or project can be made the global ones", async () 
   const sibling = createProject(studio, { description: `${DESCRIPTION} Sibling.`, groupId: first.id });
   const b = createProject(studio, { description: `${DESCRIPTION} Again.`, groupId: second.id });
   const own = createProject(studio, { description: `${DESCRIPTION} Own.`, groupId: second.id });
-  const count = (id: string) => getProject(studio, id).settings.shorts.count;
+  const count = (id: string) => getProject(studio, id).settings.quality.crf;
 
   // From a project: every other project gets it too, and the project keeps nothing of its own.
-  changeSettings(studio, { level: "project", id: first.id }, { set: { "shorts.count": 5, tone: "dry" } });
-  changeSettings(studio, { level: "video", id: own.id }, { set: { "shorts.count": 2 } });
-  assert.equal(count(b.id), 3);
-  const moved = promoteSettings(studio, { level: "project", id: first.id }, ["shorts.count", "tone", "audience"]);
+  changeSettings(studio, { level: "project", id: first.id }, { set: { "quality.crf": 5, tone: "dry" } });
+  changeSettings(studio, { level: "video", id: own.id }, { set: { "quality.crf": 2 } });
+  assert.equal(count(b.id), 18);
+  const moved = promoteSettings(studio, { level: "project", id: first.id }, ["quality.crf", "tone", "audience"]);
   assert.deepEqual(readLayer(studio, "project", first.id), {});
-  assert.deepEqual(readLayer(studio, "studio"), { shorts: { count: 5 }, tone: "dry" }, "what was not set in the project is left alone");
-  assert.equal(setting(moved.view, "shorts.count").origin, "studio");
+  assert.deepEqual(readLayer(studio, "studio"), { quality: { crf: 5 }, tone: "dry" }, "what was not set in the project is left alone");
+  assert.equal(setting(moved.view, "quality.crf").origin, "studio");
   assert.deepEqual([a, sibling, b, own].map((v) => count(v.id)), [5, 5, 5, 2], "a video that set its own keeps it");
 
   // From a video whose project sets the same thing: the project stops setting it, so the video still gets the value.
@@ -244,21 +244,21 @@ test("the settings are read and changed over the API", async () => {
     assert.equal(before.status, 200);
     assert.equal(before.data.settings.find((s: any) => s.key === "three.engine").value, "three");
 
-    const changed = await call("PUT", "/api/settings/studio", { set: { "shorts.count": 4 } });
+    const changed = await call("PUT", "/api/settings/studio", { set: { "quality.crf": 4 } });
     assert.equal(changed.status, 200, JSON.stringify(changed.data));
     const video = await call("GET", `/api/settings/video/${project.slug}`);
-    const count = video.data.settings.find((s: any) => s.key === "shorts.count");
+    const count = video.data.settings.find((s: any) => s.key === "quality.crf");
     assert.deepEqual([count.value, count.origin], [4, "studio"]);
 
-    const refused = await call("PUT", `/api/settings/video/${project.id}`, { set: { "shorts.count": 99 } });
+    const refused = await call("PUT", `/api/settings/video/${project.id}`, { set: { "quality.crf": 99 } });
     assert.equal(refused.status, 400);
     assert.equal((await call("GET", "/api/settings/planet/x")).status, 400);
 
-    await call("PUT", `/api/settings/video/${project.id}`, { set: { "shorts.count": 6 } });
-    const promoted = await call("POST", `/api/settings/video/${project.id}/promote`, { keys: ["shorts.count"] });
+    await call("PUT", `/api/settings/video/${project.id}`, { set: { "quality.crf": 6 } });
+    const promoted = await call("POST", `/api/settings/video/${project.id}/promote`, { keys: ["quality.crf"] });
     assert.equal(promoted.status, 200, JSON.stringify(promoted.data));
-    assert.equal((await call("GET", "/api/settings/studio")).data.settings.find((s: any) => s.key === "shorts.count").value, 6);
-    assert.equal((await call("POST", `/api/settings/video/${project.id}/promote`, { keys: ["shorts.count"] })).status, 400);
+    assert.equal((await call("GET", "/api/settings/studio")).data.settings.find((s: any) => s.key === "quality.crf").value, 6);
+    assert.equal((await call("POST", `/api/settings/video/${project.id}/promote`, { keys: ["quality.crf"] })).status, 400);
   } finally {
     await server.close();
     studio.close();
@@ -296,7 +296,7 @@ test("a settings page lists only what applies: the chosen engine's settings, and
   // A 2D scene has no 3D settings at all; a 3D scene follows its video's engine.
   assert.ok(!shown({ level: "scene", id: flat.id }).has("three.engine"));
   assert.ok(shown({ level: "scene", id: deep.id }).has("three.blender.cyclesSamples"));
-  assert.ok(!describeSettings(studio, { level: "scene", id: flat.id }).tabs.some((t) => t.id === "scenes"), "a tab left with nothing that applies is not shown");
+  assert.ok(!describeSettings(studio, { level: "scene", id: flat.id }).tabs.some((t) => t.sections.includes("3D scenes")), "a section left with nothing that applies is not shown");
 
   // A hidden value is kept and applies again once its setting shows again.
   changeSettings(studio, { level: "video", id: video.id }, { set: { "three.blender.cyclesSamples": 64 } });

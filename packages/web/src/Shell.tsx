@@ -79,15 +79,6 @@ function useFolds(): [(id: string, holdsOpenPage: boolean) => boolean, (id: stri
   return [isOpen, set];
 }
 
-/** A caret that opens and closes a part of the sidebar. */
-function Fold({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
-  return (
-    <button type="button" className="side-fold" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${label}`} title={`${open ? "Close" : "Open"} ${label}`} onClick={onToggle}>
-      <span className={`side-caret ${open ? "side-caret-open" : ""}`}>▸</span>
-    </button>
-  );
-}
-
 /** The sections of what is open, a video or a project, listed in the sidebar. */
 export function SideSection({ kicker, title, groups }: { kicker: string; title: string; groups: { name?: string; items: SideItem[] }[] }) {
   return (
@@ -171,6 +162,8 @@ function Icon({ name }: { name: IconName }) {
 }
 
 const NAV_KEY = "studio.nav";
+/** The channel the sidebar shows, as last picked, kept on this computer. */
+const CHANNEL_KEY = "studio.side.channel";
 const NARROW = "(max-width: 900px)";
 
 function useNarrow(): boolean {
@@ -250,8 +243,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
 /** Every project, the videos waiting for a review, and the sections of what is open. */
 function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean; slot: (node: HTMLElement | null) => void; rail?: boolean; onExpand: () => void; onCollapse: () => void }) {
-  const { path } = useRoute();
+  const { path, go } = useRoute();
   const [mode] = useMode();
+  const [picked, setPicked] = useState(() => {
+    try {
+      return localStorage.getItem(CHANNEL_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
   const load = useCallback(() => api.projects(), []);
   const [data] = useLive(load);
   const story = mode === "story";
@@ -267,10 +267,21 @@ function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean
   const groupOfVideo = openSlug ? [...videos.values()].find((v) => v.slug === openSlug)?.groupId : undefined;
   const groupOn = (g: { id: string; slug: string }) => (openGroup ? decodeURIComponent(openGroup[1]!) === g.slug : false) || groupOfVideo === g.id;
   // The open channel, the channel of the open project, or of the open video's project: new projects go there.
+  // The sidebar shows one channel at a time: the one that is open, else the one picked last.
   const here =
     data?.channels.find((c) => openChannel && decodeURIComponent(openChannel[1]!) === c.slug) ??
     data?.channels.find((c) => data.groups.some((g) => g.channelId === c.id && groupOn(g))) ??
+    data?.channels.find((c) => c.slug === picked) ??
     data?.channels[0];
+  const pick = (slug: string) => {
+    setPicked(slug);
+    try {
+      localStorage.setItem(CHANNEL_KEY, slug);
+    } catch {
+      // Kept for this visit only.
+    }
+    go(`/c/${encodeURIComponent(slug)}`);
+  };
 
   const [isOpen, setOpen] = useFolds();
   if (rail) {
@@ -290,13 +301,13 @@ function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean
               <Icon name="check" />
             </span>
           </Link>
-          {data?.channels.map((c) => (
-            <Link key={c.id} to={`/c/${encodeURIComponent(c.slug)}`} className={`side-link side-rail-btn ${openChannel && decodeURIComponent(openChannel[1]!) === c.slug ? "side-on" : ""}`}>
-              <span title={c.name}>
+          {here && (
+            <Link to={`/c/${encodeURIComponent(here.slug)}`} className={`side-link side-rail-btn ${openChannel && decodeURIComponent(openChannel[1]!) === here.slug ? "side-on" : ""}`}>
+              <span title={here.name}>
                 <Icon name="channel" />
               </span>
             </Link>
-          ))}
+          )}
           {waiting.length > 0 && (
             <span className="side-rail-count count" title={`${waiting.length} waiting for your review`}>
               {waiting.length}
@@ -312,24 +323,30 @@ function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean
         <SideLink to="/" name="Home" on={path === "/"} icon="home" />
         <SideLink to="/setup" name="Set-up check" on={path === "/setup"} icon="check" />
         <div ref={slot} />
-        <div className="side-heading">Channels and projects</div>
-        {data?.channels.map((c) => {
-          const projects = data.groups.filter((g) => g.channelId === c.id);
-          const holds = (openChannel ? decodeURIComponent(openChannel[1]!) === c.slug : false) || projects.some(groupOn);
-          const open = isOpen(`channel:${c.id}`, holds) || data.channels.length === 1;
-          return (
-            <div key={c.id} className="side-channel">
-              <div className="side-row">
-                <Fold open={open} label={c.name} onToggle={() => setOpen(`channel:${c.id}`, !open)} />
-                <SideLink to={`/c/${encodeURIComponent(c.slug)}`} name={c.name} icon="channel" count={projects.length} quiet on={openChannel ? decodeURIComponent(openChannel[1]!) === c.slug : false} />
-              </div>
-              {open &&
-                projects.map((g) => (
-                  <SideLink key={g.id} nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
+        <div className="side-heading">Channel</div>
+        {data && here && (
+          <div className="side-channel-pick">
+            {data.channels.length > 1 && (
+              <select aria-label="Channel shown in the sidebar" value={here.slug} onChange={(e) => pick(e.target.value)}>
+                {data.channels.map((c) => (
+                  <option key={c.id} value={c.slug}>
+                    {c.name}
+                  </option>
                 ))}
-            </div>
-          );
-        })}
+              </select>
+            )}
+          </div>
+        )}
+        {data && here && (
+          <div className="side-channel">
+            <SideLink to={`/c/${encodeURIComponent(here.slug)}`} name={data.channels.length > 1 ? "Channel page" : here.name} icon="channel" on={openChannel ? decodeURIComponent(openChannel[1]!) === here.slug : false} />
+            {data.groups
+              .filter((g) => g.channelId === here.id)
+              .map((g) => (
+                <SideLink key={g.id} nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
+              ))}
+          </div>
+        )}
         <div className="side-new-row">
           {data && <NewProject channels={data.channels} here={here?.slug} />}
           <NewChannel />
