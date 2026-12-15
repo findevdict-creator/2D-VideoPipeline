@@ -204,7 +204,9 @@ export const SETTINGS: SettingDef[] = [
   ]),
   ]),
 
-  { key: "sceneTypes", section: "Scenes", label: "Scene types Claude may use", help: "The kinds of scene the planner chooses from. 3D covers both three.js and Blender: the 3D engine above decides which.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t] })), lowest: "video" },
+  bool("blenderOnly", "Scenes", "Make every scene in Blender", "Every scene of the video is made and rendered in Blender, not only the 3D ones: titles, words, diagrams, charts, graphs and equations too, with one light, camera and look throughout, and drawn characters as Grease Pencil cartoon shots. Manim and the 2D engine are not used, and the studio adds only the captions. Renders take longer than 2D scenes. Needs Blender (npm run setup:blender); equations are typeset when LaTeX is installed. Turning it on sets the 3D engine to Blender Eevee if it was three.js, and scenes already built another way are built again in Blender.", "video"),
+  // Made only in Blender, every scene is a Blender scene, so there is nothing to choose from.
+  ...only([{ key: "blenderOnly", is: [false, undefined] }], [{ key: "sceneTypes", section: "Scenes", label: "Scene types Claude may use", help: "The kinds of scene the planner chooses from. 3D covers both three.js and Blender: the 3D engine above decides which.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t] })), lowest: "video" } as SettingDef]),
   bool("images.enabled", "Scenes", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"),
   ...only([{ key: "images.enabled", on: true }], [num("images.maxPerVideo", "Scenes", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000)]),
 
@@ -248,7 +250,6 @@ export const SETTINGS: SettingDef[] = [
   num("shorts.count", "Shorts", "How many Shorts", "What a new set of Shorts starts from.", "video", 1, 10),
   num("shorts.lengthSec", "Shorts", "Length of each Short", "From 15 to 180 seconds.", "video", 15, 180, 5, "s"),
 
-  bool("script.fullFirst", "Script", "Write the full script first", "The whole narration is written as one piece and approved before any scene is planned, so the chapters read as one video. The characters, the style guide and the 3D models are then made from it. Switch it off for a quick video: each chapter's narration is then written with its scene list, and the Script page shows it put together. A Short of one chapter skips the step either way.", "video"),
   bool("checks.coherence", "Checks", "Check how the chapters hang together", "As soon as every scene list is written, the whole narration is read for weak joins between chapters, terms used before they are explained, repeats and dropped threads.", "video"),
   bool("checks.answerGate", "Checks", "Hold scenes back after a failed answer check", "When the answer check finds that the video does not deliver its promise, ask before scenes are built.", "video"),
   bool("checks.stallPhrases", "Checks", "Report stalling phrases", "Greetings, \"in this video\", recaps and calls to subscribe.", "video"),
@@ -365,10 +366,12 @@ const orList = (words: string[]) => (words.length < 2 ? words.join("") : `${word
 /** Whether one condition holds, and if not, when it would, in words. */
 function holds(w: ShowWhen, ctx: ShowContext): { ok: boolean; text: string } {
   if ("threeD" in w) {
-    if (ctx.level === "scene") return { ok: ctx.sceneType !== undefined && is3d(ctx.sceneType), text: "the scene is a 3D one" };
+    // A video made only in Blender renders every scene there, so Blender's settings always apply.
+    const allBlender = Boolean(getPath(ctx.values, "blenderOnly"));
+    if (ctx.level === "scene") return { ok: allBlender || (ctx.sceneType !== undefined && is3d(ctx.sceneType)), text: "the scene is a 3D one" };
     if (ctx.level === "video") {
       const types = getPath(ctx.values, "sceneTypes");
-      return { ok: Array.isArray(types) && types.some((t) => is3d(String(t))), text: "3D is ticked in the scene types" };
+      return { ok: allBlender || (Array.isArray(types) && types.some((t) => is3d(String(t)))), text: "3D is ticked in the scene types, or every scene is made in Blender" };
     }
     return { ok: true, text: "" };
   }
@@ -428,6 +431,8 @@ export function threeTypeFor(studio: Studio, engine: ThreeEngine): SceneType {
 /** The scene types the planner may choose from in a video: the ones allowed and buildable here, with one type for 3D. */
 export function allowedSceneTypes(studio: Studio, project: Pick<Project, "settings">): SceneType[] {
   const available = availableSceneTypes(studio);
+  // Made only in Blender: Blender scenes for everything, and cartoon shots where this machine can draw Grease Pencil.
+  if (blenderOnly(studio, project.settings)) return available.filter((t) => t === "blender" || t === "cartoon");
   const wanted = project.settings.sceneTypes;
   const three = wanted.some(is3d) ? threeTypeFor(studio, project.settings.three.engine) : undefined;
   return available.filter((t) => (is3d(t) ? t === three : wanted.includes(t)));
@@ -443,10 +448,21 @@ export function sceneTypesFor(studio: Studio, project: Pick<Project, "settings" 
   return availableSceneTypes(studio).filter((t) => t === "cartoon" || t === "remotion-2d");
 }
 
-/** For a 3D scene written for the other family of engine than its settings now ask for: the type it should become. */
+/**
+ * Whether a video is made only in Blender: the person asked for it, and Blender is set up
+ * here. Without Blender the video is made the usual way, and the video's page says why.
+ */
+export function blenderOnly(studio: Studio, settings: Pick<ProjectSettings, "blenderOnly">): boolean {
+  return Boolean(settings.blenderOnly) && availableSceneTypes(studio).includes("blender");
+}
+
+/** For a scene written for another engine than its settings now ask for: the type it should become. */
 export function engineSwitch(studio: Studio, scene: Pick<Scene, "id" | "type">): SceneType | undefined {
+  const settings = sceneSettings(studio, scene.id);
+  // In a video made only in Blender, every scene not drawn by Blender becomes a Blender scene.
+  if (blenderOnly(studio, settings)) return scene.type === "blender" || scene.type === "cartoon" ? undefined : "blender";
   if (!is3d(scene.type)) return undefined;
-  const wanted = threeTypeFor(studio, sceneSettings(studio, scene.id).three.engine);
+  const wanted = threeTypeFor(studio, settings.three.engine);
   return wanted === scene.type ? undefined : wanted;
 }
 
@@ -537,6 +553,8 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
       if (!personsColours) for (const key of ["theme.fontFamily", ...paletteKeys]) own = unsetPath(own, key);
     }
   }
+  // A video made only in Blender draws its 3D there too: three.js becomes Eevee, at the same level.
+  if ((change.set ?? {})["blenderOnly"] === true && ((getPath(own, "three.engine") ?? getPath(merged, "three.engine") ?? "three") as ThreeEngine) === "three") own = setPath(own, "three.engine", "blender-eevee");
   const parsed = ProjectSettingsSchema.safeParse(deepMerge(merged, own));
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
@@ -562,7 +580,7 @@ export function changeSettings(studio: Studio, scope: SettingsScope, change: Set
         continue;
       }
       if (scene.status === "in_production") continue;
-      setSceneStatus(studio, scene.id, "stale", `The 3D engine is now ${ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine]}. Build this scene again to draw it there.`);
+      setSceneStatus(studio, scene.id, "stale", is3d(scene.type) && is3d(switchTo) ? `The 3D engine is now ${ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine]}. Build this scene again to draw it there.` : "This video is now made only in Blender. Build this scene again to draw it there.");
       rebuild.push(scene.id);
       continue;
     }

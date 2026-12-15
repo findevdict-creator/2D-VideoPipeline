@@ -32,6 +32,7 @@ export const MANIM_EXAMPLE = path.join(MANIM_DIR, "example_scene.py");
 export const BLENDER_DIR = path.join(PYTHON_DIR, "blender");
 export const BLENDER_README = path.join(BLENDER_DIR, "README.md");
 export const BLENDER_EXAMPLE = path.join(BLENDER_DIR, "example_scene.py");
+export const BLENDER_FLAT_EXAMPLE = path.join(BLENDER_DIR, "example_flat.py");
 /** How Claude builds a 3D asset in Blender, and an example of one. */
 export const ASSETS_README = path.join(BLENDER_DIR, "ASSETS.md");
 export const ASSET_EXAMPLE = path.join(BLENDER_DIR, "example_asset.py");

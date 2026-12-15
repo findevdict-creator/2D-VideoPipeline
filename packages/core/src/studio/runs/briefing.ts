@@ -5,7 +5,7 @@
  */
 import { sourceBriefing } from "../fromScenes.js";
 import fs from "node:fs";
-import { BLENDER_EXAMPLE, BLENDER_README, DESIGN_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
+import { BLENDER_EXAMPLE, BLENDER_FLAT_EXAMPLE, BLENDER_README, DESIGN_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
 import type { AgentRun } from "../store/runs.js";
 import { getScene } from "../store/scenes.js";
 import type { Studio } from "../studio.js";
@@ -25,6 +25,7 @@ const FILES_BY_TYPE: Record<string, { what: string; file: string }[]> = {
   blender: [
     { what: "The Blender guide", file: BLENDER_README },
     { what: "The Blender example scene", file: BLENDER_EXAMPLE },
+    { what: "The Blender example of a flat scene (words, a chart, an equation)", file: BLENDER_FLAT_EXAMPLE },
   ],
   manim: [
     { what: "The Manim guide", file: MANIM_README },

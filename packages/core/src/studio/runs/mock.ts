@@ -289,6 +289,11 @@ export class MockStudioRunner implements StudioRunner {
           markdown: `# Bible\n\n## Voice\n\nFriendly and exact. Short sentences.\n\n## Look\n\nDeep blue backgrounds, light text, one accent colour for the thing being explained.\n\n## Motion\n\nThings fade and rise in over half a second. Backgrounds never move.\n\n## Recurring things\n\n- TopicBadge: a rounded badge that names the idea on screen.\n\n## Glossary\n\nNone yet.${notes ? `\n\n_Revised: ${notes}_` : ""}`,
         });
         const withCharacter = this.character ?? /\b(character|mascot|presenter)\b/i.test(project.description);
+        // Made only in Blender: no scene draws a part made in code, so nothing is planned.
+        if (info.blenderOnly) {
+          text = "Wrote the bible and set the theme. Every scene is made in Blender, so no shared parts are planned.";
+          break;
+        }
         await call("shared_plan", {
           items: [
             { name: "TopicBadge", brief: "A rounded badge with a short label. Props: label, x, y, progress (0 to 1 entrance)." },
@@ -369,6 +374,8 @@ export class MockStudioRunner implements StudioRunner {
             : []),
         ];
         const planned = scenes.map((scene, i) => {
+          // Made only in Blender: every scene is a Blender scene, a flat one where it is not 3D.
+          if (info.blenderOnly) scene = { ...scene, type: "blender" } as typeof scene;
           const models = named.get(scene.narration);
           if (models?.length && types3d.length) scene = { ...scene, type: types3d[0]!, models } as typeof scene;
           const note = own.get(scene.narration);
@@ -455,9 +462,9 @@ export class MockStudioRunner implements StudioRunner {
             : undefined;
           const second = cues.length > 1;
           const code =
-            scene.type === "r3f" ? sceneCode3d(base.title, notes, second) : scene.type === "manim" ? sceneCodeManim(base.title, notes, second) : sceneCode(base.title, notes, second, Boolean(shared), placed);
+            scene.type === "r3f" ? sceneCode3d(base.title, notes, second) : scene.type === "manim" ? sceneCodeManim(base.title, notes, second) : scene.type === "blender" ? sceneCodeBlender(base.title, notes, second) : sceneCode(base.title, notes, second, Boolean(shared), placed);
           fs.writeFileSync(saved.codeFile, code);
-          req.onLog("tool", `Write ${scene.type === "manim" ? "scene.py" : "scene.tsx"}`);
+          req.onLog("tool", `Write ${scene.type === "manim" || scene.type === "blender" ? "scene.py" : "scene.tsx"}`);
         }
         await call("scene_check");
         if (this.stills ?? Boolean(studio.config.render.browserExecutable)) await call("scene_stills");
@@ -653,6 +660,19 @@ class Main(StudioScene):
         self.play(FadeIn(title, shift=DOWN * 0.3), Create(axes), run_time=0.8)
         ${second ? 'self.wait_until("second")' : "self.wait(0.2)"}
         self.play(Create(curve), FadeIn(dot, scale=0.5), run_time=min(1.0, max(0.3, self.remaining() - 0.1)))
+`;
+
+/** A flat Blender scene: a title written on, a bar chart that grows, an equation and an arrow, all drawn in Blender. */
+const sceneCodeBlender = (title: string, notes: string | undefined, second: boolean) => `def build(s):
+    s.flat()
+    title = s.text(${JSON.stringify((notes ?? title).slice(0, 36))}, at=(0.5, 0.14), size=0.085, bold=True)
+    s.show(title, "first", how="write", over=0.7)
+    chart = s.bar_chart([3, 5, 8, 13], labels=["one", "two", "three", "four"], at=(0.3, 0.55), w=0.4, h=0.5, highlight=3, show_values=False)
+    s.grow(chart, "first")
+    formula = s.equation(r"F_{n} = F_{n-1} + F_{n-2}", at=(0.76, 0.45), size=0.07, colour="accent")
+    s.show(formula, ${second ? '"second"' : '"first"'}, how="write", over=0.8)
+    arrow = s.arrow((0.5, 0.52), (0.56, 0.47), bend=0.25)
+    s.show(arrow, ${second ? '"second"' : '"first"'}, how="draw")
 `;
 
 const sceneCode3d = (title: string, notes: string | undefined, second: boolean) => `import React from "react";

@@ -18,7 +18,7 @@ import { getAsset } from "./store/assets.js";
 import { castBrief } from "./castLines.js";
 import { castOpen, castToDraw, castWaiting } from "./scriptCast.js";
 import { coherenceStatus, writeCoherenceCheck } from "./coherence.js";
-import { approvedScript, changedChapters, pendingScript, scriptFirst } from "./script.js";
+import { approvedScript, changedChapters, pendingScript, scriptFirst, scriptFromScenes } from "./script.js";
 import { hasOwnScript, ownScript, ownScriptCut } from "./ownScript.js";
 import { remotionBrowser } from "../render/browser.js";
 import { ClaudeCliStudioRunner, type StudioRunner } from "./runs/runner.js";
@@ -27,7 +27,7 @@ import { buildSoundtrack, mixArgs } from "./sound/mix.js";
 import type { Studio } from "./studio.js";
 import { getChapter, listChapters, syncChapterStatus, updateChapter, type Chapter, type ChapterStatus } from "./store/chapters.js";
 import type { Clip, ClipQuality } from "./store/clips.js";
-import { approveDocument, latestDocument } from "./store/documents.js";
+import { approveDocument, latestDocument, saveDocument } from "./store/documents.js";
 import { getProject, holdForShorts, longVideoOf, projectPaths, setSharesLook, setShortFirst, updateProject, type Project } from "./store/projects.js";
 import { syncFromLongVideo } from "./store/groups.js";
 import { prepareDocument } from "./documents.js";
@@ -37,7 +37,7 @@ import { redoLook } from "./redoLook.js";
 import { keepOutline, redoAfterOutline, reopenOutline } from "./reopen.js";
 import { appendRunLog, CLOSED_MID_RUN, closedMidRun, createRun, failInterruptedRuns, getRun, lastSessionFor, listRuns, updateRun, type AgentRun, type CastDrawRequest, type RunKind } from "./store/runs.js";
 import { addReview, approveScene, beginVersion, continuesFrom, currentVersion, getScene, getVersion, listScenes, reviseScene, sceneLabel, setSceneStatus, updatePlan, updateVersion, versionPaths, type Scene } from "./store/scenes.js";
-import type { SceneSpec } from "./model/scene.js";
+import { is3d, type SceneSpec } from "./model/scene.js";
 import { ENGINE_LABELS, engineSwitch } from "./settings.js";
 import { sceneSettings } from "./store/settingsLayers.js";
 import { approveShared, closeSharedRequest, findShared, getShared, getSharedRequest, listShared, planShared, SHARED_NAME } from "./store/shared.js";
@@ -681,24 +681,6 @@ export class Orchestrator {
   }
 
   /**
-   * Leave the script stage without a script, for a video that should be quick after all.
-   * Each chapter's narration is then written with its scene list. A script that was being
-   * written is stopped; a draft stays in the plan, unapproved, and nothing is cut from it.
-   */
-  skipScript(projectId: string): Project {
-    const { studio } = this;
-    if (getProject(studio, projectId).stage !== "script") throw new Error("The script can only be skipped while it is the stage the video is at.");
-    for (const run of listRuns(studio, projectId, { active: true })) if (run.targetKind === "script") this.cancel(run.id);
-    // This video goes without a script from now on, so the stages after the look do not come back to it.
-    updateProject(studio, projectId, { settings: { script: { fullFirst: false } } });
-    // Skipped before the look was made: the style guide is written next, from the outline.
-    const lookDone = latestDocument(studio, projectId, "bible")?.status === "approved";
-    updateProject(studio, projectId, { stage: lookDone ? (needsModelStage(studio, projectId) ? "models" : "chapters") : "bible" });
-    this.startStage(projectId);
-    return getProject(studio, projectId);
-  }
-
-  /**
    * Ask for changes to a script that is already approved, at any later stage. A new version is
    * written and waits for the person; until they approve it, everything goes on from the
    * version approved before.
@@ -709,11 +691,26 @@ export class Orchestrator {
     if (!notes.trim()) throw new Error("Say what should change in the script.");
     this.holdWhileReopened(projectId);
     if (project.stage === "script") return this.startStage(projectId, notes)[0]!;
-    if (!approvedScript(studio, projectId)) throw new Error("This video has no approved script to change. Its narration was written with each chapter's scene list: ask for the change on the chapter or the scene.");
     if (project.stage === "done") throw new Error("The video is finished.");
+    if (!approvedScript(studio, projectId)) this.scriptFromScenes(projectId);
     const doc = latestDocument(studio, projectId, "script")!;
     addReview(studio, { projectId, targetKind: "document", targetId: doc.id, targetVersion: doc.version, decision: "revise", notes });
     return this.startRun({ projectId, kind: "script", notes });
+  }
+
+  /**
+   * A video made without a script stage has its narration only in its scene lists. Put it
+   * together as the video's approved script, word for word, so it can be changed like one:
+   * the chapters a revision leaves alone then keep their scenes.
+   */
+  private scriptFromScenes(projectId: string) {
+    const { studio } = this;
+    const project = getProject(studio, projectId);
+    if (project.mode === "story") throw new Error("This story has no approved screenplay to change.");
+    const markdown = scriptFromScenes(studio, project);
+    if (!markdown) throw new Error("This video has no narration yet to change. Ask for changes on a chapter's scene list instead.");
+    const doc = saveDocument(studio, projectId, "script", markdown, { createdBy: "scene-lists", status: "approved" });
+    studio.emit("document.changed", { projectId, targetId: doc.id, data: { kind: "script", status: "approved" } });
   }
 
   /**
@@ -1414,7 +1411,8 @@ export class Orchestrator {
       beginVersion(studio, sceneId, "human", { ...version.spec, type: to, uses: [] } as SceneSpec);
       setSceneStatus(studio, sceneId, "spec_ready");
     }
-    const notes = `The 3D engine for this scene is now ${engine}, so its type changed from "${scene.type}" to "${to}". Build the same scene again for the new engine: keep the narration, the cues and what the viewer sees, and write the code file anew for the new type.${earlier ? ` The earlier code is at ${earlier}, to read for what it showed; none of it runs in the new engine.` : ""}`;
+    const why = is3d(scene.type) ? `The 3D engine for this scene is now ${engine}` : "This video is now made only in Blender";
+    const notes = `${why}, so its type changed from "${scene.type}" to "${to}". Build the same scene again for the new engine: keep the narration, the cues and what the viewer sees, and write the code file anew for the new type.${earlier ? ` The earlier code is at ${earlier}, to read for what it showed; none of it runs in the new engine.` : ""}`;
     return this.buildScene(sceneId, notes);
   }
 

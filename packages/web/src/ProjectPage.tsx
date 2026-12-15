@@ -834,7 +834,9 @@ function ReviseScript({ snap }: { snap: Snapshot }) {
       ) : (
         <>
           <p className="muted">
-            The script is approved, and you can still change it. Claude writes a new version for you to read; once you approve it, the chapters whose words changed get their scene lists cut again. “Ask for changes” on the Scene list step rewrites the scene lists, not the script.
+            {snap.scriptRevision.fromScenes
+              ? "This video's narration was written with its scene lists. Asking for a change first puts it together, word for word, as the video's script. Claude then writes a new version for you to read; once you approve it, only the chapters whose words changed get their scene lists cut again, and the others keep their scenes."
+              : "The script is approved, and you can still change it. Claude writes a new version for you to read; once you approve it, the chapters whose words changed get their scene lists cut again. “Ask for changes” on the Scene list step rewrites the scene lists, not the script."}
           </p>
           {!asking && (
             <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
@@ -858,16 +860,6 @@ function ReviseScript({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Leave the script step for this video and go straight to the scene lists. */
-function SkipScript({ slug }: { slug: string }) {
-  const [busy, act] = useAction();
-  return (
-    <button className="btn btn-small" disabled={busy} title="Each chapter's narration is written with its scene list instead. A script being written is stopped." onClick={() => act(() => api.skipScript(slug), "Skipped. The scene lists are being written.")}>
-      Skip the script for this video
-    </button>
-  );
-}
-
 type PlanPart = "outline" | "bible" | "script";
 
 /**
@@ -884,8 +876,8 @@ function NarrationFromScenes({ snap }: { snap: Snapshot }) {
         {words > 0 && <span className="muted small">{words.toLocaleString()} words, from the scene lists</span>}
       </div>
       <p className="muted small">
-        “Write the full script first” is off for this video, so each chapter's narration is written with its scene list. This is that narration, chapter by chapter, as it will be said. To have the whole script written and approved first
-        next time, switch it on under Settings before the outline is approved.
+        This video was made without a script step, so each chapter's narration was written with its scene list. This is that narration, chapter by chapter, as it will be said. “Ask for changes to the script” turns it into the video's script
+        and changes it from there.
       </p>
       {chapters.length ? (
         chapters.map(({ chapter, scenes }) => (
@@ -974,13 +966,9 @@ function PlanTab({ snap, part }: { snap: Snapshot; part: PlanPart }) {
                   these lines word for word, and each character's lines are recorded in that character's voice.
                 </p>
               ) : (
-                <>
-                  <p className="muted">
-                    The whole narration, written in one go so that each chapter leads into the next and the video keeps one thread. Once you approve it, each chapter's scene list is cut from its section and keeps this wording.
-                  </p>
-                  <p className="muted small">For a quick video, switch “Write the full script first” off under Settings before this step is reached. Each chapter's narration is then written with its scene list.</p>
-                  {snap.project.stage === "script" && <SkipScript slug={snap.project.slug} />}
-                </>
+                <p className="muted">
+                  The whole narration, written in one go so that each chapter leads into the next and the video keeps one thread. Once you approve it, each chapter's scene list is cut from its section and keeps this wording.
+                </p>
               )}
             </section>
           </div>
@@ -1939,15 +1927,30 @@ function SceneTypes({ snap }: { snap: Snapshot }) {
     if (!next.some((t) => snap.sceneTypes.some((s) => s.type === t))) return;
     void act(() => api.updateSettings(snap.project.slug, { sceneTypes: next }));
   };
+  const allBlender = snap.project.settings.blenderOnly;
+  const confirm = useConfirm();
+  const built = snap.scenes.some((sc) => sc.type !== "blender" && sc.type !== "cartoon" && sc.version !== null);
+  const switchBlender = async (on: boolean) => {
+    if (on && built && !(await confirm("Make every scene in Blender?\n\nScenes already built another way are marked to be built again in Blender, with their narration and what the viewer sees kept. Each one is a Claude run and a Blender render."))) return;
+    void act(() => settingsApi.change("video", snap.project.id, { set: { blenderOnly: on } }), on ? "Every scene of this video is now made in Blender." : "Scenes are made the usual way again.");
+  };
   return (
     <section className="card">
       <h3>Kinds of scene</h3>
-      <p className="muted small">Claude picks one of these for each scene when it plans a chapter. You can change a scene's kind before it is built.</p>
+      <label className="check blender-only">
+        <input type="checkbox" checked={allBlender} disabled={busy} onChange={(e) => void switchBlender(e.target.checked)} />
+        <span>
+          <strong>Make every scene in Blender</strong>
+          <span className="muted small"> · Titles, words, diagrams, charts, graphs and equations are drawn and rendered in Blender too, with one light, camera and look throughout. Slower to render than 2D. Manim and the 2D engine are not used.</span>
+        </span>
+      </label>
+      {snap.blenderOnly?.why && <p className="notice small">{snap.blenderOnly.why}</p>}
+      <p className="muted small">{allBlender && snap.blenderOnly?.on ? "Every scene is one of these:" : "Claude picks one of these for each scene when it plans a chapter. You can change a scene's kind before it is built."}</p>
       <ul className="types">
         {snap.sceneTypes.map((t) => (
           <li key={t.type}>
             <label className="check">
-              <input type="checkbox" checked={allowed.includes(t.type)} disabled={busy} onChange={() => toggle(t.type)} />
+              <input type="checkbox" checked={allBlender && snap.blenderOnly?.on ? true : allowed.includes(t.type)} disabled={busy || Boolean(allBlender && snap.blenderOnly?.on)} onChange={() => toggle(t.type)} />
               <span>
                 <strong>{TYPE_NAME[t.type] ?? t.type}</strong>
                 <span className="muted small"> · {t.about}</span>
@@ -1955,7 +1958,7 @@ function SceneTypes({ snap }: { snap: Snapshot }) {
             </label>
           </li>
         ))}
-        {snap.missingSceneTypes.map((t) => (
+        {!(allBlender && snap.blenderOnly?.on) && snap.missingSceneTypes.map((t) => (
           <li key={t.type}>
             <label className="check">
               <input type="checkbox" checked={false} disabled readOnly />

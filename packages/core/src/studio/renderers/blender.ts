@@ -6,7 +6,7 @@ import path from "node:path";
 import type { PipelineConfig } from "../../config.js";
 import { BLENDER_DIR, REPO_ROOT } from "../../paths.js";
 import { ffmpeg } from "../media/ffmpeg.js";
-import type { BlenderSettings, ThreeEngine } from "../model/project.js";
+import { effectiveEngine, type BlenderSettings, type ThreeEngine } from "../model/project.js";
 import type { SceneType } from "../model/scene.js";
 import { projectPaths } from "../store/projects.js";
 import type { Studio } from "../studio.js";
@@ -34,7 +34,7 @@ let helperHashCache: string | undefined;
 export function blenderHelperHash(): string {
   if (helperHashCache) return helperHashCache;
   const hash = createHash("sha1");
-  for (const name of ["pipeline_blender.py", "studio_blender.py", "scene_check.py", "pipeline_asset.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
+  for (const name of ["pipeline_blender.py", "pipeline_flat.py", "studio_blender.py", "scene_check.py", "pipeline_asset.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
   return (helperHashCache = hash.digest("hex").slice(0, 16));
 }
 
@@ -258,7 +258,7 @@ export class BlenderRenderer implements Renderer {
 
   /** The engine this scene is rendered with. */
   protected engineOf(ctx: RenderContext): BlenderEngine {
-    return engineFor(ctx.studio, ctx.settings.three.engine, ctx.log);
+    return engineFor(ctx.studio, effectiveEngine(ctx.settings), ctx.log);
   }
 
   unavailable(studio: Studio): string | null {
@@ -441,7 +441,7 @@ export class BlenderRenderer implements Renderer {
     const three = ctx.settings.three;
     const assets = ctx.version.spec.assets.map((id) => ctx.studio.db.get<{ sha256: string }>("SELECT sha256 FROM assets WHERE id = ?", [id])?.sha256 ?? "");
     // Both qualities are named, so a clip is rendered again when either changes; which engine is asked for matters, not which card draws it.
-    return { code: sha(this.source(ctx) ?? ""), helper: this.helperHash(), blender: status.version, engine: three.engine, settings: { ...three.blender, device: undefined, timeoutMin: undefined }, assets, lib: libHash() };
+    return { code: sha(this.source(ctx) ?? ""), helper: this.helperHash(), blender: status.version, engine: effectiveEngine(ctx.settings), settings: { ...three.blender, device: undefined, timeoutMin: undefined }, assets, lib: libHash() };
   }
 
   /** Blender draws a final clip with its own sample count and size share, so a preview only matches when those are the same. */

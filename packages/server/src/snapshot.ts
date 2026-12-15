@@ -22,11 +22,11 @@ import { getYouTubeDetails } from "@studio/core/studio/youtube";
 import { getRetentionCheck } from "@studio/core/studio/retention";
 import { answerStatus } from "@studio/core/studio/answer";
 import { coherenceStatus } from "@studio/core/studio/coherence";
-import { approvedScript, changedChapters, pendingScript, scriptFirst } from "@studio/core/studio/script";
+import { approvedScript, changedChapters, pendingScript, scriptFirst, scriptFromScenes } from "@studio/core/studio/script";
 import { ownScriptView } from "@studio/core/studio/ownScript";
 import { FONTS, PALETTE_USE, PALETTES, paletteWarnings } from "@studio/core/studio/model/project";
 import { is3d } from "@studio/core/studio/model/scene";
-import { ENGINE_LABELS, engineSwitch, sceneTypesFor, threeTypeFor } from "@studio/core/studio/settings";
+import { blenderOnly, ENGINE_LABELS, engineSwitch, sceneTypesFor, threeTypeFor } from "@studio/core/studio/settings";
 import { sceneSettings } from "@studio/core/studio/store/settingsLayers";
 import { getProject, listProjects, longVideoOf, projectPaths, videoStarted, type Project } from "@studio/core/studio/store/projects";
 import { listRuns } from "@studio/core/studio/store/runs";
@@ -217,7 +217,7 @@ export async function sceneDetail(studio: Studio, sceneId: string) {
     runs: listRuns(studio, project.id, { targetId: scene.id, limit: 20 }),
     references: await sceneReferences(studio, project, scene.id),
     /** For a 3D scene written for the other family of engine than its settings now ask for: the engine to build it again for. */
-    engineSwitch: engineSwitch(studio, scene) ? ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine] : null,
+    engineSwitch: engineSwitch(studio, scene) ? (is3d(scene.type) ? ENGINE_LABELS[sceneSettings(studio, scene.id).three.engine] : "Blender") : null,
     engine: is3d(scene.type) ? ENGINE_LABELS[scene.type === "r3f" ? "three" : sceneSettings(studio, scene.id).three.engine === "blender-eevee" ? "blender-eevee" : "blender-cycles"] : null,
   };
 }
@@ -408,7 +408,10 @@ function scriptRevision(studio: Studio, project: Project) {
   const pending = pendingScript(studio, project.id);
   const scenes = listScenes(studio, project.id);
   return {
-    canRevise: approved !== undefined && project.stage !== "script" && project.stage !== "done",
+    // A video made without a script stage can be changed too: its narration is put together as its script first.
+    canRevise: (approved !== undefined || (project.mode !== "story" && scenes.some((s) => s.plan.narration?.trim()))) && project.stage !== "script" && project.stage !== "done",
+    /** The script is put together from the scene lists when the person first asks for a change. */
+    fromScenes: approved === undefined,
     approvedVersion: approved?.version ?? null,
     pending: pending
       ? { version: pending.version, recut: changedChapters(listChapters(studio, project.id), approved!.markdown, pending.markdown).filter((c) => scenes.some((s) => s.chapterId === c.id)).map((c) => c.position) }
@@ -507,7 +510,9 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
     /** What the look editor offers: ready-made colour schemes, fonts, and what each colour is for. */
     colours: { schemes: PALETTES, fonts: FONTS, use: PALETTE_USE, warnings: paletteWarnings(project.settings.theme.palette) },
     // 3D is one choice: which of its two types is offered follows the video's 3D engine.
-    sceneTypes: availableSceneTypes(studio).filter((t) => !is3d(t) || t === threeTypeFor(studio, project.settings.three.engine)).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
+    sceneTypes: (blenderOnly(studio, project.settings) ? sceneTypesFor(studio, project) : availableSceneTypes(studio).filter((t) => !is3d(t) || t === threeTypeFor(studio, project.settings.three.engine))).map((t) => ({ type: t, about: SCENE_TYPE_GUIDE[t] })),
+    /** Every scene is made in Blender: asked for, and whether this computer can, with why not. */
+    blenderOnly: project.settings.blenderOnly ? { on: blenderOnly(studio, project.settings), why: blenderOnly(studio, project.settings) ? null : "This video is set to be made only in Blender, but Blender is not set up on this computer, so it is made the usual way. Run: npm run setup:blender" } : null,
     /** Scene types this machine cannot build until something is installed. */
     missingSceneTypes: unavailableSceneTypes(studio).filter((t) => t.type !== "blender" || project.settings.three.engine !== "three").map((t) => ({ ...t, about: SCENE_TYPE_GUIDE[t.type] })),
     documents: { outline: latest("outline"), bible: latest("bible"), script: latest("script") },
@@ -557,6 +562,8 @@ export function projectSnapshot(studio: Studio, orchestrator: Orchestrator, idOr
       ...charactersOpen(studio, project.id),
       /** The ways a thing can be made here: 3D needs Blender and a 3D scene type, cast needs Blender and cartoon shots. */
       canMake: {
+        /** A video made only in Blender draws nothing with the 2D engine. */
+        "2d": !blenderOnly(studio, project.settings),
         "3d": modelBuilding(studio).ready && sceneTypesFor(studio, project).some((t) => t === "r3f" || t === "blender"),
         cast: castDrawing(studio).ready && sceneTypesFor(studio, project).includes("cartoon"),
       },
