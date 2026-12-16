@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import ast
 
-ALLOWED_MODULES = ("bpy", "bmesh", "mathutils", "bpy_extras", "numpy", "math", "random", "pipeline_blender", "pipeline_asset")
+ALLOWED_MODULES = ("bpy", "bmesh", "mathutils", "bpy_extras", "numpy", "math", "random", "pipeline_blender", "pipeline_asset", "pipeline_puppet")
 
 BANNED_CALLS = {
     "open": "Scenes may not read or write files. Load a model with s.model(\"<asset id>\").",

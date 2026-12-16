@@ -92,7 +92,7 @@ const grouped = (group: string, defs: SettingDef[], ...when: ShowWhen[]): Settin
 const only = (when: ShowWhen[], defs: SettingDef[]): SettingDef[] => defs.map((d) => ({ ...d, when: [...(d.when ?? []), ...when] }));
 
 const ENGINE_LABELS: Record<ThreeEngine, string> = { three: "three.js", "blender-eevee": "Blender Eevee", "blender-cycles": "Blender Cycles" };
-const TYPE_LABELS: Record<SceneType, string> = { "remotion-2d": "2D animation", r3f: "3D", blender: "3D", manim: "Maths (Manim)", illustration: "Images", footage: "Video clips", cartoon: "Cartoon (Grease Pencil)" };
+const TYPE_LABELS: Record<SceneType, string> = { "remotion-2d": "2D animation", r3f: "3D", blender: "3D", manim: "Maths (Manim)", illustration: "Images", footage: "Video clips", cartoon: "Cartoon (characters that act)" };
 
 const num = (key: string, section: string, label: string, help: string, lowest: Level, min: number, max: number, step = 1, unit?: string): SettingDef => ({ key, section, label, help, kind: "number", min, max, step, unit, lowest });
 const bool = (key: string, section: string, label: string, help: string, lowest: Level): SettingDef => ({ key, section, label, help, kind: "boolean", lowest });
@@ -150,7 +150,7 @@ const TYPE_HINTS: Record<SceneType, string> = {
   blender: "Objects in 3D space with light and depth, rendered in Blender.",
   illustration: "Still pictures that move gently (zoom, pan), from your files or made by an image model.",
   footage: "Real video clips you added to the video's files, trimmed and placed in the video.",
-  cartoon: "Hand-drawn characters (Grease Pencil in Blender) that move and talk. Needs Blender.",
+  cartoon: "Characters that move and talk: drawn in Grease Pencil, or 3D in the cartoon look, as the Cartoon characters setting says. Needs Blender.",
 };
 const ENGINE_HINTS: Record<ThreeEngine, string> = {
   three: "Fast and runs on any computer. Simple light and shadow.",
@@ -224,6 +224,14 @@ export const SETTINGS: SettingDef[] = [
   { ...bool("blenderOnly", "Scene engines", "Make every scene in Blender", "Every scene of the video is made and rendered in Blender, not only the 3D ones: titles, words, diagrams, charts, graphs and equations too, with one light, camera and look throughout, and drawn characters as Grease Pencil cartoon shots. Manim and the 2D engine are not used, and the studio adds only the captions. Renders take longer than 2D scenes. Needs Blender (npm run setup:blender); equations are typeset when LaTeX is installed. Turning it on sets the 3D engine to Blender Eevee if it was three.js, and scenes already built another way are built again in Blender.", "video"), cue: "One engine for the whole video: everything is drawn and lit in Blender. Slower to render." },
   // Made only in Blender, every scene is a Blender scene, so there is nothing to choose from.
   ...only([{ key: "blenderOnly", is: [false, undefined] }], [{ key: "sceneTypes", section: "Scene engines", label: "Engines Claude may use", help: "The kinds of scene the planner chooses from, scene by scene. Tick only the ones you want; at least one stays ticked. 3D covers both three.js and Blender: the 3D engine below decides which.", cue: "Claude picks one of these for each scene.", kind: "list", choices: SCENE_TYPES.filter((t) => t !== "blender").map((t) => ({ value: t, label: TYPE_LABELS[t], hint: TYPE_HINTS[t] })), lowest: "video" } as SettingDef]),
+  {
+    ...choice("cartoon.cast", "Scene engines", "Cartoon characters", "How the characters of cartoon shots and stories are made. Drawn: flat Grease Pencil drawings on a flat stage, which needs Eevee and so a graphics card. 3D: figures Claude builds from simple shapes with a skeleton, drawn in the cartoon look (flat colour and ink outlines) on a 3D set, with a jaw that talks, poses and gestures, and a camera that can go round them; it renders with Eevee or, without a graphics card, with Cycles. Chosen before the cast is made: a member already made stays as it is.", "video", [["drawn", "Drawn (Grease Pencil, 2D)"], ["3d", "3D (Blender, cartoon look)"]]),
+    choices: [
+      { value: "drawn", label: "Drawn (Grease Pencil, 2D)", hint: "Flat drawings on a flat stage. Needs a graphics card." },
+      { value: "3d", label: "3D (Blender, cartoon look)", hint: "Toon-shaded figures with skeletons on a 3D set, like a 3D cartoon." },
+    ],
+    cue: "Flat drawn characters, or 3D cartoon characters on a 3D set.",
+  },
   ...grouped("Generated pictures", [
     { ...bool("images.enabled", "Scene engines", "AI-generated images", "Let Claude make images with your Google key. Each image costs money.", "video"), cue: "Claude may make pictures with your Google key. Each one costs money." },
     ...only([{ key: "images.enabled", on: true }], [{ ...num("images.maxPerVideo", "Scene engines", "Most generated images per video", "Images you ask for yourself are not counted.", "video", 0, 1000), cue: "A cap on what one video may spend on pictures." }]),
@@ -479,9 +487,19 @@ export function threeTypeFor(studio: Studio, engine: ThreeEngine): SceneType {
   return engine !== "three" && availableSceneTypes(studio).includes("blender") ? "blender" : "r3f";
 }
 
+/**
+ * The scene types this machine can build for a video. Cartoon shots of a 3D cast need only
+ * Blender; a drawn cast needs Eevee as well, which the renderer's own check asks for.
+ */
+export function buildableSceneTypes(studio: Studio, project: Pick<Project, "settings">): SceneType[] {
+  const available = availableSceneTypes(studio);
+  if (project.settings.cartoon?.cast === "3d" && available.includes("blender") && !available.includes("cartoon")) return [...available, "cartoon"];
+  return available;
+}
+
 /** The scene types the planner may choose from in a video: the ones allowed and buildable here, with one type for 3D. */
 export function allowedSceneTypes(studio: Studio, project: Pick<Project, "settings">): SceneType[] {
-  const available = availableSceneTypes(studio);
+  const available = buildableSceneTypes(studio, project);
   // Made only in Blender: Blender scenes for everything, and cartoon shots where this machine can draw Grease Pencil.
   if (blenderOnly(studio, project.settings)) return available.filter((t) => t === "blender" || t === "cartoon");
   const wanted = project.settings.sceneTypes;
@@ -496,7 +514,7 @@ export function allowedSceneTypes(studio: Studio, project: Pick<Project, "settin
  */
 export function sceneTypesFor(studio: Studio, project: Pick<Project, "settings" | "mode">): SceneType[] {
   if (project.mode !== "story") return allowedSceneTypes(studio, project);
-  return availableSceneTypes(studio).filter((t) => t === "cartoon" || t === "remotion-2d");
+  return buildableSceneTypes(studio, project).filter((t) => t === "cartoon" || t === "remotion-2d");
 }
 
 /**

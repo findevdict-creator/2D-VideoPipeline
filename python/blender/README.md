@@ -218,3 +218,17 @@ A story's shots are built on the same helper with a flat stage in place of the 3
 drawings, a set, and a 2D camera. They are scenes of the type `cartoon`, and their guide is [CARTOON.md](CARTOON.md),
 with an example in [example_cartoon.py](example_cartoon.py). `make_sample_cast.py <folder>` draws two characters and a
 set to try them with.
+
+### 3D cartoons
+
+A video whose setting **Cartoon characters** is `3d` has a 3D cast instead: characters, props and sets built from
+simple shapes on a skeleton, in a cartoon look of flat colour bands and ink outlines that needs no lamps and draws the
+same in Eevee and Cycles ([toon.py](toon.py)). How a cast member is built is in [PUPPETS.md](PUPPETS.md), with an example
+in [example_puppet.py](example_puppet.py); its kit is [pipeline_puppet.py](pipeline_puppet.py). Its shots are staged in
+3D by [stage3d.py](stage3d.py): seats, props held in a hand, a camera that frames the speaker and steps round walls,
+jaws that follow the lines and eyes that blink. The guide is [CARTOON3D.md](CARTOON3D.md), with an example in
+[example_cartoon3d.py](example_cartoon3d.py). They draw with Cycles where Eevee cannot run.
+
+Every Blender scene, flat, 3D or cartoon, can also change its colours after drawing with `s.grade("sepia")` (or
+`"mono"`, `"faded"`, `"warm"`, `"cool"`, `"night"`), for a flashback or a memory, and `s.toon_paint(obj)` gives any
+object the cartoon look.

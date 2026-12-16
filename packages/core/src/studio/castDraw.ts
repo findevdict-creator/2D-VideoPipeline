@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { CastCardSchema, cardOf, cardProblems, findCast, type CastCard, type CastRole, type DrawingInfo } from "./cartoon.js";
+import { CastCardSchema, cardOf, cardProblems, findCast, type CastCard, type CastForm, type CastRole, type DrawingInfo, type PuppetInfo } from "./cartoon.js";
 import { newId, nowIso } from "./ids.js";
 import { blenderStatus, runBlender } from "./renderers/blender.js";
 import { findAsset, getAsset, type Asset } from "./store/assets.js";
@@ -36,6 +36,8 @@ export interface DrawnFrom {
   brief: string;
   /** The shared 2D part it was drawn after, when it was. */
   from?: string;
+  /** Drawn in Grease Pencil, or built in 3D. Left out for one drawn before 3D cast members existed. */
+  form?: CastForm;
 }
 
 export function drawnFrom(asset: Pick<Asset, "meta">): DrawnFrom | undefined {
@@ -75,8 +77,9 @@ export type DrawCastResult =
 export async function drawCastMember(
   studio: Studio,
   projectId: string,
-  input: { name: string; role: CastRole; code: string; description?: string; brief?: string; from?: string; createdBy: string },
+  input: { name: string; role: CastRole; code: string; description?: string; brief?: string; from?: string; form?: CastForm; createdBy: string },
 ): Promise<DrawCastResult> {
+  if (input.form === "3d") return buildPuppet(studio, projectId, input);
   const name = input.name.trim();
   if (!NAME.test(name)) return { saved: false, problems: [`"${input.name}" is not a usable name. Use up to 30 letters, digits and spaces, starting with a letter, such as Pip or Old Tree.`] };
   const can = castDrawing(studio);
@@ -134,6 +137,97 @@ export async function drawCastMember(
   }
 }
 
+/** What Blender says it built in a 3D cast member, for its card. */
+interface BuiltHints {
+  object: string;
+  mouth: { bone: string; kind: "rotate" | "scale"; amount: number } | null;
+  blink: { bones: string[] } | null;
+  poses: Record<string, Record<string, number[]>>;
+  moves: Record<string, { action: string; loop: boolean; about: string }>;
+  spots: { name: string; x: number; y: number; z: number }[];
+  size: [number, number, number];
+}
+
+/**
+ * Build a new version of a 3D cast member from its Python and keep it, as drawCastMember does
+ * for a drawing: checked and run in Blender first, nothing kept when it fails. The figure is
+ * built from shapes on a skeleton (python/blender/pipeline_puppet.py) in the cartoon look.
+ */
+async function buildPuppet(
+  studio: Studio,
+  projectId: string,
+  input: { name: string; role: CastRole; code: string; description?: string; brief?: string; from?: string; createdBy: string },
+): Promise<DrawCastResult> {
+  const name = input.name.trim();
+  if (!NAME.test(name)) return { saved: false, problems: [`"${input.name}" is not a usable name. Use up to 30 letters, digits and spaces, starting with a letter, such as Barry or Old Tree.`] };
+  const can = castDrawing(studio);
+  if (!can.ready) return { saved: false, problems: [can.why!.replace("Grease Pencil drawings are", "3D cast members are")] };
+  const existing = findCast(studio, projectId, name);
+  const before = existing ? getAsset(studio, existing.assetId) : undefined;
+  const earlier = before ? drawnFrom(before) : undefined;
+  if (before && !earlier) return { saved: false, problems: [`${existing!.card.name} is one of the person's own files ("${before.label}"), and only they change it. Give the new one another name.`] };
+
+  const project = getProject(studio, projectId);
+  const p = projectPaths(studio, project);
+  const work = path.join(p.work, "cast-draw", newId("cd"));
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    const source = path.join(work, "character.py");
+    fs.writeFileSync(source, input.code);
+    const blend = path.join(work, `${name.replace(/[^A-Za-z0-9_-]+/g, "_")}.blend`);
+    const theme = project.settings.theme;
+    const answer = await runBlender(studio.config, { mode: "puppet-build", source, name, role: input.role, palette: theme.palette, look: theme.visualStyle, blend }, work, 600);
+    if (!answer.ok) return { saved: false, problems: answer.problems?.length ? answer.problems : ["Blender could not build it."], warnings: answer.warnings ?? [] };
+    const built = answer.built as unknown as BuiltHints;
+    const read = answer.info as unknown as { blender: string; puppets: PuppetInfo[]; actions: { name: string; start: number; end: number }[]; fps: number };
+    const info: DrawingInfo = {
+      blender: read.blender,
+      savedWith: read.blender,
+      converted: false,
+      fps: read.fps || 24,
+      objects: [],
+      armatures: [],
+      actions: read.actions.map((a) => ({ ...a, frames: a.end - a.start, moves: [], paths: [] })),
+      spots: [],
+      cameras: [],
+      meshes: read.puppets[0]?.parts ?? 0,
+      warnings: [],
+      puppets: read.puppets,
+    };
+    const warnings = (answer.warnings as string[] | undefined) ?? [];
+    const old = before ? cardOf(before) : undefined;
+    const card = CastCardSchema.parse({
+      role: input.role,
+      form: "3d",
+      name,
+      object: built.object,
+      description: (input.description ?? old?.description ?? "").slice(0, 600),
+      voice: old?.voice ?? "",
+      ...(old?.height ? { height: old.height } : {}),
+      facing: "front",
+      fps: 24,
+      mouth: null,
+      blink: null,
+      looks: {},
+      moves: input.role === "set" ? {} : built.moves,
+      rig: input.role === "set" ? null : { mouth: input.role === "character" ? built.mouth : null, blink: input.role === "character" ? built.blink : null, poses: built.poses },
+      spots: input.role === "set" ? built.spots : [],
+      approved: false,
+    });
+    const problems = cardProblems(card, info);
+    if (problems.length) return { saved: false, problems, warnings };
+
+    const version = (earlier?.version ?? 0) + 1;
+    const drawn: DrawnFrom = { name, role: input.role, version, code: input.code, brief: input.brief ?? earlier?.brief ?? input.description ?? "", form: "3d", ...(input.from ?? earlier?.from ? { from: input.from ?? earlier?.from } : {}) };
+    const asset = keepDrawing(studio, projectId, before, blend, { drawing: info, card, drawn });
+    studio.emit("cast.changed", { projectId, targetId: asset.id });
+    const staleScenes = version > 1 ? markShotsStale(studio, projectId, name, version) : [];
+    return { saved: true, asset, card, version, warnings, staleScenes };
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /** Put a drawn file under the video's assets: a new asset the first time, the same one with a new file after that. */
 function keepDrawing(studio: Studio, projectId: string, before: Asset | undefined, blend: string, meta: { drawing: DrawingInfo; card: CastCard; drawn: DrawnFrom }): Asset {
   const project = getProject(studio, projectId);
@@ -142,7 +236,7 @@ function keepDrawing(studio: Studio, projectId: string, before: Asset | undefine
   fs.mkdirSync(p.assets, { recursive: true });
   const target = path.join(p.assets, `${hash.slice(0, 24)}.blend`);
   fs.copyFileSync(blend, target);
-  const note = `Drawn by Claude in Grease Pencil: ${meta.drawn.name}, version ${meta.drawn.version}${meta.drawn.from ? `, after the shared part ${meta.drawn.from}` : ""}.`;
+  const note = `${meta.drawn.form === "3d" ? "Built by Claude in 3D" : "Drawn by Claude in Grease Pencil"}: ${meta.drawn.name}, version ${meta.drawn.version}${meta.drawn.from ? `, after the shared part ${meta.drawn.from}` : ""}.`;
   const kept = before ? findAsset(studio, projectId, before.id) : undefined;
   if (kept) {
     const oldFile = p.abs(kept.path);
@@ -183,5 +277,5 @@ export const castOfTarget = (targetId: string | null | undefined) => (targetId?.
 export function redrawRequest(studio: Studio, projectId: string, name: string): CastDrawRequest | undefined {
   const member = findCast(studio, projectId, name);
   const drawn = member ? drawnFrom(getAsset(studio, member.assetId)) : undefined;
-  return drawn ? { name: member!.card.name, role: drawn.role, brief: drawn.brief, ...(drawn.from ? { from: drawn.from } : {}) } : undefined;
+  return drawn ? { name: member!.card.name, role: drawn.role, brief: drawn.brief, ...(drawn.from ? { from: drawn.from } : {}), ...(drawn.form === "3d" ? { form: "3d" as const } : {}) } : undefined;
 }

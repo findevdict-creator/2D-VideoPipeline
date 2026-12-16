@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -64,6 +65,21 @@ export interface DrawingInfo {
   cameras: string[];
   meshes: number;
   warnings: string[];
+  /** 3D cast members the file holds: figures built by the studio's kit (python/blender/pipeline_puppet.py). */
+  puppets?: PuppetInfo[];
+}
+
+/** One 3D cast member in a file, as Blender reads it back. */
+export interface PuppetInfo {
+  /** The empty the whole figure hangs under: the card's object. */
+  name: string;
+  armature: string | null;
+  bones: string[];
+  parts: number;
+  /** Width, depth and height in metres. */
+  size: [number, number, number];
+  min: [number, number, number];
+  max: [number, number, number];
 }
 
 /** Read a .blend file with Blender. Throws with the reason when Blender is not set up or cannot open it. */
@@ -98,8 +114,25 @@ export type CastRole = (typeof CAST_ROLES)[number];
 
 const lookName = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "a look or animation is named in lower case, such as happy or wave");
 
+/** How a cast member is made: a flat Grease Pencil drawing, or a 3D figure built from shapes with a skeleton. */
+export const CAST_FORMS = ["drawn", "3d"] as const;
+export type CastForm = (typeof CAST_FORMS)[number];
+
+/** A 3D cast member's skeleton, as shots use it: what opens the mouth, what blinks, and its poses. */
+export const RigSchema = z.object({
+  /** The bone that opens the mouth: "rotate" swings a jaw down by `amount` degrees; "scale" makes the mouth `amount` times taller. */
+  mouth: z.object({ bone: z.string().min(1), kind: z.enum(["rotate", "scale"]), amount: z.number() }).nullable().default(null),
+  /** The bones of the eyes, squashed shut for a blink. */
+  blink: z.object({ bones: z.array(z.string().min(1)).min(1) }).nullable().default(null),
+  /** Each look by name: for each bone it turns, a quaternion (w, x, y, z) and a location (x, y, z) in the bone's own space. */
+  poses: z.record(lookName, z.record(z.string().min(1), z.array(z.number()).min(4).max(7))).default({}),
+});
+export type Rig = z.infer<typeof RigSchema>;
+
 export const CastCardSchema = z.object({
   role: z.enum(CAST_ROLES).default("character"),
+  /** Drawn in Grease Pencil, or built in 3D. */
+  form: z.enum(CAST_FORMS).default("drawn"),
   /** The name screenplays and shots use. Unique in a video. */
   name: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,29}$/, "a name of up to 30 letters, such as Pip or Old Tree"),
   /** The Grease Pencil object in the file that is the figure itself. */
@@ -122,8 +155,10 @@ export const CastCardSchema = z.object({
   looks: z.record(lookName, z.record(z.string().min(1), z.number().int())).default({}),
   /** Saved animations a shot may play by name: each is an action in the file. */
   moves: z.record(lookName, z.object({ action: z.string().min(1), loop: z.boolean().default(false), about: z.string().max(120).default("") })).default({}),
-  /** For a set: the places to stand, by name. */
-  spots: z.array(z.object({ name: z.string().min(1), x: z.number(), z: z.number() })).default([]),
+  /** For a 3D cast member: its skeleton's mouth, blink and poses. Its looks are the poses. */
+  rig: RigSchema.nullable().default(null),
+  /** For a set: the places to stand, by name. On a 3D set, y is how far back and z how high (a seat, a stage). */
+  spots: z.array(z.object({ name: z.string().min(1), x: z.number(), y: z.number().default(0), z: z.number() })).default([]),
   /** True once the person has looked at the sheet and agreed. Only approved members go on a stage. */
   approved: z.boolean().default(false),
 });
@@ -173,6 +208,7 @@ export function suggestCard(info: DrawingInfo, label: string): CastCard | undefi
 
 /** What is wrong with a card for the file it describes. Empty when it fits. */
 export function cardProblems(card: CastCard, info: DrawingInfo): string[] {
+  if (card.form === "3d") return puppetProblems(card, info);
   const problems: string[] = [];
   const obj = info.objects.find((o) => o.name === card.object);
   if (!obj) return [`object: the file has no Grease Pencil object called "${card.object}". It has: ${info.objects.map((o) => o.name).join(", ") || "none"}.`];
@@ -199,6 +235,28 @@ export function cardProblems(card: CastCard, info: DrawingInfo): string[] {
   }
   return problems;
 }
+
+/** The 3D figure a card describes, in the file Blender read. */
+export const puppetOf = (info: DrawingInfo, card: Pick<CastCard, "object">): PuppetInfo | undefined => (info.puppets ?? []).find((p) => p.name === card.object) ?? (info.puppets ?? [])[0];
+
+/** What is wrong with a 3D cast member's card for its file. */
+function puppetProblems(card: CastCard, info: DrawingInfo): string[] {
+  const problems: string[] = [];
+  const puppet = (info.puppets ?? []).find((p) => p.name === card.object);
+  if (!puppet) return [`object: the file has no 3D figure called "${card.object}". It has: ${(info.puppets ?? []).map((p) => p.name).join(", ") || "none"}.`];
+  const bones = new Set(puppet.bones);
+  const rig = card.rig;
+  if (Object.keys(card.looks).length) problems.push("looks: a 3D cast member's looks are its poses, under rig.poses.");
+  if (rig?.mouth && !bones.has(rig.mouth.bone)) problems.push(`rig.mouth: there is no bone called "${rig.mouth.bone}".`);
+  for (const bone of rig?.blink?.bones ?? []) if (!bones.has(bone)) problems.push(`rig.blink: there is no bone called "${bone}".`);
+  for (const [name, pose] of Object.entries(rig?.poses ?? {})) for (const bone of Object.keys(pose)) if (!bones.has(bone)) problems.push(`rig.poses.${name}: there is no bone called "${bone}".`);
+  const actions = new Set(info.actions.map((a) => a.name));
+  for (const [name, move] of Object.entries(card.moves)) if (!actions.has(move.action)) problems.push(`moves.${name}: the file has no move called "${move.action}". It has: ${[...actions].join(", ") || "none"}.`);
+  return problems;
+}
+
+/** A cast member's looks by name, drawn or 3D. */
+export const looksOf = (card: CastCard): string[] => (card.form === "3d" ? Object.keys(card.rig?.poses ?? {}) : Object.keys(card.looks));
 
 // ---------- The cast of a video ----------
 
@@ -238,7 +296,7 @@ export function findCast(studio: Studio, projectId: string, name: string): CastM
 export function saveCard(studio: Studio, assetId: string, input: CastCardInput, opts: { approve?: boolean } = {}): { ok: true; card: CastCard } | { ok: false; problems: string[] } {
   const asset = getAsset(studio, assetId);
   const info = drawingInfo(asset);
-  if (!info) return { ok: false, problems: [`"${asset.label}" is not a Grease Pencil file.`] };
+  if (!info) return { ok: false, problems: [`"${asset.label}" is not a cast member's file.`] };
   const parsed = CastCardSchema.safeParse(input);
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join(".") || "(card)"}: ${i.message}`) };
   const card = parsed.data;
@@ -267,6 +325,7 @@ export function approveCard(studio: Studio, assetId: string, approved = true): C
 
 /** What a writer or a shot builder is told about one cast member. */
 export function castSummary(member: CastMember) {
+  if (member.card.form === "3d") return puppetSummary(member);
   const { card, info } = member;
   const obj = mainObject(info, card.object);
   const base = { name: card.name, role: card.role, assetId: member.assetId, approved: card.approved, ...(card.description ? { about: card.description } : {}) };
@@ -282,6 +341,28 @@ export function castSummary(member: CastMember) {
       card.role === "character"
         ? `${card.name.toLowerCase().replace(/[^a-z]/g, "_")} = s.actor("${card.name}", at="<spot>"). Then .look("<look>", at=...), .play("<animation>", at=...), .move_to("<spot>", start, end), .face("left" | "right", at). Its mouth follows its lines and it blinks without being asked. It can only do what is listed here: never draw, recolour or stretch it.`
         : `s.prop("${card.name}", at="<spot or x>") places it. It can .move_to(), .hide(), .show() and take its looks.`,
+  };
+}
+
+/** What a writer or a shot builder is told about one 3D cast member. */
+function puppetSummary(member: CastMember) {
+  const { card, info } = member;
+  const puppet = puppetOf(info, card);
+  const base = { name: card.name, role: card.role, form: "3d" as const, assetId: member.assetId, approved: card.approved, ...(card.description ? { about: card.description } : {}) };
+  if (card.role === "set") {
+    return { ...base, spots: card.spots.map((s) => ({ name: s.name, x: s.x, y: s.y, z: s.z })), widthM: puppet?.size[0], depthM: puppet?.size[1], howToUse: `s.set("${card.name}") puts it up. Its spots are places to stand (a spot with z above 0 is a seat or a raised floor: s.actor("<name>", at="<spot>", sitting=True) to sit there).` };
+  }
+  const v = card.name.toLowerCase().replace(/[^a-z]/g, "_");
+  return {
+    ...base,
+    ...(card.role === "character" ? { voice: card.voice || "the narrator's", canLipSync: Boolean(card.rig?.mouth), blinks: Boolean(card.rig?.blink), canSit: Boolean(card.rig?.poses?.sit) } : {}),
+    heightM: card.height ?? puppet?.size[2],
+    looks: looksOf(card),
+    animations: Object.fromEntries(Object.entries(card.moves).map(([name, m]) => [name, m.about || `plays "${m.action}"${m.loop ? ", loops" : ""}`])),
+    howToUse:
+      card.role === "character"
+        ? `${v} = s.actor("${card.name}", at="<spot>", facing="<someone, a spot, front, left or right>"). Then .look("<look>", at=...), .play("<animation>", at=..., until=..., repeat=True), .move_to("<spot>", start, end), .face(<someone or a direction>, at), .turn_head(<someone>, at), .sit(at), .stand(at), .hold(<prop>, at, until). Its mouth follows its lines and it blinks without being asked. It can only do what is listed here: never rebuild, recolour or stretch it.`
+        : `s.prop("${card.name}", at=(x, y, z)) places it. It can .move_to(), .face(), .hide() and .show(), and a character can .hold() it.`,
   };
 }
 
@@ -305,7 +386,9 @@ const safe = (text: string) => text.replace(/[^A-Za-z0-9_-]+/g, "_");
 export async function castSheet(studio: Studio, assetId: string): Promise<SheetPicture[]> {
   const asset = getAsset(studio, assetId);
   const info = drawingInfo(asset);
-  if (!info) throw new Error(`"${asset.label}" is not a Grease Pencil file.`);
+  if (!info) throw new Error(`"${asset.label}" is not a cast member's file.`);
+  const card = cardOf(asset);
+  if (card?.form === "3d") return (await puppetSheet(studio, asset, card)).pictures;
   const obj = mainObject(info, cardOf(asset)?.object);
   if (!obj) throw new Error(`"${asset.label}" has no Grease Pencil object.`);
   const p = projectPaths(studio, getProject(studio, asset.projectId));
@@ -322,7 +405,33 @@ export async function castSheet(studio: Studio, assetId: string): Promise<SheetP
 }
 
 /** The sheet as few pictures, for Claude to look at: the whole figure, and one strip per swap layer. */
+/**
+ * The pictures a 3D cast member is approved from: four sides, each look, partway through each
+ * move, the mouth open and the eyes shut; and the same laid out on a few sheets for Claude.
+ * Drawn by Eevee where it works and by Cycles where it does not, since the cartoon look needs no lights.
+ */
+async function puppetSheet(studio: Studio, asset: Asset, card: CastCard): Promise<{ pictures: SheetPicture[]; sheets: { file: string; caption: string }[] }> {
+  const p = projectPaths(studio, getProject(studio, asset.projectId));
+  // The card is part of the key: its poses are drawn from it, so a changed pose draws the sheet again.
+  const key = createHash("sha1").update(asset.sha256).update(JSON.stringify({ rig: card.rig, moves: card.moves, role: card.role })).digest("hex").slice(0, 16);
+  const dir = path.join(p.work, "cast", `3d-${key}`);
+  const index = path.join(dir, "sheet.json");
+  if (!fs.existsSync(index)) {
+    const engine = eeveeWorks(studio.config) ? "eevee" : "cycles";
+    const answer = await runBlender(studio.config, { mode: "puppet-sheet", file: p.abs(asset.path), card, outDir: dir, size: SHEET_TILE, engine }, dir, 900);
+    if (!answer.ok) throw new Error(`Blender could not draw the sheet: ${(answer.problems ?? ["no pictures were written"]).join("; ")}`);
+    fs.writeFileSync(index, JSON.stringify({ pictures: answer.pictures, sheets: answer.sheets }));
+  }
+  const kept = JSON.parse(fs.readFileSync(index, "utf8")) as { pictures: { file: string; caption: string }[]; sheets: { file: string; caption: string }[] };
+  const pictures = kept.pictures.map((pic) => ({ file: path.join(dir, pic.file), caption: `${card.name}, ${pic.caption}` })).filter((pic) => fs.existsSync(pic.file));
+  const sheets = kept.sheets.map((sh) => ({ file: path.join(dir, sh.file), caption: `${card.name}: ${sh.caption}` })).filter((sh) => fs.existsSync(sh.file));
+  return { pictures, sheets };
+}
+
 export async function castSheetStrips(studio: Studio, assetId: string): Promise<{ file: string; caption: string }[]> {
+  const asset = getAsset(studio, assetId);
+  const card = cardOf(asset);
+  if (card?.form === "3d") return (await puppetSheet(studio, asset, card)).sheets;
   const pictures = await castSheet(studio, assetId);
   const out: { file: string; caption: string }[] = [];
   const whole = pictures.find((p) => !p.layer);

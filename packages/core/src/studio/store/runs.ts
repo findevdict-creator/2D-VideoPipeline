@@ -18,6 +18,8 @@ export interface CastDrawRequest {
   brief: string;
   /** A shared 2D part of the video to draw it after. */
   from?: string;
+  /** "3d" to build it as a 3D figure with a skeleton; left out, it is drawn in Grease Pencil. */
+  form?: "drawn" | "3d";
 }
 
 export interface AgentRun {
