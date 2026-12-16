@@ -16,8 +16,10 @@ interface Slots {
   crumbs: HTMLElement | null;
   bar: HTMLElement | null;
   side: HTMLElement | null;
+  /** Right under the open channel or project in the sidebar's tree, for that page's own sections. */
+  nest: HTMLElement | null;
 }
-const SlotContext = createContext<Slots>({ crumbs: null, bar: null, side: null });
+const SlotContext = createContext<Slots>({ crumbs: null, bar: null, side: null, nest: null });
 
 function Into({ slot, children }: { slot: keyof Slots; children: React.ReactNode }) {
   const node = useContext(SlotContext)[slot];
@@ -80,7 +82,19 @@ function useFolds(): [(id: string, holdsOpenPage: boolean) => boolean, (id: stri
 }
 
 /** The sections of what is open, a video or a project, listed in the sidebar. */
-export function SideSection({ kicker, title, groups }: { kicker: string; title: string; groups: { name?: string; items: SideItem[] }[] }) {
+export function SideSection({ kicker, title, groups, nested }: { kicker: string; title: string; groups: { name?: string; items: SideItem[] }[]; nested?: boolean }) {
+  // A channel or a project is already in the sidebar's tree: its sections go right under it, not in a box of their own.
+  if (nested) {
+    return (
+      <Into slot="nest">
+        <div className="side-sub" aria-label={`${kicker}: ${title}`}>
+          {groups.flatMap((g) => g.items).map((item) => (
+            <SideLink key={item.to} {...item} />
+          ))}
+        </div>
+      </Into>
+    );
+  }
   return (
     <Into slot="side">
       <div className="side-open">
@@ -183,6 +197,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [side, setSide] = useState<HTMLElement | null>(null);
+  const [nest, setNest] = useState<HTMLElement | null>(null);
 
   // On a wide window the sidebar stays as it was left. On a narrow one it slides over the page and closes again.
   const narrow = useNarrow();
@@ -213,7 +228,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <SlotContext.Provider value={{ crumbs, bar, side }}>
+    <SlotContext.Provider value={{ crumbs, bar, side, nest }}>
       <header className="topbar">
         <button className="icon-btn" aria-label={open ? "Hide the sidebar" : "Show the sidebar"} aria-expanded={open} title={open ? "Hide the sidebar" : "Show the sidebar"} onClick={toggle}>
           <Icon name="menu" />
@@ -231,7 +246,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {open && narrow && <div className="side-shade" onClick={() => setOver(false)} />}
         {/* On a wide window a closed sidebar stays as a strip of icons; on a narrow one it goes away. */}
         {!open && !narrow && <Sidebar hidden={false} rail slot={() => undefined} onExpand={toggle} onCollapse={toggle} />}
-        <Sidebar hidden={!open} slot={setSide} onExpand={toggle} onCollapse={toggle} />
+        <Sidebar hidden={!open} slot={setSide} nestSlot={setNest} onExpand={toggle} onCollapse={toggle} />
         <div className="shell-main">
           <div className="pagebar" ref={setBar} />
           {children}
@@ -242,7 +257,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 }
 
 /** Every project, the videos waiting for a review, and the sections of what is open. */
-function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean; slot: (node: HTMLElement | null) => void; rail?: boolean; onExpand: () => void; onCollapse: () => void }) {
+function Sidebar({ hidden, slot, nestSlot, rail, onExpand, onCollapse }: { hidden: boolean; slot: (node: HTMLElement | null) => void; nestSlot?: (node: HTMLElement | null) => void; rail?: boolean; onExpand: () => void; onCollapse: () => void }) {
   const { path, go } = useRoute();
   const [mode] = useMode();
   const [picked, setPicked] = useState(() => {
@@ -283,6 +298,7 @@ function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean
     go(`/c/${encodeURIComponent(slug)}`);
   };
 
+  const channelPageOn = Boolean(here && openChannel && decodeURIComponent(openChannel[1]!) === here.slug);
   const [isOpen, setOpen] = useFolds();
   if (rail) {
     return (
@@ -339,12 +355,19 @@ function Sidebar({ hidden, slot, rail, onExpand, onCollapse }: { hidden: boolean
         )}
         {data && here && (
           <div className="side-channel">
-            <SideLink to={`/c/${encodeURIComponent(here.slug)}`} name={data.channels.length > 1 ? "Channel page" : here.name} icon="channel" on={openChannel ? decodeURIComponent(openChannel[1]!) === here.slug : false} />
+            <SideLink to={`/c/${encodeURIComponent(here.slug)}`} name={data.channels.length > 1 ? "Channel page" : here.name} icon="channel" on={channelPageOn} />
+            {channelPageOn && <div ref={nestSlot} />}
             {data.groups
               .filter((g) => g.channelId === here.id)
-              .map((g) => (
-                <SideLink key={g.id} nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
-              ))}
+              .map((g) => {
+                const pageOn = openGroup ? decodeURIComponent(openGroup[1]!) === g.slug : false;
+                return (
+                  <React.Fragment key={g.id}>
+                    <SideLink nested to={`/g/${encodeURIComponent(g.slug)}`} name={g.name} icon="folder" count={g.videos + g.shorts} quiet on={groupOn(g)} />
+                    {pageOn && <div ref={nestSlot} className="side-sub-group" />}
+                  </React.Fragment>
+                );
+              })}
           </div>
         )}
         <div className="side-new-row">

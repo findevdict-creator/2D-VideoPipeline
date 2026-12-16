@@ -894,3 +894,37 @@ a.list-row:hover .list-row-name { color: var(--accent); }
 .scene-row-main { flex: 1 1 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .scene-rows .scene-row-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scene-rows > li { min-width: 0; }
+
+/* ---------- Today: what waits for you, then what Claude is doing ---------- */
+.today-section { margin-top: 22px; }
+.today > .today-section:first-of-type { margin-top: 4px; }
+.today-section > h2, .today-paused > summary { font-size: 15px; margin: 0 0 10px; }
+.today-paused > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.today-row { gap: 14px; }
+.today-shape { flex: none; width: 44px; height: 25px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), var(--busy-bg)); }
+.today-shape.today-tall { width: 18px; height: 32px; margin-inline: 13px; }
+.today-what { display: inline-flex; align-items: center; gap: 8px; }
+.today-empty { padding: 28px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.today-empty h2 { margin: 0; }
+@media (max-width: 700px) { .today-row { flex-wrap: wrap; } .today-shape { display: none; } }
+
+/* A channel's or project's own pages, listed under it in the sidebar. */
+.side-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px; }
+.side-sub .side-link { padding: 5px 8px 5px 46px; font-size: 13px; font-weight: 500; }
+.side-sub .side-on { font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.side-sub-group .side-sub .side-link { padding-left: 66px; }
+
+/* ---------- Shorts: the Shorts first, then one way at a time to make another ---------- */
+.shorts-head { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.shorts-head h3 { margin: 0; }
+.shorts-ways { margin-bottom: 16px; }
+.shorts-ways h4 { margin: 0 0 8px; }
+.shorts-way-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.shorts-way { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.shorts-way:hover { border-color: var(--accent); }
+.shorts-way-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--busy-bg); }
+
+/* ---------- Scene review: what is rarely needed, folded under the review ---------- */
+.drawer-more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.drawer-more > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.drawer-more[open] > summary { color: var(--text); margin-bottom: 6px; }

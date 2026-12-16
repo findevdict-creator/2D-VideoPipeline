@@ -59,7 +59,7 @@ import { forgetBlenderStatus } from "@studio/core/studio/renderers/blender";
 import { forgetManimStatus } from "@studio/core/studio/renderers/manim";
 import { setupCheck } from "./setupCheck.js";
 import type { Asset } from "@studio/core/studio/store/assets";
-import { channelList, channelSnapshot, castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
+import { channelList, channelSnapshot, castSheetView, assetKeyframes, groupList, groupSnapshot, projectList, projectSnapshot, todayList, sceneComparison, sceneDetail, sourceList } from "./snapshot.js";
 
 const WEB_DIR = path.join(REPO_ROOT, "packages", "web");
 const MAX_JSON = 2 * 1024 * 1024;
@@ -177,6 +177,8 @@ export async function startServer(studio: Studio, opts: { port?: number; orchest
 
   // ---------- Projects, which group videos ----------
   route("GET", "/api/projects", () => ({ workspace: studio.workspaceDir, runner: studio.config.runner, channels: channelList(studio), groups: groupList(studio), projects: projectList(studio), archived: projectList(studio, true) }));
+  // What waits for the person and what Claude is working on, across every channel, for Home.
+  route("GET", "/api/today", () => ({ videos: todayList(studio, o) }));
   route("POST", "/api/groups", ({ body }) =>
     refuse(() => ({ slug: createGroup(studio, { name: String(body?.name ?? ""), description: typeof body?.description === "string" ? body.description : undefined, channelId: typeof body?.channel === "string" && body.channel ? body.channel : undefined }).slug })),
   );

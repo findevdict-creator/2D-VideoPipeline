@@ -1,5 +1,5 @@
 import type { FilmStyle } from "../../core/src/studio/model/filmStyle";
-import type { assetKeyframes, castSheetView, channelList, channelSnapshot, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList } from "../../server/src/snapshot";
+import type { assetKeyframes, castSheetView, channelList, channelSnapshot, groupList, groupSnapshot, projectList, projectSnapshot, sceneComparison, sceneDetail, sourceList, todayList } from "../../server/src/snapshot";
 
 export type Snapshot = ReturnType<typeof projectSnapshot>;
 export type SceneCard = Snapshot["scenes"][number];
@@ -25,6 +25,8 @@ export type Comparison = ReturnType<typeof sceneComparison>;
 /** A video as lists show it. In the code a video is a "project"; what the person calls a project is a "group". */
 export type ProjectSummary = ReturnType<typeof projectList>[number];
 export type GroupSummary = ReturnType<typeof groupList>[number];
+/** A video or Short as the Today page shows it: what it needs next, and from whom. */
+export type TodayVideo = ReturnType<typeof todayList>[number];
 export type GroupSnapshot = ReturnType<typeof groupSnapshot>;
 /** A channel holds projects, and has assets of its own: its logo, its intro and its outro. */
 export type ChannelSummary = ReturnType<typeof channelList>[number];
@@ -103,6 +105,7 @@ export interface SetupCheck {
 }
 
 export const api = {
+  today: () => request<{ videos: TodayVideo[] }>("GET", "/api/today"),
   projects: () => request<{ workspace: string; runner: string; channels: ChannelSummary[]; groups: GroupSummary[]; projects: ProjectSummary[]; archived: ProjectSummary[] }>("GET", "/api/projects"),
   group: (slug: string) => request<GroupSnapshot>("GET", `/api/groups/${encodeURIComponent(slug)}`),
   channel: (slug: string) => request<ChannelSnapshot>("GET", `/api/channels/${encodeURIComponent(slug)}`),

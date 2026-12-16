@@ -47,7 +47,7 @@ import type { ModelInfo } from "@studio/core/studio/assets/gltf";
 import { modelThumbnail } from "@studio/core/studio/renderers/modelPreview";
 import { availableSceneTypes, unavailableSceneTypes } from "@studio/core/studio/renderers/registry";
 import { SCENE_TYPE_GUIDE } from "@studio/core/studio/tools/index";
-import type { Orchestrator } from "@studio/core/studio/workflow";
+import { storyWords, type Orchestrator } from "@studio/core/studio/workflow";
 import { assetSources, getGroup, groupLibrary, groupVideos, listGroups, type Group } from "@studio/core/studio/store/groups";
 import { bumperAsset, channelGroupIds, channelLibrary, channelVideoIds, findChannelLibrary, getChannel, listChannels, usableAsBumper, type BumperSlot, type Channel } from "@studio/core/studio/store/channels";
 import { channelOfVideo, firstChannelId } from "@studio/core/studio/store/settingsLayers";
@@ -275,6 +275,98 @@ function summaryOf(studio: Studio, p: Project) {
     /** False while nothing has been written or asked for yet: the video waits for its files and a first start. */
     started: videoStarted(studio, p),
   };
+}
+
+/** Where a video stands for the Today page: waiting for the person, being worked on by Claude, or neither. */
+export type TodayState = "yours" | "working" | "paused" | "idle" | "done";
+
+/** What each stage hands the person when it is ready, in the words the Today page uses. */
+const READY_WORDS: Record<string, string> = {
+  outline: "Outline ready to read",
+  script: "Script ready to read",
+  bible: "Style guide ready to look at",
+  models: "3D models ready to look at",
+  foundation: "Shared parts ready to look at",
+  chapters: "Scene lists ready to read",
+  scenes: "Scenes ready to approve",
+  assembly: "Final video ready to watch",
+};
+const WORKING_WORDS: Record<string, string> = {
+  outline: "Writing the outline",
+  script: "Writing the script",
+  bible: "Writing the style guide",
+  models: "Building the 3D models",
+  foundation: "Building the shared parts",
+  chapters: "Writing the scene lists",
+  scenes: "Building scenes",
+  assembly: "Putting the video together",
+};
+/** The page of a video that each stage is reviewed on. */
+const STAGE_PAGE: Record<string, string> = { outline: "outline", script: "script", bible: "bible", models: "models", foundation: "shared", chapters: "chapters", scenes: "scenes", assembly: "video", done: "publish" };
+
+/**
+ * Every video and Short under way, each with the one thing it needs next and the page that
+ * does it, so Home can lead with what waits for the person and what Claude is busy with.
+ */
+export function todayList(studio: Studio, orchestrator: Orchestrator) {
+  const videos = listProjects(studio).flatMap((p) => [p, ...shortsOf(studio, p.id)]);
+  return videos.map((p) => {
+    const scenes = listScenes(studio, p.id);
+    const toReview = scenes.filter((s) => s.status === "needs_review").length;
+    const started = videoStarted(studio, p);
+    const long = p.shortOf ? getProject(studio, p.shortOf) : undefined;
+    let state: TodayState = "idle";
+    let what = "Not started yet";
+    let page = "brief";
+    if (p.stage === "done") {
+      state = "done";
+      what = "Finished";
+      page = "publish";
+    } else if (started) {
+      const status = orchestrator.stageStatus(p.id);
+      const listsToApprove = listChapters(studio, p.id).filter((c) => c.status === "script_review").length;
+      page = STAGE_PAGE[p.stage] ?? "brief";
+      if (toReview > 0) {
+        state = "yours";
+        what = toReview === 1 ? "1 scene ready to watch" : `${toReview} scenes ready to watch`;
+        page = "scenes";
+      } else if (listsToApprove > 0 && (p.stage === "scenes" || p.stage === "chapters")) {
+        state = "yours";
+        what = listsToApprove === 1 ? "A scene list is ready to read" : `${listsToApprove} scene lists are ready to read`;
+        page = p.stage === "chapters" ? "chapters" : "scenes";
+      } else if (status.running > 0) {
+        state = "working";
+        what = WORKING_WORDS[p.stage] ?? "Working";
+      } else if (!status.waitingOn.length) {
+        state = "yours";
+        what = READY_WORDS[p.stage] ?? "Ready for you";
+      } else if (p.shortFirst === "held") {
+        state = "paused";
+        what = "On hold while its Shorts are made";
+      } else {
+        state = "paused";
+        what = status.waitingOn[0]!;
+      }
+      if (p.mode === "story") what = storyWords(what);
+    }
+    return {
+      slug: p.slug,
+      title: p.title,
+      mode: p.mode,
+      aspect: p.aspect,
+      stage: p.stage,
+      channelId: channelOfVideo(studio, p.id),
+      groupId: p.groupId,
+      shortOf: long ? { slug: long.slug, title: long.title } : null,
+      state,
+      what,
+      page,
+      toReview,
+      scenes: scenes.length,
+      approved: scenes.filter((s) => s.status === "approved").length,
+      updatedAt: p.updatedAt,
+    };
+  });
 }
 
 /** The videos, or with `archived` the ones that were put away. */

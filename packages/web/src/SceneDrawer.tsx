@@ -7,7 +7,7 @@ import { VersionCompare } from "./VersionCompare";
 import { useConfirm, ago, Chip, closedMidRun, duration, NotesBox, RUN_STATUS, SCENE_STATUS, TYPE_NAME, useAction } from "./ui";
 
 /** One scene, opened: watch it, approve it or say what to change, and see how it got here. */
-export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneId: string; snapshot: Snapshot; refreshKey: number; onClose: () => void }) {
+export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose, onOpen }: { sceneId: string; snapshot: Snapshot; refreshKey: number; onClose: () => void; onOpen?: (sceneId: string) => void }) {
   const confirm = useConfirm();
   const [scene, setScene] = useState<SceneDetail>();
   const [busy, act] = useAction();
@@ -36,6 +36,13 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
   const first = order[0] === scene.id;
   const last = order.at(-1) === scene.id;
   const stageIsScenes = snapshot.project.stage === "scenes" || snapshot.project.stage === "assembly";
+  // The next scene waiting for a review, after this one in the video, or from the start again.
+  const at = order.indexOf(scene.id);
+  const waiting = snapshot.scenes.filter((s) => s.status === "needs_review" && s.id !== scene.id);
+  const next = waiting.find((s) => order.indexOf(s.id) > at) ?? waiting[0];
+  const approve = async () => {
+    if ((await act(() => api.approveScene(scene.id), "Approved")) && next && onOpen) onOpen(next.id);
+  };
 
   return (
     <aside className="drawer" aria-label={`Scene ${scene.label}`}>
@@ -49,6 +56,11 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
           <h2>{scene.title}</h2>
         </div>
         <Chip tone={status.tone}>{status.label}</Chip>
+        {next && onOpen && (
+          <button className="btn btn-small" onClick={() => onOpen(next.id)} title={`Scene ${next.label}: ${next.title}`}>
+            Next to review →
+          </button>
+        )}
         <button className="btn btn-quiet" onClick={onClose} aria-label="Close">
           ✕
         </button>
@@ -83,8 +95,8 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
           <div className="actions">
             {scene.status === "needs_review" && !asking && (
               <>
-                <button className="btn btn-primary" disabled={busy} onClick={() => act(() => api.approveScene(scene.id), "Approved")}>
-                  Approve this scene
+                <button className="btn btn-primary" disabled={busy} onClick={approve} title={next ? "Approve, then open the next scene waiting for you" : undefined}>
+                  {next ? "Approve and go to the next" : "Approve this scene"}
                 </button>
                 <button className="btn" disabled={busy} onClick={() => setAsking(true)}>
                   Ask for changes
@@ -198,41 +210,6 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
             </ul>
           </>
         )}
-        <References scene={scene} snapshot={snapshot} onChanged={load} />
-        <SceneStyle snap={snapshot} sceneId={scene.id} />
-        <h4>Place in the video</h4>
-        <div className="row wrap centred">
-          <button className="btn" disabled={busy || working || first} onClick={() => act(async () => (await api.moveScene(scene.id, "earlier"), load()))} title="Play this scene one place earlier">
-            ↑ Move earlier
-          </button>
-          <button className="btn" disabled={busy || working || last} onClick={() => act(async () => (await api.moveScene(scene.id, "later"), load()))} title="Play this scene one place later">
-            ↓ Move later
-          </button>
-          <span className="grow" />
-          <button
-            className="btn btn-danger"
-            disabled={busy || working || order.length < 2}
-            onClick={async () => {
-              const built = scene.current ? " Everything built for it is deleted too." : "";
-              if (!(await confirm(`Delete scene ${scene.label}, “${scene.title}”?${built} This cannot be undone.`))) return;
-              void act(async () => {
-                await api.deleteScene(scene.id);
-                onClose();
-              }, "Scene deleted");
-            }}
-          >
-            Delete this scene
-          </button>
-        </div>
-        <p className="muted small">
-          Moving or deleting a scene builds nothing again: every scene keeps its own clip and narration, and the scenes are renumbered. A preview or final video made before the change is marked as out of date until you make it again.
-        </p>
-        {version?.summary && (
-          <>
-            <h4>What Claude says it built</h4>
-            <p>{version.summary}</p>
-          </>
-        )}
         {version && version.checkProblems.length > 0 && (
           <>
             <h4>Problems found by the check</h4>
@@ -253,65 +230,6 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
             </ul>
           </>
         )}
-        {scene.spec && scene.spec.cues.length > 0 && (
-          <>
-            <h4>Cues</h4>
-            <table className="table">
-              <tbody>
-                {scene.spec.cues.map((c) => (
-                  <tr key={c.id}>
-                    <td className="nowrap">“{c.phrase}”</td>
-                    <td>{c.action}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-
-        {scene.spec && scene.spec.sfx.length > 0 && (
-          <>
-            <h4>
-              Sound effects {!snapshot.project.settings.sfx.enabled && <span className="muted small">· switched off for this video on the Style guide page</span>}
-            </h4>
-            <table className="table">
-              <tbody>
-                {scene.spec.sfx.map((s, i) => {
-                  const cue = scene.spec!.cues.find((c) => c.id === s.at.cue);
-                  // A described sound is kept by its words; its copy under Assets says where it came from.
-                  const made = s.describe ? snapshot.assets.find((a) => a.sound && a.sound.describe.trim().toLowerCase() === s.describe!.trim().toLowerCase()) : undefined;
-                  const sounds = snapshot.sounds;
-                  return (
-                    <tr key={i}>
-                      <td>
-                        {s.describe ? `“${s.describe}”` : (s.sound ?? snapshot.assets.find((a) => a.id === s.assetId)?.label ?? "a sound file")}
-                        {s.describe && (
-                          <div className="muted small">
-                            {made?.sound
-                              ? made.sound.source === "freesound"
-                                ? <>From Freesound, public domain: {made.sound.url ? <a href={made.sound.url} target="_blank" rel="noreferrer">{made.sound.madeBy}</a> : made.sound.madeBy}</>
-                                : <>Made by {made.sound.madeBy}{made.sound.synced ? ", following the picture" : ""}</>
-                              : sounds.ready
-                                ? `Not made yet. ${sounds.modelReady ? sounds.engineName : "Freesound"} is asked the next time this scene is rendered or the video is put together.`
-                                : "Left out: no sound model is installed and there is no Freesound key. See Sound on the Style guide page."}
-                            {made?.sound && made.url && <audio className="audio" src={made.url} controls preload="none" />}
-                            {made?.sound && (
-                              <button className="link" disabled={busy} onClick={() => act(() => api.soundAgain(made.sound!.key), "The next render makes another one")}>
-                                {made.sound.source === "freesound" ? "Take another one" : "Make another one"}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td>{s.sync && made?.sound?.synced ? "with the picture, from the scene's start" : cue ? `as the narrator says “${cue.phrase}”` : `${s.at.sec ?? 0} s into the scene`}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </>
-        )}
-
         {scene.reviews.length > 0 && (
           <>
             <h4>Your reviews</h4>
@@ -357,33 +275,135 @@ export function SceneDrawer({ sceneId, snapshot, refreshKey, onClose }: { sceneI
           </>
         )}
 
-        {run && (
-          <>
-            <h4>
-              Latest run <Chip tone={RUN_STATUS[run.status]?.tone}>{RUN_STATUS[run.status]?.label ?? run.status}</Chip>
-            </h4>
-            <RunLog runId={run.id} live={run.status === "queued" || run.status === "running"} />
-          </>
-        )}
+        <details className="drawer-more">
+          <summary>Style, references and place in the video</summary>
+          <References scene={scene} snapshot={snapshot} onChanged={load} />
+          <SceneStyle snap={snapshot} sceneId={scene.id} />
+          <h4>Place in the video</h4>
+          <div className="row wrap centred">
+            <button className="btn" disabled={busy || working || first} onClick={() => act(async () => (await api.moveScene(scene.id, "earlier"), load()))} title="Play this scene one place earlier">
+              ↑ Move earlier
+            </button>
+            <button className="btn" disabled={busy || working || last} onClick={() => act(async () => (await api.moveScene(scene.id, "later"), load()))} title="Play this scene one place later">
+              ↓ Move later
+            </button>
+            <span className="grow" />
+            <button
+              className="btn btn-danger"
+              disabled={busy || working || order.length < 2}
+              onClick={async () => {
+                const built = scene.current ? " Everything built for it is deleted too." : "";
+                if (!(await confirm(`Delete scene ${scene.label}, “${scene.title}”?${built} This cannot be undone.`))) return;
+                void act(async () => {
+                  await api.deleteScene(scene.id);
+                  onClose();
+                }, "Scene deleted");
+              }}
+            >
+              Delete this scene
+            </button>
+          </div>
+          <p className="muted small">
+            Moving or deleting a scene builds nothing again: every scene keeps its own clip and narration, and the scenes are renumbered. A preview or final video made before the change is marked as out of date until you make it again.
+          </p>
+        </details>
 
-        <details>
+        <details className="drawer-more">
           <summary>Settings for this scene{scene.engine ? ` · drawn with ${scene.engine}` : ""}</summary>
           <p className="muted small">A scene can have its own {scene.engine ? "3D engine, Blender quality, " : ""}voice, captions and entrance. Only what applies to this scene is listed.</p>
           <SettingsForm level="scene" id={scene.id} tab={scene.engine ? "scenes" : "voice"} onChanged={load} />
         </details>
 
-        {scene.code && (
-          <details>
-            <summary>Scene code</summary>
-            <pre className="code">{scene.code}</pre>
-          </details>
-        )}
-        {scene.spec && (
-          <details>
-            <summary>Scene spec</summary>
-            <pre className="code">{JSON.stringify(scene.spec, null, 2)}</pre>
-          </details>
-        )}
+        {/* What only matters when something looks wrong: how Claude built it, its cues, its run and its code. Open by itself when the scene failed. */}
+        <details className="drawer-more" open={scene.status === "failed"}>
+          <summary>Technical details</summary>
+          {version?.summary && (
+            <>
+              <h4>What Claude says it built</h4>
+              <p>{version.summary}</p>
+            </>
+          )}
+          {scene.spec && scene.spec.cues.length > 0 && (
+            <>
+              <h4>Cues</h4>
+              <table className="table">
+                <tbody>
+                  {scene.spec.cues.map((c) => (
+                    <tr key={c.id}>
+                      <td className="nowrap">“{c.phrase}”</td>
+                      <td>{c.action}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {scene.spec && scene.spec.sfx.length > 0 && (
+            <>
+              <h4>
+                Sound effects {!snapshot.project.settings.sfx.enabled && <span className="muted small">· switched off for this video on the Style guide page</span>}
+              </h4>
+              <table className="table">
+                <tbody>
+                  {scene.spec.sfx.map((s, i) => {
+                    const cue = scene.spec!.cues.find((c) => c.id === s.at.cue);
+                    // A described sound is kept by its words; its copy under Assets says where it came from.
+                    const made = s.describe ? snapshot.assets.find((a) => a.sound && a.sound.describe.trim().toLowerCase() === s.describe!.trim().toLowerCase()) : undefined;
+                    const sounds = snapshot.sounds;
+                    return (
+                      <tr key={i}>
+                        <td>
+                          {s.describe ? `“${s.describe}”` : (s.sound ?? snapshot.assets.find((a) => a.id === s.assetId)?.label ?? "a sound file")}
+                          {s.describe && (
+                            <div className="muted small">
+                              {made?.sound
+                                ? made.sound.source === "freesound"
+                                  ? <>From Freesound, public domain: {made.sound.url ? <a href={made.sound.url} target="_blank" rel="noreferrer">{made.sound.madeBy}</a> : made.sound.madeBy}</>
+                                  : <>Made by {made.sound.madeBy}{made.sound.synced ? ", following the picture" : ""}</>
+                                : sounds.ready
+                                  ? `Not made yet. ${sounds.modelReady ? sounds.engineName : "Freesound"} is asked the next time this scene is rendered or the video is put together.`
+                                  : "Left out: no sound model is installed and there is no Freesound key. See Sound on the Style guide page."}
+                              {made?.sound && made.url && <audio className="audio" src={made.url} controls preload="none" />}
+                              {made?.sound && (
+                                <button className="link" disabled={busy} onClick={() => act(() => api.soundAgain(made.sound!.key), "The next render makes another one")}>
+                                  {made.sound.source === "freesound" ? "Take another one" : "Make another one"}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td>{s.sync && made?.sound?.synced ? "with the picture, from the scene's start" : cue ? `as the narrator says “${cue.phrase}”` : `${s.at.sec ?? 0} s into the scene`}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {run && (
+            <>
+              <h4>
+                Latest run <Chip tone={RUN_STATUS[run.status]?.tone}>{RUN_STATUS[run.status]?.label ?? run.status}</Chip>
+              </h4>
+              <RunLog runId={run.id} live={run.status === "queued" || run.status === "running"} />
+            </>
+          )}
+
+          {scene.code && (
+            <details>
+              <summary>Scene code</summary>
+              <pre className="code">{scene.code}</pre>
+            </details>
+          )}
+          {scene.spec && (
+            <details>
+              <summary>Scene spec</summary>
+              <pre className="code">{JSON.stringify(scene.spec, null, 2)}</pre>
+            </details>
+          )}
+        </details>
       </div>
     </aside>
   );

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, type MovePreview, type SetupCheck, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot } from "./api";
+import { api, type MovePreview, type SetupCheck, type ChannelSnapshot, type GroupSnapshot, type GroupSummary, type ProjectSummary, type Snapshot, type TodayVideo } from "./api";
 import { Backlog } from "./Backlog";
 import { AssetsTab } from "./Assets";
 import { NewVideoForm, VideoGrid } from "./NewVideo";
@@ -149,45 +149,132 @@ function NewVideoPage({ group }: { group?: string }) {
   );
 }
 
-// ---------- Home: the channels, one row each ----------
+// ---------- Home: what waits for you today, then the channels ----------
+
+/** The most recently changed videos Home shows as cards. */
+const RECENT = 6;
 
 function HomePage() {
+  const loadToday = useCallback(() => api.today(), []);
+  const [today] = useLive(loadToday);
   const load = useCallback(() => api.projects(), []);
   const [data] = useLive(load);
   const [mode] = useMode();
   const story = mode === "story";
   const channels = data?.channels ?? [];
+  const groups = data?.groups ?? [];
+  // Each mode lists its own kind of video, as everywhere else in the studio.
+  const videos = (today?.videos ?? []).filter((v) => v.mode === mode).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const yours = videos.filter((v) => v.state === "yours");
+  const working = videos.filter((v) => v.state === "working");
+  const paused = videos.filter((v) => v.state === "paused");
+  const recent = (data?.projects ?? []).filter((p) => p.mode === mode).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
+  const where = (v: TodayVideo) =>
+    [v.shortOf ? `Short of “${v.shortOf.title}”` : "", groups.find((g) => g.id === v.groupId)?.name ?? "", channels.length > 1 ? (channels.find((c) => c.id === v.channelId)?.name ?? "") : ""].filter(Boolean).join(" · ");
+  const noun = story ? "story" : "video";
+  const loaded = Boolean(today && data);
   return (
-    <main className="page">
+    <main className="page today">
       <Crumbs>
         <span>Home</span>
       </Crumbs>
-      <PageBar title={story ? "Your stories" : "Home"} meta={data ? (channels.length === 1 ? "1 channel" : `${channels.length} channels`) : undefined} />
-      <p className="muted lead">
-        {story
-          ? "Story mode makes cartoons from your own Grease Pencil drawings. Open a channel to see its projects and stories, or start a new channel with “+ Channel” in the sidebar."
-          : "Open a channel to see its projects and videos. A channel's logo, intro and outro go into every video of it. Start a new channel with “+ Channel” in the sidebar."}
-      </p>
+      <PageBar title="Today" meta={loaded ? (yours.length ? `${yours.length} waiting for you` : "Nothing waiting for you") : undefined}>
+        <Link to="/new" className="btn btn-primary">
+          New {noun}
+        </Link>
+      </PageBar>
+      {loaded && !videos.length && (
+        <section className="card today-empty">
+          <h2>Make your first {noun}</h2>
+          <p className="muted">{story ? "Describe the story, add your Grease Pencil drawings, and Claude writes it for your cast." : "Describe what the video explains, or paste a script you already have. Claude plans it and you approve each step."}</p>
+          <Link to="/new" className="btn btn-primary">
+            New {noun}
+          </Link>
+        </section>
+      )}
+      {yours.length > 0 && (
+        <section className="today-section">
+          <h2>Waiting for you</h2>
+          <ul className="list-rows">
+            {yours.map((v) => (
+              <TodayRow key={v.slug} video={v} where={where(v)} tone="warn" action={v.page === "scenes" && v.toReview ? "Review" : "Open"} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {working.length > 0 && (
+        <section className="today-section">
+          <h2>Claude is working on</h2>
+          <ul className="list-rows">
+            {working.map((v) => (
+              <TodayRow key={v.slug} video={v} where={where(v)} tone="busy" />
+            ))}
+          </ul>
+        </section>
+      )}
+      {paused.length > 0 && (
+        <details className="today-section today-paused">
+          <summary>
+            Not moving right now <span className="count count-quiet">{paused.length}</span>
+          </summary>
+          <ul className="list-rows">
+            {paused.map((v) => (
+              <TodayRow key={v.slug} video={v} where={where(v)} tone="quiet" />
+            ))}
+          </ul>
+        </details>
+      )}
+      {recent.length > 0 && data && (
+        <section className="today-section">
+          <h2>Recent {story ? "stories" : "videos"}</h2>
+          <VideoGrid videos={recent} all={data.projects} name="today-recent" />
+        </section>
+      )}
       {data && (
-        <ul className="list-rows">
-          {channels.map((c) => (
-            <li key={c.id}>
-              <Link to={`/c/${encodeURIComponent(c.slug)}`} className="list-row">
-                <span className="list-row-main">
-                  <span className="list-row-name">{c.name}</span>
-                  {c.description && <span className="muted small clamp">{c.description}</span>}
-                </span>
-                <span className="muted small">
-                  {c.projects === 1 ? "1 project" : `${c.projects} projects`} · {c.videos === 1 ? "1 video" : `${c.videos} videos`}
-                  {c.intro || c.outro ? ` · ${[c.intro && "intro", c.outro && "outro"].filter(Boolean).join(" and ")}` : ""}
-                </span>
-                <span aria-hidden="true" className="muted">›</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <section className="today-section">
+          <h2>{channels.length === 1 ? "Your channel" : "Your channels"}</h2>
+          <ul className="list-rows">
+            {channels.map((c) => (
+              <li key={c.id}>
+                <Link to={`/c/${encodeURIComponent(c.slug)}`} className="list-row">
+                  <span className="list-row-main">
+                    <span className="list-row-name">{c.name}</span>
+                    {c.description && <span className="muted small clamp">{c.description}</span>}
+                  </span>
+                  <span className="muted small">
+                    {c.projects === 1 ? "1 project" : `${c.projects} projects`} · {c.videos === 1 ? "1 video" : `${c.videos} videos`}
+                  </span>
+                  <span aria-hidden="true" className="muted">
+                    ›
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
+  );
+}
+
+/** One video on the Today page: its name, where it lives, what it needs, and the page that does it. */
+function TodayRow({ video, where, tone, action }: { video: TodayVideo; where: string; tone: "warn" | "busy" | "quiet"; action?: string }) {
+  const to = `/p/${encodeURIComponent(video.slug)}/${video.page}`;
+  return (
+    <li>
+      <Link to={to} className="list-row today-row">
+        <span className={`today-shape ${video.aspect === "9:16" ? "today-tall" : ""}`} aria-hidden="true" />
+        <span className="list-row-main">
+          <span className="list-row-name">{video.title}</span>
+          {where && <span className="muted small">{where}</span>}
+        </span>
+        <span className="today-what">
+          {tone === "busy" && <span className="spinner" />}
+          <Chip tone={tone}>{video.what}</Chip>
+        </span>
+        {action && <span className="btn btn-small">{action}</span>}
+      </Link>
+    </li>
   );
 }
 
@@ -355,7 +442,7 @@ function GroupPage({ slug, tab }: { slug: string; tab?: string }) {
         )}
       </PageBar>
       {moving && <MoveToChannel group={group.slug} name={group.name} current={data.channel.slug} channels={data.channels} onClose={() => setMoving(false)} onMoved={refresh} />}
-      <SideSection kicker="This project" title={group.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
+      <SideSection nested kicker="This project" title={group.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
       {editing && (
         <div className="project-head">
           <div className="form group-edit">
@@ -599,7 +686,7 @@ function ChannelPage({ slug, tab }: { slug: string; tab?: string }) {
           </button>
         )}
       </PageBar>
-      <SideSection kicker="This channel" title={channel.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
+      <SideSection nested kicker="This channel" title={channel.name} groups={[{ items: tabs.map((t) => ({ to: `${base}/${t.id}`, name: t.name, on: t.id === current, count: t.count, quiet: true })) }]} />
       {editing && (
         <div className="project-head">
           <div className="form group-edit">

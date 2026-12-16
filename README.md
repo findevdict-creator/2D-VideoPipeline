@@ -28,6 +28,8 @@ npm run studio -- --runner mock
 
 `setup:manim` is only needed for scenes of type `manim`. It needs Python 3.11 or later, creates `.venv-manim/`, installs [Manim Community](https://www.manim.community/) and draws a test scene. On Windows and macOS it usually needs nothing else. On Linux, Manim's text drawing is built from source, so install a compiler and Pango first: `sudo apt install build-essential python3-dev pkg-config libcairo2-dev libpango1.0-dev`. Without Manim the studio works as before and simply does not offer that scene type. Equations are typeset when LaTeX is installed ([MiKTeX](https://miktex.org/download) on Windows, MacTeX on macOS, `texlive` on Linux); without it they are shown as plain text in the video's font, such as a² + b² = c², and the scene's check says so.
 
+The studio opens on **Today**: what is waiting for you (an outline to read, scenes to watch), what Claude is working on, and your most recent videos, each row leading straight to the page that needs you. Your channels are listed under them.
+
 Once the studio is open, **Set-up check** in the sidebar shows what this computer has (Claude, the voice, Blender, Manim, sound effects, photo search, rendering), what each one unlocks, and the command that sets up what is missing.
 
 On Windows, check that `claude --version` prints a version in the same terminal. If Claude Code is installed but not on your PATH, set `CLAUDE_BIN` to its full path, for example `$env:CLAUDE_BIN = "C:\Users\you\.local\bin\claude.exe"` in PowerShell.
@@ -123,7 +125,7 @@ There is one menu: the sidebar. Each stage has its own page, the steps at the to
 
 ### Putting a video away, or deleting it
 
-At the top of a video's page, **More** holds **Archive** and **Delete for good**. **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the home page, where each can be restored. **Delete for good** removes the video, with its plan, scenes, renders, exports and files, and asks first in the studio's own window. A long video's Shorts are part of it: archiving it puts them away with it, restoring it brings them back, and deleting it deletes them too, after naming them. A Short can also be archived or deleted by itself. Neither works while Claude or a render is busy with the video or one of its Shorts.
+At the top of a video's page, **More** holds **Activity** (what Claude did on the video, run by run), **Move to another project**, **Archive** and **Delete for good**. **Archive** puts the video away: it is kept whole and leaves your lists. Archived videos are listed at the bottom of the first channel's page, where each can be restored. **Delete for good** removes the video, with its plan, scenes, renders, exports and files, and asks first in the studio's own window. A long video's Shorts are part of it: archiving it puts them away with it, restoring it brings them back, and deleting it deletes them too, after naming them. A Short can also be archived or deleted by itself. Neither works while Claude or a render is busy with the video or one of its Shorts.
 
 ### Long videos, chapter by chapter
 
