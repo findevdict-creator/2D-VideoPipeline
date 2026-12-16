@@ -36,6 +36,7 @@ from toon import flat_material
 SIZES = ("wide", "full", "medium", "close")
 TILT = {"wide": 12.0, "full": 8.0, "medium": 4.0, "close": 2.0}
 FACINGS = {"front": 0.0, "right": 90.0, "left": -90.0, "back": 180.0}
+SEATED_BONES = ("Root", "Hips", "Thigh", "Shin", "Foot")
 BLEND = 5  # frames a look takes to settle in
 
 
@@ -120,6 +121,7 @@ class Actor3D:
         self._at = Vector((0, 0, 0))
         self._yaw = 0.0
         self._looks: list[tuple[int, str]] = []
+        self._seats: list[tuple[int, bool]] = []
         self._plays: list[dict] = []
         self._holds: list[dict] = []
         self._gaze: list[tuple[int, float]] = []
@@ -185,7 +187,9 @@ class Actor3D:
         self.sitting = True
         self._apply()
         self._key(frame)
-        self._looks.append((max(0, frame - max(1, round(over * self.stage.fps))) if frame > 0 else 0, "sit"))
+        start = max(0, frame - max(1, round(over * self.stage.fps))) if frame > 0 else 0
+        self._looks.append((start, "sit"))
+        self._seats.append((start, True))
         return self
 
     def stand(self, at=0, over: float = 0.4):
@@ -195,7 +199,9 @@ class Actor3D:
         self.sitting = False
         self._apply()
         self._key(frame)
-        self._looks.append((max(0, frame - max(1, round(over * self.stage.fps))), "rest"))
+        start = max(0, frame - max(1, round(over * self.stage.fps)))
+        self._looks.append((start, "rest"))
+        self._seats.append((start, False))
         return self
 
     def _facing(self, facing, cheat: float | None = None) -> float:
@@ -348,7 +354,19 @@ class Actor3D:
 
     # --- written at the end ---
 
+    def _seated(self, frame: int) -> bool:
+        state = False
+        for f, seated in sorted(self._seats, key=lambda x: x[0]):
+            if f <= frame:
+                state = seated
+        return state
+
     def _pose_of(self, name: str) -> dict[str, tuple[Quaternion, Vector]]:
+        if name.startswith("sit+"):
+            # A look taken while sitting keeps the legs and hips on the seat.
+            out = self._pose_of("sit")
+            out.update({b: v for b, v in self._pose_of(name[4:]).items() if not b.startswith(SEATED_BONES)})
+            return out
         out = {}
         for bone, values in (self.rig_card.get("poses") or {}).get(name, {}).items():
             if self.armature is not None and bone in self.armature.pose.bones:
@@ -386,6 +404,7 @@ class Actor3D:
         frames = range(last + 1)
         bones = [b.name for b in rig.data.bones]
         looks = sorted(self._looks, key=lambda x: x[0])
+        looks = [(f, name if name == "sit" or not self._seated(f) else "sit" if name == "rest" else f"sit+{name}") for f, name in looks]
         poses = {name: self._pose_of(name) for _, name in looks}
         identity = (Quaternion(), Vector())
 
