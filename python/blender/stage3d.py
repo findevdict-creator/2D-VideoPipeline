@@ -738,7 +738,7 @@ class Stage3D(Studio):
             mid = sum(everyone_points, Vector()) / len(everyone_points)
             tilt = TILT[size]
             # How tall the frame is, in metres where they stand: enough for the size asked, and for everyone side by side.
-            h = {"wide": max(tall * 2.4, (span + tall * 1.4) / self.aspect), "full": max(tall * 1.3, (span + tall * 0.7) / self.aspect), "medium": max(whole * 0.62, (span + whole * 0.5) / self.aspect), "close": max(whole * 0.34, (span + whole * 0.3) / self.aspect)}[size if actors else "wide"]
+            h = {"wide": max(tall * 2.4, (span + tall * 1.4) / self.aspect), "full": max(tall * 1.3, (span + tall * 0.7) / self.aspect), "medium": max(whole * 0.62, (span + whole * 0.5) / self.aspect), "close": max(whole * 0.34, (span + whole * 0.4) / self.aspect)}[size if actors else "wide"]
             if size in ("wide", "full") or not actors:
                 # The ground sits on the lower third line, clear of the captions.
                 cz = base + h * (0.5 - max(0.2, self.caption_strip + 0.08)) if size == "wide" or not actors else max(base + h * 0.5 - h * max(0.12, self.caption_strip + 0.04), (base + top) / 2)
@@ -756,17 +756,24 @@ class Stage3D(Studio):
 
         # A wall or a seat between the camera and who it films: look for the nearest angle with a clear view,
         # and if there is none, step in front of what is in the way and widen the lens to keep the framing.
+        # What must be seen is each figure's face; with nobody on, the middle of the frame.
+        subjects = [p.point("head") for p in everyone] if everyone and not (width is not None and centre is not None) else [target]
+
+        def seen(pos: Vector) -> bool:
+            return all(self._clearance(point, pos) >= (pos - point).length * 0.97 for point in subjects)
+
         position = place(angle)
         full = (position - target).length
-        if self._clearance(target, position) < full * 0.97:
+        if not seen(position):
             for step in (10, -10, 20, -20, 30, -30, 45, -45, 60, -60, 75, -75):
                 trial = place(angle + step)
-                if self._clearance(target, trial) >= full * 0.97:
+                if seen(trial):
                     self.notes_camera.append(f"The view at frame {frame} was blocked by the set from {angle:g} degrees, so the camera stands at {angle + step:g}.")
                     position = trial
                     break
             else:
-                clear = self._clearance(target, position)
+                clear = min(self._clearance(point, position) + (point - target).length for point in subjects)
+                clear = min(clear, full)
                 lens = max(12.0, lens * clear / full)
                 position = target + (position - target).normalized() * clear
                 self.notes_camera.append(f"The view at frame {frame} is blocked by the set from every side, so the camera stands close with a wide lens. Try another angle, or a spot with room around it.")
