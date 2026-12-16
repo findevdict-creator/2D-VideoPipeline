@@ -121,8 +121,9 @@ function DrawCast({ snap }: { snap: Snapshot }) {
       ) : (
         <div className="form">
           <p className="muted small">
-            Claude draws it with Grease Pencil in the video's look, with eyes that blink, a mouth that follows its lines, and a few poses and expressions. It joins the cast with its sheet of drawings, and waits for your approval like a file you
-            added.
+            {snap.project.settings.cartoon?.cast === "3d"
+              ? "Claude builds it in 3D from simple shapes in the video's look, with a skeleton, eyes that blink, a jaw that follows its lines, and a few poses and moves. It joins the cast with its sheet of turnarounds and poses, and waits for your approval like a file you added."
+              : "Claude draws it with Grease Pencil in the video's look, with eyes that blink, a mouth that follows its lines, and a few poses and expressions. It joins the cast with its sheet of drawings, and waits for your approval like a file you added."}
           </p>
           {parts.length > 0 && (
             <label>
@@ -222,6 +223,8 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
     };
   }, [asset.id, asset.sha256]);
   const whole = sheet?.pictures.find((p) => !p.layer);
+  const is3d = card?.form === "3d";
+  const looks = card ? (is3d ? Object.keys(card.rig?.poses ?? {}) : Object.keys(card.looks)) : [];
   const problems = drawing.problems;
   const voiceName = (id: string) => snap.voices.clones.find((c) => c.id === id || c.chatterboxId === id)?.name ?? snap.voices.list.find((v) => v.id === id)?.name ?? id;
   return (
@@ -236,7 +239,8 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
             {card && <Chip>{ROLES[card.role]}</Chip>}
             {card?.approved ? <Chip tone="good">Approved</Chip> : <Chip tone="warn">Not approved yet</Chip>}
             {asset.fromShared && <Chip>Shared in the project</Chip>}
-            {drawing.drawn && <Chip tone="busy">Drawn by Claude</Chip>}
+            {is3d && <Chip>3D</Chip>}
+            {drawing.drawn && <Chip tone="busy">{is3d ? "Built by Claude" : "Drawn by Claude"}</Chip>}
           </div>
           <span className="muted small">
             {drawing.drawn ? `Version ${drawing.drawn.version}${drawing.drawn.from ? `, drawn after the shared part ${drawing.drawn.from}` : ""}` : asset.label} · saved with Blender {drawing.blender}
@@ -252,16 +256,16 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
               )}
               {card.role === "character" && (
                 <li>
-                  <strong>Lip-sync</strong> {card.mouth ? `${Object.keys(card.mouth.shapes).length} of 9 mouth shapes, on the layer “${card.mouth.layer}”` : "no mouth drawings named, so its mouth does not move"}
+                  <strong>Lip-sync</strong> {is3d ? (card.rig?.mouth ? `its ${card.rig.mouth.kind === "rotate" ? "jaw" : "mouth"} opens with the words` : "no mouth, so it does not talk") : card.mouth ? `${Object.keys(card.mouth.shapes).length} of 9 mouth shapes, on the layer “${card.mouth.layer}”` : "no mouth drawings named, so its mouth does not move"}
                 </li>
               )}
               {card.role === "character" && (
                 <li>
-                  <strong>Blinks</strong> {card.blink ? "yes" : "no"}
+                  <strong>Blinks</strong> {(is3d ? card.rig?.blink : card.blink) ? "yes" : "no"}
                 </li>
               )}
               <li>
-                <strong>Looks</strong> {Object.keys(card.looks).length ? Object.keys(card.looks).join(", ") : "none"}
+                <strong>{is3d ? "Poses" : "Looks"}</strong> {looks.length ? looks.join(", ") : "none"}
               </li>
               <li>
                 <strong>Animations</strong> {Object.keys(card.moves).length ? Object.keys(card.moves).join(", ") : "none"}
@@ -306,12 +310,12 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
             )}
             {drawing.drawn && (
               <button className="btn" disabled={changing} onClick={() => setAsking(!asking)}>
-                {changing ? "Claude is drawing it again…" : "Ask for a change"}
+                {changing ? (card?.form === "3d" ? "Claude is building it again…" : "Claude is drawing it again…") : "Ask for a change"}
               </button>
             )}
             {sheet && sheet.pictures.length > 1 && (
               <button className="btn btn-quiet" onClick={() => setShowAll(!showAll)}>
-                {showAll ? "Hide the drawings" : `Show all ${sheet.pictures.length - 1} drawings`}
+                {showAll ? (card?.form === "3d" ? "Hide the sheets" : "Hide the drawings") : card?.form === "3d" ? `Show all ${sheet.pictures.length - 1} sheets` : `Show all ${sheet.pictures.length - 1} drawings`}
               </button>
             )}
             <span className="grow" />
@@ -354,6 +358,19 @@ function CastMember({ asset, snap }: { asset: Asset; snap: Snapshot }) {
 /** Every drawing of every layer that swaps, with the frame it is on and what the card uses it for. */
 function Sheet({ sheet, card }: { sheet: CastSheet; card: CastCard | null }) {
   const layers = [...new Set(sheet.pictures.flatMap((p) => (p.layer ? [p.layer] : [])))];
+  if (card?.form === "3d")
+    return (
+      <div className="cast-sheet">
+        <div className="cast-tiles">
+          {sheet.pictures.slice(1).map((p) => (
+            <figure key={p.url ?? p.caption} className="cast-tile">
+              {p.url && <img src={p.url} alt={p.caption} loading="lazy" />}
+              <figcaption>{p.caption}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    );
   const use = (layer: string, frame: number) => {
     const uses: string[] = [];
     if (card?.mouth?.layer === layer) for (const [shape, f] of Object.entries(card.mouth.shapes)) if (f === frame) uses.push(`mouth ${shape}`);
@@ -509,7 +526,7 @@ function CardEditor({ asset, drawing, card, sheet, snap, onDone }: { asset: Asse
         <textarea rows={2} maxLength={600} value={c.description} onChange={(e) => set({ description: e.target.value })} />
       </label>
 
-      {character && (
+      {character && c.form !== "3d" && (
         <fieldset>
           <legend>Mouth, for lip-sync</legend>
           <div className="row wrap">
@@ -576,7 +593,7 @@ function CardEditor({ asset, drawing, card, sheet, snap, onDone }: { asset: Asse
         </fieldset>
       )}
 
-      {c.role !== "set" && (
+      {c.role !== "set" && c.form !== "3d" && (
         <fieldset>
           <legend>Looks: poses and expressions a shot can ask for</legend>
           {looks.map((row, i) => (

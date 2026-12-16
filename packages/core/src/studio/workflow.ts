@@ -300,7 +300,7 @@ export class Orchestrator {
     const request = {
       run,
       project,
-      systemPrompt: systemPrompt(run.targetKind, { ...(castRequest ? { castDraw: true } : {}), story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story", ...runStyle(studio, project, run) }),
+      systemPrompt: systemPrompt(run.targetKind, { ...(castRequest ? { castDraw: true, ...(castRequest.form === "3d" ? { cast3d: true } : {}) } : project.settings.cartoon.cast === "3d" && (run.targetKind === "scene" || run.targetKind === "chapter") ? { cast3d: true } : {}), story: project.mode === "story", fromScript: run.targetKind === "chapter" && approvedScript(studio, project.id) !== undefined, drawThumbnail: project.settings.thumbnail.draw, short: project.aspect === "9:16" || Boolean(project.shortOf), ownScript: own && project.mode !== "story", ...runStyle(studio, project, run) }),
       // A run the studio's closing cut short is told so, and looks at what it already saved before going on.
       prompt: (run.payload.continued ? AFTER_CLOSE : "") + task + briefing,
       cwd,
@@ -987,7 +987,7 @@ export class Orchestrator {
    * description, or after one of the video's shared 2D parts. It joins the cast as a card that
    * waits for the person's approval, like a drawing they added themselves.
    */
-  drawCast(projectId: string, input: { name: string; role?: string; brief: string; from?: string }): AgentRun {
+  drawCast(projectId: string, input: { name: string; role?: string; brief: string; from?: string; form?: "drawn" | "3d" }): AgentRun {
     const { studio } = this;
     const project = getProject(studio, projectId);
     if (project.kind !== "video") throw new Error("A cast member is drawn inside a video. Open a video and draw it there.");
@@ -1002,7 +1002,9 @@ export class Orchestrator {
     const brief = input.brief.trim() || (from ? `${from.name} as it looks in the 2D scenes: ${from.brief}` : "");
     if (brief.length < 10) throw new Error("Say who or what it is in a sentence or two: how it looks, what it wears, what it is like.");
     if (findCast(studio, projectId, name)) throw new Error(`This video already has a cast member called ${name}. Choose another name, or ask for a change to that one.`);
-    return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "build", cast: { name, role, brief, ...(from ? { from: from.name } : {}) } }, () => {
+    // The video's setting decides how its cast is made, unless the person asked for one way.
+    const form = input.form ?? project.settings.cartoon.cast;
+    return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "build", cast: { name, role, brief, ...(from ? { from: from.name } : {}), ...(form === "3d" ? { form } : {}) } }, () => {
       studio.emit("cast.changed", { projectId });
     });
   }
@@ -1049,7 +1051,7 @@ export class Orchestrator {
     const can = castDrawing(studio);
     if (!can.ready) throw new Error(can.why ?? "Blender is not set up.");
     const name = cardOf(asset)?.name ?? drawn.name;
-    return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "revise", notes: notes.trim(), cast: { name, role: drawn.role, brief: drawn.brief, ...(drawn.from ? { from: drawn.from } : {}) } }, () => {
+    return this.startRun({ projectId, kind: "foundation", targetId: castTarget(name), task: "revise", notes: notes.trim(), cast: { name, role: drawn.role, brief: drawn.brief, ...(drawn.from ? { from: drawn.from } : {}), ...(drawn.form === "3d" ? { form: "3d" as const } : {}) } }, () => {
       studio.emit("cast.changed", { projectId });
     });
   }

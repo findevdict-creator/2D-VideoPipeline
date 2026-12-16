@@ -42,5 +42,11 @@ export const CARTOON_EXAMPLE = path.join(BLENDER_DIR, "example_cartoon.py");
 /** How Claude draws a Grease Pencil cast member, and an example of one. */
 export const DRAWING_README = path.join(BLENDER_DIR, "DRAWING.md");
 export const DRAWING_EXAMPLE = path.join(BLENDER_DIR, "example_drawing.py");
+/** How 3D cast members are built (pipeline_puppet.py), and an example of one. */
+export const PUPPET_README = path.join(BLENDER_DIR, "PUPPETS.md");
+export const PUPPET_EXAMPLE = path.join(BLENDER_DIR, "example_puppet.py");
+/** How a cartoon shot is staged with a 3D cast (stage3d.py), and an example of one. */
+export const CARTOON3D_README = path.join(BLENDER_DIR, "CARTOON3D.md");
+export const CARTOON3D_EXAMPLE = path.join(BLENDER_DIR, "example_cartoon3d.py");
 /** How the studio writes a story: a cartoon with a cast, a screenplay and shots. */
 export const STORY_GUIDE = path.join(LIB_DIR, "guides", "story.md");

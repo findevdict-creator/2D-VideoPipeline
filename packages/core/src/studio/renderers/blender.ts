@@ -34,7 +34,7 @@ let helperHashCache: string | undefined;
 export function blenderHelperHash(): string {
   if (helperHashCache) return helperHashCache;
   const hash = createHash("sha1");
-  for (const name of ["pipeline_blender.py", "pipeline_flat.py", "studio_blender.py", "scene_check.py", "pipeline_asset.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
+  for (const name of ["pipeline_blender.py", "pipeline_flat.py", "studio_blender.py", "scene_check.py", "pipeline_asset.py", "toon.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
   return (helperHashCache = hash.digest("hex").slice(0, 16));
 }
 
@@ -265,6 +265,11 @@ export class BlenderRenderer implements Renderer {
     return blenderStatus(studio.config).why;
   }
 
+  /** How Blender renders this scene: the person's settings for the engine and the quality. */
+  protected settingsFor(ctx: RenderContext, engine: BlenderEngine, final: boolean) {
+    return renderSettings(ctx.settings.three.blender, engine, final);
+  }
+
   protected source(ctx: RenderContext): string | undefined {
     return ctx.sourceFile && fs.existsSync(ctx.sourceFile) ? fs.readFileSync(ctx.sourceFile, "utf8") : undefined;
   }
@@ -344,7 +349,7 @@ export class BlenderRenderer implements Renderer {
     if (!status.available) throw new Error(status.why!);
     const b = ctx.settings.three.blender;
     const engine = this.engineOf(ctx);
-    const settings = renderSettings(b, engine, final);
+    const settings = this.settingsFor(ctx, engine, final);
     const { dir, dataFile, key } = this.prepare(ctx, code);
     const share = final ? b.resolutionPercent / 100 : 1;
     const width = even(ctx.project.width * scale * share);

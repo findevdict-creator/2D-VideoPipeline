@@ -18,7 +18,13 @@ Jobs:
                                        draw the pictures a character is approved from (needs a graphics card, as Eevee does)
   {"mode": "gp-draw", "source", "name", "role", "palette"?, "look"?, "blend"}
                                        run a drawing's build(d) (see gp_draw), save it as a .blend file, and read it back as gp-inspect does
-A "check" or "render" job with "kind": "cartoon" builds the scene on the flat stage of cartoon.py.
+  {"mode": "puppet-build", "source", "name", "role", "palette"?, "look"?, "blend"}
+                                       run a 3D cast member's build(c) (see pipeline_puppet), save it as a .blend file, and read it back
+  {"mode": "puppet-inspect", "file"}   what a 3D cast member's file holds: its skeleton, size and moves
+  {"mode": "puppet-sheet", "file", "card", "outDir", "size"?, "engine"?}
+                                       draw the pictures a 3D cast member is approved from: four sides, each pose, the mouth open
+A "check" or "render" job with "kind": "cartoon" builds the scene on the flat stage of cartoon.py, or, when its
+cast is made of 3D cast members, on the 3D stage of stage3d.py.
 "data" is the path of the scene's data file (see pipeline_blender). While rendering, a line
 "STUDIO_PROGRESS <done> <total>" is written after each frame.
 """
@@ -173,6 +179,11 @@ def load_build(source: Path):
     return module.build
 
 
+def is_3d(data: dict) -> bool:
+    """Whether a cartoon shot's cast is made of 3D cast members, so it is staged in 3D."""
+    return any((entry.get("card") or {}).get("form") == "3d" for entry in (data.get("cast") or {}).values())
+
+
 def build_scene(job: dict):
     """Read the code and build the scene. Returns (problems, scene, studio, data)."""
     import bpy
@@ -187,7 +198,12 @@ def build_scene(job: dict):
         return problems, None, None, data
     scene = new_scene(data)
     cartoon = job.get("kind") == "cartoon"
-    if cartoon:
+    in3d = cartoon and is_3d(data)
+    if in3d:
+        from stage3d import Stage3D
+
+        studio = Stage3D(data, data.get("assets") or {})
+    elif cartoon:
         from cartoon import Stage
 
         studio = Stage(data, data.get("assets") or {})
@@ -201,6 +217,11 @@ def build_scene(job: dict):
             notes += studio.finish()
     except Exception as err:  # noqa: BLE001 - every error in the scene's own code is reported the same way
         return [scene_error(err, source)], None, None, data
+    if in3d:
+        if not any(o.type == "MESH" and not o.name.endswith("-shadow") for o in scene.objects):
+            return ["The shot has nothing to show: build() put no set and no character on the stage. Use s.set() and s.actor()."], None, None, data
+        studio.notes = notes
+        return [], scene, studio, data
     if cartoon:
         if not any(o.type == "GREASEPENCIL" for o in scene.objects):
             return ["The scene has nothing to show: build() put no set and no character on the stage. Use s.set() and s.actor()."], None, None, data
@@ -246,7 +267,7 @@ def check(job: dict) -> dict:
         if obj.type == "MESH":
             triangles += sum(max(1, len(p.vertices) - 2) for p in obj.data.polygons)
 
-    if job.get("kind") == "cartoon":
+    if job.get("kind") == "cartoon" and not is_3d(data):
         triangles = sum(len(f.drawing.strokes) for o in scene.objects if o.type == "GREASEPENCIL" for l in o.data.layers for f in l.frames if f.drawing)
     anchors = {}
     cue_frames = [(c["id"], int(c["startFrame"])) for c in data["cues"]] or [("start", 0)]
@@ -273,10 +294,15 @@ def render(job: dict) -> dict:
     last = data["durationInFrames"] - 1
     frames = [max(0, min(last, int(f))) for f in job["frames"]] if job.get("frames") else list(range(last + 1))
     started = time.time()
+    graded = getattr(studio, "graded", None)
+    if graded:
+        from toon import apply_grade
     for done, frame in enumerate(frames, start=1):
         scene.frame_set(frame)
         scene.render.filepath = str(out / f"f{frame:05d}.png")
         bpy.ops.render.render(write_still=True)
+        if graded and (out / f"f{frame:05d}.png").exists():
+            apply_grade(str(out / f"f{frame:05d}.png"), *graded)
         sys.stdout.write(f"\nSTUDIO_PROGRESS {done} {len(frames)}\n")
         sys.stdout.flush()
     missing = [f for f in frames if not (out / f"f{f:05d}.png").exists()]
@@ -377,6 +403,40 @@ def draw_cast(job: dict) -> dict:
     return {"ok": True, "drawn": hints, "warnings": warnings, "info": info}
 
 
+def build_puppet(job: dict) -> dict:
+    """Run a 3D cast member's build(c) in an empty file and save it. Nothing is written when the code fails."""
+    import bpy
+    from pipeline_puppet import Kit, inspect_puppet
+
+    source = Path(job["source"])
+    code = source.read_text(encoding="utf8")
+    problems = [
+        text.replace("build(a)", "build(c)").replace("the kit: def build(a):", "the kit: def build(c):").replace("to build the asset", "to build it")
+        for text in check_source(code, None, subject="asset")
+    ]
+    if problems:
+        return {"ok": False, "problems": problems}
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 24
+    kit = Kit(job["name"], job.get("role") or "character", job.get("palette") or {}, job.get("look") or "")
+    try:
+        load_build(source)(kit)
+    except Exception as err:  # noqa: BLE001 - every error in the figure's own code is reported the same way
+        return {"ok": False, "problems": [scene_error(err, source)]}
+    problems, warnings, hints = kit.finish()
+    if problems:
+        return {"ok": False, "problems": problems, "warnings": warnings}
+    blend = Path(job["blend"])
+    blend.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True, copy=True)
+    if not blend.exists():
+        return {"ok": False, "problems": ["Blender built it but could not save the file."]}
+    info = inspect_puppet(str(blend))
+    info.pop("ok", None)
+    return {"ok": True, "built": hints, "warnings": warnings, "info": info}
+
+
 def probe() -> dict:
     try:
         import bpy
@@ -429,6 +489,16 @@ def main() -> None:
             answer(inspect_file(job["file"]))
         elif mode == "gp-draw":
             answer(draw_cast(job))
+        elif mode == "puppet-build":
+            answer(build_puppet(job))
+        elif mode == "puppet-inspect":
+            from pipeline_puppet import inspect_puppet
+
+            answer(inspect_puppet(job["file"]))
+        elif mode == "puppet-sheet":
+            from stage3d import render_sheet
+
+            answer(render_sheet(job))
         elif mode == "gp-sheet":
             from cartoon import render_sheet
 

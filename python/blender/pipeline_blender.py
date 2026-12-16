@@ -23,6 +23,7 @@ import bpy
 from mathutils import Vector
 
 from pipeline_flat import FlatKit
+from toon import GRADES, add_outline, make_toon, toon_material, toon_paint
 
 PALETTE_KEYS = ("background", "surface", "primary", "secondary", "accent", "text")
 
@@ -69,6 +70,8 @@ class Studio(FlatKit):
         self._assets = assets
         self._anchors: dict[str, object] = {}
         self._materials = 0
+        # The colour grade every frame is given after it is rendered: (name, strength, vignette), or None.
+        self.graded: tuple[str, float, float] | None = None
         self.scene = bpy.context.scene
         self.camera = self._make_camera()
         self.target = self._make_target()
@@ -128,6 +131,34 @@ class Studio(FlatKit):
                 o.data.materials.clear()
                 o.data.materials.append(mat)
         return mat
+
+    # ---------- The cartoon look ----------
+
+    def toon(self, colour: str | tuple = "primary", shades: int = 2, shadow: float | None = None):
+        """A flat cartoon material: one colour in two (or three) bands of shade, needing no lights."""
+        return toon_material(self.colour(colour), shades=shades, shadow=shadow)
+
+    def toon_paint(self, obj, colour: str | tuple = "primary", outline: float = 0.012, shades: int = 2):
+        """Give an object and everything under it a toon material and an ink outline (`outline=0` for none)."""
+        return toon_paint(obj, self.colour(colour), outline=outline, shades=shades)
+
+    def outline(self, obj, thickness: float = 0.012, colour: str | tuple | None = None):
+        """An ink line around a mesh, `thickness` in metres."""
+        return add_outline(obj, thickness, self.colour(colour) if colour is not None else (0.018, 0.014, 0.016, 1.0))
+
+    def cartoon_look(self, outline: float = 0.012):
+        """Turn every mesh in the scene so far into the cartoon look: toon shading of its own colour and an ink line."""
+        make_toon([o for o in self.scene.objects if o.type == "MESH" and not o.name.startswith("studio-ground")], outline)
+
+    def grade(self, name: str = "sepia", strength: float = 1.0, vignette: float = 0.0):
+        """
+        Change the colours of the whole scene after it is drawn: "sepia", "mono" (black and
+        white), "faded", "warm", "cool" or "night". `strength` from 0 to 1; `vignette` darkens
+        the corners (0.3 is gentle). For a flashback, a memory, or another time.
+        """
+        if name not in GRADES:
+            raise ValueError(f'There is no grade "{name}". Use one of: {", ".join(GRADES)}.')
+        self.graded = (name, float(strength), float(vignette))
 
     # ---------- The set ----------
 

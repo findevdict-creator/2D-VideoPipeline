@@ -15,7 +15,8 @@ const NO_CARD = "Grease Pencil is drawn by Blender's Eevee, which needs a graphi
 
 /**
  * A cartoon shot: the person's Grease Pencil drawings on a flat stage, written in Python
- * as scene.py against python/blender/cartoon.py. It is a Blender scene in every other
+ * as scene.py against python/blender/cartoon.py; or, when the cast is 3D, figures with
+ * skeletons on a 3D set, against python/blender/stage3d.py. It is a Blender scene in every other
  * way: rendered to frames without a window, then given the same captions, labels and
  * entrance as every other clip. Grease Pencil is always drawn by Eevee.
  */
@@ -33,12 +34,28 @@ export class CartoonRenderer extends BlenderRenderer {
   protected override helperHash(): string {
     if (helperHashCache) return helperHashCache;
     const hash = createHash("sha1");
-    for (const name of ["pipeline_blender.py", "pipeline_flat.py", "studio_blender.py", "scene_check.py", "cartoon.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
+    for (const name of ["pipeline_blender.py", "pipeline_flat.py", "studio_blender.py", "scene_check.py", "cartoon.py", "toon.py", "stage3d.py", "pipeline_puppet.py"]) hash.update(name).update(fs.readFileSync(path.join(BLENDER_DIR, name)));
     return (helperHashCache = hash.digest("hex").slice(0, 16));
   }
 
-  protected override engineOf(): BlenderEngine {
-    return "eevee";
+  /** Whether the shot is acted by a 3D cast, and so staged in 3D. */
+  private in3d(ctx: RenderContext): boolean {
+    return this.cast(ctx).members.some((m) => m.card.form === "3d");
+  }
+
+  /** Grease Pencil is always drawn by Eevee. A 3D cast is drawn by Eevee where it works and by Cycles where it does not. */
+  protected override engineOf(ctx: RenderContext): BlenderEngine {
+    return this.in3d(ctx) && !eeveeWorks(ctx.studio.config) ? "cycles" : "eevee";
+  }
+
+  /**
+   * The cartoon look is flat colour that needs no light, so a 3D cast renders well with few
+   * samples and no denoising (which would soften the ink lines), whatever the 3D settings say.
+   */
+  protected override settingsFor(ctx: RenderContext, engine: BlenderEngine, final: boolean) {
+    const base = super.settingsFor(ctx, engine, final);
+    if (!this.in3d(ctx)) return base;
+    return { ...base, samples: Math.min(base.samples, engine === "cycles" ? (final ? 24 : 8) : final ? 32 : 8), denoise: false, maxBounces: 2, motionBlur: false, colour: "standard" as const };
   }
 
   /** The lines of the shot as its recording has them. */
@@ -48,7 +65,7 @@ export class CartoonRenderer extends BlenderRenderer {
   }
 
   /** Everyone the shot names, with who is missing or not approved yet. */
-  private cast(ctx: RenderContext): { members: CastMember[]; problems: string[] } {
+  protected cast(ctx: RenderContext): { members: CastMember[]; problems: string[] } {
     const spec = ctx.version.spec;
     const names = spec.type === "cartoon" ? spec.cast : [];
     const members: CastMember[] = [];
@@ -67,6 +84,8 @@ export class CartoonRenderer extends BlenderRenderer {
       else if (!member.card.approved) problems.push(`cast: the person has not approved ${member.card.name}'s card yet, so it cannot go on a stage.`);
       else members.push(member);
     }
+    const forms = new Set(members.map((m) => m.card.form));
+    if (forms.size > 1) problems.push(`cast: ${members.filter((m) => m.card.form === "3d").map((m) => m.card.name).join(", ")} ${members.filter((m) => m.card.form === "3d").length === 1 ? "is" : "are"} 3D and ${members.filter((m) => m.card.form !== "3d").map((m) => m.card.name).join(", ")} drawn: one shot is staged either flat or in 3D, so its cast is all drawn or all 3D.`);
     for (const line of this.lines(ctx)) {
       if (isNarrator(line.speaker)) continue;
       const member = findCast(ctx.studio, ctx.project.id, line.speaker);
@@ -92,7 +111,8 @@ export class CartoonRenderer extends BlenderRenderer {
   }
 
   override async check(ctx: RenderContext, notes: string[] = []): Promise<string[]> {
-    const why = this.unavailable(ctx.studio);
+    // A 3D cast needs only Blender; drawings need Eevee as well.
+    const why = this.in3d(ctx) ? blenderStatus(ctx.studio.config).why : this.unavailable(ctx.studio);
     if (why) return [`${why} Until then, this shot cannot be built.`];
     const { problems } = this.cast(ctx);
     if (problems.length) return problems;
@@ -103,6 +123,7 @@ export class CartoonRenderer extends BlenderRenderer {
     const base = await super.cacheInputs(ctx);
     // A cartoon is always drawn by Eevee, so the 3D engine setting and the Cycles settings do not decide its picture.
     const b = ctx.settings.three.blender;
+    if (this.in3d(ctx)) return { ...base, cast: this.cast(ctx).members.map((m) => [m.sha, m.card]) };
     return { ...base, engine: "eevee", settings: { eeveeSamples: b.eeveeSamples, eeveePreviewSamples: b.eeveePreviewSamples, resolutionPercent: b.resolutionPercent, motionBlur: b.motionBlur }, cast: this.cast(ctx).members.map((m) => [m.sha, m.card]) };
   }
 }

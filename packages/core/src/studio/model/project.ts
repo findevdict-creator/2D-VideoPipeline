@@ -259,6 +259,12 @@ export const ProjectSettingsSchema = z.object({
    * scenes, and only when the 3D engine is one of its own.
    */
   blenderOnly: z.boolean().default(false),
+  /**
+   * How the characters of cartoon shots are made: "drawn", flat Grease Pencil drawings on a
+   * flat stage; or "3d", figures built from simple shapes with a skeleton, in the cartoon look
+   * (toon shading and ink outlines), acted on a 3D set with a moving camera.
+   */
+  cartoon: z.object({ cast: z.enum(["drawn", "3d"]).default("drawn") }).prefault({}),
   /** 3D scenes: which engine draws them, and how Blender renders when it is the one. */
   three: z.object({ engine: z.enum(THREE_ENGINES).default("three"), blender: BlenderSettingsSchema.prefault({}) }).prefault({}),
   /** Picture quality of clips. For crf, lower is better and bigger. */

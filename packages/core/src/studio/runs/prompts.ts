@@ -1,4 +1,4 @@
-import { ASSET_EXAMPLE, ASSETS_README, BLENDER_EXAMPLE, BLENDER_README, CARTOON_EXAMPLE, CARTOON_README, DRAWING_EXAMPLE, DRAWING_README, STORY_GUIDE, DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
+import { ASSET_EXAMPLE, ASSETS_README, BLENDER_EXAMPLE, BLENDER_README, CARTOON_EXAMPLE, CARTOON_README, CARTOON3D_EXAMPLE, CARTOON3D_README, DRAWING_EXAMPLE, DRAWING_README, PUPPET_EXAMPLE, PUPPET_README, STORY_GUIDE, DESIGN_GUIDE, RETENTION_GUIDE, SHORTS_GUIDE, THUMBNAIL_GUIDE, LIB_EXAMPLE, LIB_EXAMPLE_3D, LIB_README, LIB_README_3D, MANIM_EXAMPLE, MANIM_README } from "../../paths.js";
 import { CHECK_NOTE_PREFIX, keepChecksNote } from "../checkRules.js";
 import { filmStyle, filmStyleBrief, isFilmStyle, type FilmStyle } from "../model/filmStyle.js";
 import type { Project } from "../store/projects.js";
@@ -49,7 +49,7 @@ ${PICTURE_RULES}`;
 
 /** The outline run of a video the person wrote the script for: it plans around their words and changes none of them. */
 /** How the Characters list is decided, for the script run and for the outline of the person's own script. */
-const CHARACTERS_RULE = `Call asset_list and cast_list first, and keep the name of anything the video already has. For each: a PascalCase name; its kind, "character" (a person, animal, mascot or anything that acts), "prop" (an object) or "set" (a place); what it is and does in the video; how it looks (shape or build, colours, clothes, size); for a character, its personality; and how it is made. "2d", a shared part drawn in code, is the usual way, and right for people, animals, mascots and recurring diagrams. "3d", a model built in Blender, only when project_get has "buildingModels" with canBuild true and the scene types include r3f or blender, for a real object made of simple shapes (a machine, a device, a vehicle, a building, a planet, a molecule) that is better understood in 3D, never realistic people, faces or animals; give its parts, the pieces scenes move by name, and its animations, the movements scenes play. "cast", a Grease Pencil cast member, only when project_get has "drawingCast" with canDraw true, for a character, set or prop that cartoon scenes stage; one the video already draws as a 2D part can be drawn after it with "after". Each thing is on the list once and made one way. Put on it only what truly comes back: a one-off is drawn in its own scene. The person approves the list and may change how each is made; the style guide, the 3D models, the cast and the shared parts are all made from it.`;
+const CHARACTERS_RULE = `Call asset_list and cast_list first, and keep the name of anything the video already has. For each: a PascalCase name; its kind, "character" (a person, animal, mascot or anything that acts), "prop" (an object) or "set" (a place); what it is and does in the video; how it looks (shape or build, colours, clothes, size); for a character, its personality; and how it is made. "2d", a shared part drawn in code, is the usual way, and right for people, animals, mascots and recurring diagrams. "3d", a model built in Blender, only when project_get has "buildingModels" with canBuild true and the scene types include r3f or blender, for a real object made of simple shapes (a machine, a device, a vehicle, a building, a planet, a molecule) that is better understood in 3D, never realistic people, faces or animals; give its parts, the pieces scenes move by name, and its animations, the movements scenes play. "cast", a cartoon cast member (drawn in Grease Pencil, or built in 3D in the cartoon look, as project_get's "drawingCast" says under "form"), only when project_get has "drawingCast" with canDraw true, for a character, set or prop that cartoon scenes stage; one the video already draws as a 2D part can be drawn after it with "after". Each thing is on the list once and made one way. Put on it only what truly comes back: a one-off is drawn in its own scene. The person approves the list and may change how each is made; the style guide, the 3D models, the cast and the shared parts are all made from it.`;
 
 const OUTLINE_FROM_OWN_SCRIPT = `Your job: the person wrote this video's script themselves. Plan the video around it. You do not rewrite it: every word of its narration is said as they wrote it, and the studio copies the text itself, so you never type the script out.
 
@@ -149,7 +149,7 @@ Components and characters import only from "@pipeline/lib", "remotion", "react" 
    - Set up and pay off. Whatever a later chapter's answer rests on, the viewer has met earlier. Every question the script raises is answered, and the ending answers the question the video opened with.
 4. Before you save, read the whole script from the first word to the last as the viewer will hear it. Check every join by reading the last sentence of one chapter and the first of the next together. Check it against the guide: each beat follows from the one before by "but" or "therefore", not "and then"; every chapter has a turn; every question is raised before it is answered. Then count words from the start: the stakes are inside the first 25, and no stretch of 110 words anywhere in the script passes without a new question or a reveal. Where one does, move a reveal there or cut the stretch.
 5. The characters. Decide every character, object and set that comes back in more than one scene, and save them as one list with characters_save. ${CHARACTERS_RULE}
-6. In the script, mark where they are seen, each on its own line under the paragraph, never inside the narration: under a paragraph that shows a 3D model, its name, [3D: HardDisk]; under a paragraph that should be a cartoon scene, acted on a flat stage, the cast it shows, [Cast: Pip, Meadow]. Descriptions belong in the list, not in these lines. A 2D part needs no line. These lines are not spoken.
+6. In the script, mark where they are seen, each on its own line under the paragraph, never inside the narration: under a paragraph that shows a 3D model, its name, [3D: HardDisk]; under a paragraph that should be a cartoon scene, acted by the cast on a stage, the cast it shows, [Cast: Pip, Meadow]. Descriptions belong in the list, not in these lines. A 2D part needs no line. These lines are not spoken.
 7. Save the list with characters_save, then the script with document_save (kind "script"). It tells you about how long each chapter runs; where one is far from its target, adjust and save the whole script again. A script that runs long is cut, starting with what is off the promise; it is never left long. When you are asked for a change, change what is asked and reread the joins on either side of it.
 
 ${NARRATION_RULES}`,
@@ -313,6 +313,22 @@ A cast member is a flat drawing in layers: a character, a prop or a set. Cartoon
 
 You cannot approve the drawing: the person looks at it and approves its card before any shot may use it.`;
 
+/** A foundation run that builds one 3D cast member, for cartoon shots staged in 3D. */
+const CAST_BUILD_3D = `Your job: build one 3D cast member, so cartoon shots can put it on a 3D stage. The task below says who or what it is.
+
+A 3D cast member is a figure made of simple shapes (balls, boxes, cylinders, rounded rods) in the cartoon look: flat bands of colour and an ink outline. A character's shapes hang on a skeleton, so shots can pose it, play its moves, open its mouth in time with its lines and make it blink; a set is a place with spots to stand or sit on; a prop is an object a character can hold. Shots only place and direct it; they never build anything. So what you build now is how it looks in every shot.
+
+1. Read the guide at ${PUPPET_README} from start to end, and the example at ${PUPPET_EXAMPLE}.
+2. Call project_get for the video's look and palette. Read the bible with document_read when there is one, for who this is and how they behave, and cast_list for the rest of the cast, so the new member is built in the same style and at a sensible size next to them. When the task names a shared part to build it after, read it with shared_get and look at its picture: build that same thing.
+3. Write it as a Python file with build(c), and save it with cast_draw. It runs the code in Blender and answers with problems to fix, or with pictures: four sides, each of its looks, partway through each move, and its face with the mouth open and the eyes shut.
+4. Look at every picture. Check: it reads at a glance as what it is, from the front and from the side; it stands on the ground, centred, facing the front; nothing floats, pokes through or comes apart in a pose; the eyes and mouth sit on the face; the mouth opens visibly and the eyes shut fully; each look shows what its name says. For a set: there is room around each spot to stand or sit, and nothing would block a camera in front of them. Fix and save again until it is right. Each save replaces the last.
+5. For a character, keep the standard skeleton's looks and moves, and add the looks and moves the brief and the script call for. Its card is filled in from what you build; you do not need cast_save unless a name or a description should change.
+
+You cannot approve it: the person looks at it and approves its card before any shot may use it.`;
+
+/** A story's shot, or an explainer's cartoon scene, when the cast is 3D: what changes in the shot builder's job. */
+const SCENE_3D_NOTE = `This video's cast is 3D: shots are staged on a 3D set with a camera that can go round the cast, as the stage guide at ${CARTOON3D_README} says, with the example at ${CARTOON3D_EXAMPLE}. Read that guide instead of the flat stage's. Seat characters on a set's seats with sitting=True, face whoever they talk to, frame with s.view() and s.cut() and their angle, and for a flashback or another time, give the shot a colour grade with s.grade("sepia").`;
+
 export function agentFor(kind: RunKind) {
   return AGENTS[kind].agent;
 }
@@ -444,23 +460,29 @@ export function systemPrompt(
     mixed?: MixedStyleOpts;
     /** The run draws one Grease Pencil cast member. */
     castDraw?: boolean;
+    /** The video's cartoon cast is 3D: the run builds one in 3D, or stages a shot with them. */
+    cast3d?: boolean;
   } = {},
 ): string {
   const notes = [isFilmStyle(opts.filmStyle) ? styleNote(kind, filmStyle(opts.filmStyle)) : undefined, opts.mixed ? mixedNote(kind, opts.filmStyle, opts.mixed) : undefined].filter(Boolean);
   const style = notes.length ? notes.join("\n\n") : undefined;
   const withStyle = (role: string) => (style ? `${role}\n\n${style}` : role);
+  const storyOpening = opts.cast3d ? STORY_COMMON_OPENING.replace("a cast the person drew themselves in Blender with Grease Pencil", "a cast of 3D cartoon figures built in Blender, by the person or by Claude").replace("it cannot draw", "it cannot build anything new in a shot") : STORY_COMMON_OPENING;
   if (opts.castDraw) {
-    const opening = opts.story ? STORY_COMMON_OPENING : COMMON.slice(0, COMMON.indexOf("\n"));
-    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), opening)}\n\n${withStyle(CAST_DRAW)}\n`;
+    const opening = opts.story ? storyOpening : COMMON.slice(0, COMMON.indexOf("\n"));
+    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), opening)}\n\n${withStyle(opts.cast3d ? CAST_BUILD_3D : CAST_DRAW)}\n`;
   }
   if (opts.story) {
     let role = STORY_AGENTS[kind] ?? (kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role);
+    if (opts.cast3d && kind === "scene") role = role.replace(`3. Read the stage guide at ${CARTOON_README} and the example at ${CARTOON_EXAMPLE}.`, `3. Read the stage guide at ${CARTOON3D_README} and the example at ${CARTOON3D_EXAMPLE}: this story's cast is 3D, staged on a 3D set.`).replace("never draw, recolour or stretch one, and do not touch its mouth or blinking", "never rebuild, recolour or stretch one, and do not touch its mouth or blinking");
+    if (opts.cast3d && kind === "scene") role += `\n\n${SCENE_3D_NOTE}`;
     if (STORY_NOTE[kind]) role += `\n\n${STORY_NOTE[kind]}`;
     if (opts.short && STORY_SHORT_NOTE[kind]) role += `\n\n${STORY_SHORT_NOTE[kind]}`;
-    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), STORY_COMMON_OPENING)}\n\n${withStyle(role)}\n`;
+    return `${COMMON.replace(COMMON.slice(0, COMMON.indexOf("\n")), storyOpening)}\n\n${withStyle(role)}\n`;
   }
   let role = kind === "outline" && opts.ownScript ? OUTLINE_FROM_OWN_SCRIPT : kind === "chapter" && opts.fromScript ? CHAPTER_FROM_SCRIPT : kind === "thumbnail" && opts.drawThumbnail ? THUMBNAIL_DRAWN : AGENTS[kind].role;
   if (opts.ownScript && kind === "bible") role += `\n\n${OWN_SCRIPT_BIBLE}`;
+  if (opts.cast3d && kind === "scene") role += `\n\nWhen your scene is of the type "cartoon": ${SCENE_3D_NOTE}`;
   if (opts.ownScript && kind === "chapter" && opts.fromScript) role += `\n\n${OWN_SCRIPT_CHAPTER}`;
   if (opts.short) {
     role = role.replace(NARRATION_RULES, NARRATION_RULES_SHORT);
@@ -534,6 +556,7 @@ export function taskPrompt(
         const after = c.from ? ` Draw it after the video's shared 2D part "${c.from}": read it with shared_get and look at its picture, and draw the same thing, so the cartoon shots show what the 2D scenes show.` : "";
         const what = `${c.role === "set" ? "a set" : c.role === "prop" ? "a prop" : "a character"} called "${c.name}"`;
         if (run.task === "revise" && notes) return `${video} Change ${what}, which you drew before. Read the code it was drawn from with cast_list, change what is asked, and save it with cast_draw under the same name. Shots already ask for its looks by name: keep every look it has; you may add new ones.\n\nWhat it is: ${c.brief}${after}\n\nThe person asks for this change:\n\n${notes}\n\nChange what they ask and keep everything else.`;
+        if (c.form === "3d") return `${video} Build ${what} as a 3D cast member, as the guide at ${PUPPET_README} says, and save it with cast_draw under that name.${after.replace("and draw the same thing", "and build the same thing")}\n\nWhat it is to be, as the person put it:\n\n${c.brief}`;
         return `${video} Draw ${what} with Grease Pencil and save it with cast_draw under that name.${after}\n\nWhat it is to be, as the person put it:\n\n${c.brief}`;
       }
       if (target.part && target.partKind === "model" && !target.partBuilt) {

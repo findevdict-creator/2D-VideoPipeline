@@ -56,12 +56,12 @@ import { generatedInfo, generateImage, IMAGE_ASPECTS, imageStatus } from "../ima
 import { addPhoto, PHOTO_ORIENTATIONS, photoInfo, photoStatus, searchPhotos } from "../photos.js";
 import { videoMaterial } from "../material.js";
 import { getResearch, lookOnly, ResearchInputSchema, saveResearch } from "../research.js";
-import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README } from "../../paths.js";
+import { ASSET_EXAMPLE, ASSETS_README, CARTOON_EXAMPLE, CARTOON_README, CARTOON3D_EXAMPLE, CARTOON3D_README } from "../../paths.js";
 import { builtFrom, findModelAsset, modelBuilding, modelOfAsset, modelPlan, saveModel, sceneModels, usableInScenes } from "../models3d.js";
 import { modelPictures } from "../renderers/modelPreview.js";
 import { castDrawing, drawCastMember, drawnFrom, castOfTarget } from "../castDraw.js";
 import { castPlan } from "../scriptCast.js";
-import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, mainObject, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
+import { CastCardSchema, cardOf, castSheetStrips, castSummary, drawingInfo, findCast, lineTimes, listCast, looksOf, mainObject, puppetOf, MOUTH_GUIDE, saveCard, type LineWord } from "../cartoon.js";
 import { isNarrator, linesText, NARRATOR } from "../model/scene.js";
 import { screenplayLines, screenplaySpoken } from "../script.js";
 import { pushSharedDetails } from "../store/groups.js";
@@ -104,7 +104,7 @@ export const SCENE_TYPE_GUIDE: Record<SceneType, string> = {
   manim: "Mathematical animation written in Python with Manim: equations, graphs, number lines and geometry that are drawn and transform step by step. For maths; anything else is easier as remotion-2d.",
   illustration: "One or more of the project's images with a slow camera move, labels and arrows on top. Needs an image asset.",
   footage: "A video clip from the project's assets, fitted to the narration, with labels on top. Needs a video asset.",
-  cartoon: "A cartoon shot staged from the person's Grease Pencil drawings: a set, characters that are placed, posed and moved, a 2D camera, and mouths that follow the spoken lines. Uses only the cast cast_list gives.",
+  cartoon: "A cartoon shot acted by the video's cast (cast_list): drawn in Grease Pencil on a flat stage with a 2D camera, or built in 3D in the cartoon look on a 3D set with a camera that goes round them. Characters are placed, posed and moved, and their mouths follow the spoken lines.",
 };
 
 /** What a Blender scene is for in a video made only in Blender: everything. */
@@ -246,8 +246,11 @@ function modelGuide(studio: ToolContext["studio"]) {
 function castGuide(studio: ToolContext["studio"], projectId: string) {
   const can = castDrawing(studio);
   const plan = castPlan(studio, projectId);
+  const form = getProject(studio, projectId).settings.cartoon.cast;
   return {
     canDraw: can.ready,
+    form,
+    formNote: form === "3d" ? "New cast members are built in 3D: figures of simple shapes with a skeleton, in the cartoon look, acted on a 3D set. Describe a character's build, colours and clothes in shapes that read in 3D." : "New cast members are drawn flat in Grease Pencil and acted on a flat stage.",
     note: can.ready
       ? 'Cartoon scenes stage the video\'s Grease Pencil cast, which Claude can draw. The script names each character, set or prop a cartoon scene shows on its own line under the paragraph, such as [Cast: Pip | character | how it looks and what it is like], or [Cast: BoneNeedle | character | after: BoneNeedle] to draw it after a shared 2D part. After the script is approved, each one the video does not have is drawn and waits for the person\'s approval before the cartoon scenes are built. cast_list has those it already has.'
       : `No cast member can be drawn: ${can.why} Cartoon scenes can only use the cast cast_list gives.`,
@@ -526,8 +529,9 @@ const tools: ToolDef<any>[] = [
           : {}),
         ...(scene.type === "cartoon"
           ? {
-              stageGuide: CARTOON_README,
-              exampleShot: CARTOON_EXAMPLE,
+              ...(listCast(studio, project.id).some((m) => m.card.approved && m.card.form === "3d")
+                ? { stageGuide: CARTOON3D_README, exampleShot: CARTOON3D_EXAMPLE, stage: "3d" }
+                : { stageGuide: CARTOON_README, exampleShot: CARTOON_EXAMPLE }),
               cast: listCast(studio, project.id).filter((m) => m.card.approved).map(castSummary),
               castNote: `Everyone and everything this shot may show. Name the ones you use under "cast" in the spec. A line's speaker is a character by name, or "${NARRATOR}".`,
             }
@@ -581,7 +585,7 @@ const tools: ToolDef<any>[] = [
   defineTool({
     name: "cast_list",
     description:
-      "A story's cast: the person's Grease Pencil drawings as characters, sets and props, each with the name shots use and what it can do. In a foundation run it also gives each file's layers, the drawings on each layer by frame number and its saved animations, which is what a card is written from.",
+      "The video's cast: Grease Pencil drawings and 3D cast members, as characters, sets and props, each with the name shots use and what it can do. In a foundation run it also gives each file's layers, the drawings on each layer by frame number and its saved animations, which is what a card is written from.",
     input: z.object({}),
     handler: (ctx) => {
       const building = ctx.run?.targetKind === "foundation";
@@ -594,7 +598,9 @@ const tools: ToolDef<any>[] = [
             ...castSummary(m),
             file: m.label,
             ...(drawn ? { drawnByClaude: { version: drawn.version, brief: drawn.brief, ...(drawn.from ? { drawnAfter: drawn.from } : {}), ...(building ? { code: drawn.code } : {}) } } : {}),
-            ...(building
+            ...(building && m.card.form === "3d"
+              ? { card: m.card, inTheFile: { figure: puppetOf(m.info, m.card), moves: m.info.actions.map((a) => a.name) } }
+              : building
               ? {
                   card: m.card,
                   inTheFile: {
@@ -1422,14 +1428,14 @@ const tools: ToolDef<any>[] = [
       const saved = saveCard(ctx.studio, assetId, { ...card, voice });
       if (!saved.ok) return { saved: false, problems: saved.problems };
       pushSharedDetails(ctx.studio, assetId);
-      return { saved: true, name: saved.card.name, role: saved.card.role, looks: Object.keys(saved.card.looks), animations: Object.keys(saved.card.moves), mouthShapes: saved.card.mouth ? Object.keys(saved.card.mouth.shapes) : [], note: "The person looks at the sheet and approves the card." };
+      return { saved: true, name: saved.card.name, role: saved.card.role, looks: looksOf(saved.card), animations: Object.keys(saved.card.moves), mouthShapes: saved.card.mouth ? Object.keys(saved.card.mouth.shapes) : [], note: "The person looks at the sheet and approves the card." };
     },
   }),
 
   defineTool({
     name: "cast_draw",
     description:
-      "Draw the cast member your run is drawing: a Python file whose build(d) draws it with Grease Pencil, as the drawing guide says. The studio runs it in Blender and keeps it in the video's cast, with a card filled in from the drawing that waits for the person's approval. Answers with problems to fix, or with pictures of the whole figure and of every drawing of every layer that swaps. Saving again draws a new version.",
+      "Draw the cast member your run is drawing: a Python file whose build(d) draws it with Grease Pencil, as the drawing guide says; or, when the task says to build it in 3D, whose build(c) builds it with the 3D cast kit, as the 3D cast guide says. The studio runs it in Blender and keeps it in the video's cast, with a card filled in from the drawing that waits for the person's approval. Answers with problems to fix, or with pictures of the whole figure and of every drawing of every layer that swaps. Saving again draws a new version.",
     writers: ["foundation"],
     input: z.object({
       name: z.string().describe("The name the task gives"),
@@ -1442,7 +1448,7 @@ const tools: ToolDef<any>[] = [
       if (!own) throw new ToolRefusal("This run is not drawing a cast member. Only a run the person started to draw one may call cast_draw.");
       if (own.toLowerCase() !== name.trim().toLowerCase()) throw new ToolRefusal(`This run draws "${own}" and nothing else. Save it under that name.`);
       const request = run.payload.cast;
-      const result = await drawCastMember(ctx.studio, ctx.projectId, { name: own, role: request?.role ?? "character", code, description, brief: request?.brief, from: request?.from, createdBy: run.agent });
+      const result = await drawCastMember(ctx.studio, ctx.projectId, { name: own, role: request?.role ?? "character", code, description, brief: request?.brief, from: request?.from, ...(request?.form === "3d" ? { form: "3d" as const } : {}), createdBy: run.agent });
       if (!result.saved) return { saved: false, problems: result.problems, ...(result.warnings?.length ? { warnings: result.warnings } : {}) };
       let images: { file: string; caption: string }[] = [];
       let note = "Look at every picture. Fix what is wrong and save again; when it is right, you are done. The person approves the card.";
@@ -1456,10 +1462,9 @@ const tools: ToolDef<any>[] = [
         version: result.version,
         name: result.card.name,
         role: result.card.role,
-        heightM: mainObject(drawingInfo(result.asset)!, result.card.object)?.size[1],
-        looks: Object.keys(result.card.looks),
-        canLipSync: Boolean(result.card.mouth),
-        blinks: Boolean(result.card.blink),
+        ...(result.card.form === "3d"
+          ? { form: "3d", sizeM: puppetOf(drawingInfo(result.asset)!, result.card)?.size, looks: looksOf(result.card), moves: Object.keys(result.card.moves), canLipSync: Boolean(result.card.rig?.mouth), blinks: Boolean(result.card.rig?.blink), ...(result.card.role === "set" ? { spots: result.card.spots } : {}) }
+          : { heightM: mainObject(drawingInfo(result.asset)!, result.card.object)?.size[1], looks: Object.keys(result.card.looks), canLipSync: Boolean(result.card.mouth), blinks: Boolean(result.card.blink) }),
         ...(result.warnings.length ? { warnings: result.warnings } : {}),
         ...(result.staleScenes.length ? { shotsToRenderAgain: result.staleScenes.length } : {}),
         note,
